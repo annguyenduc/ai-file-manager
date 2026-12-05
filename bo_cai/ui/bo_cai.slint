@@ -1,0 +1,734 @@
+// Trình cài đặt / gỡ của Quản lý tệp: các trang như một bộ cài Windows thường
+// (Chào mừng, Giấy phép, Nơi cài, Thành phần, Sẵn sàng, Đang cài, Hoàn tất;
+// Bảo trì khi đã cài; Xác nhận gỡ). Cùng ngôn ngữ thiết kế với ứng dụng
+// (giao_dien/THIET_KE.md): mọi màu, cỡ, khoảng cách lấy từ Token; nút viên
+// thuốc của co_ban.slint; ô chọn là ký tự Checkbox + CheckMark của Segoe
+// Fluent Icons. Thứ tự trang do Rust quyết định (bo_cai/src/trang.rs).
+
+import { Token } from "../../giao_dien/ui/token.slint";
+import { BieuTuong, KyHieu } from "../../giao_dien/ui/bieu_tuong.slint";
+import { NutVien } from "../../giao_dien/ui/co_ban.slint";
+import { ListView, LineEdit, Palette } from "std-widgets.slint";
+
+export { Token }
+
+// Trạng thái chung, Rust đặt và đọc (bo_cai/src/main.rs).
+export global BC {
+    in property <string> phien_ban;
+    in property <string> mo_ta;
+    // 0: có gói, chưa cài; 1: có gói, đã cài; 2: bộ gỡ (không gói).
+    in property <int> che_do;
+    // Trang đang hiện (bo_cai/src/trang.rs).
+    in-out property <int> trang: 0;
+    // 0 cài mới, 1 sửa đổi, 2 cài lại / cập nhật, 3 gỡ.
+    in-out property <int> viec: 0;
+    in property <bool> tu_bao_tri;
+    // Giấy phép.
+    in property <[string]> dong_giay_phep;
+    in-out property <bool> dong_y: false;
+    // Nơi cài.
+    in-out property <string> noi_cai;
+    in property <bool> noi_cai_khoa;
+    in property <string> loi_noi_cai;
+    in property <string> dung_luong;
+    in property <string> quy_tac;
+    // Thành phần.
+    in-out property <bool> chi_muc: true;
+    in-out property <bool> loi_tat_start: true;
+    in-out property <bool> loi_tat_desktop: false;
+    in-out property <bool> mo_thu_muc: false;
+    in-out property <bool> mo_sau: true;
+    // Bảo trì / gỡ.
+    in property <string> noi_da_cai;
+    in-out property <bool> giu_ca_nhan: true;
+    in-out property <bool> giu_chi_muc: false;
+    in property <string> noi_du_lieu;
+    in property <bool> co_du_lieu;
+    in property <bool> co_chi_muc_lap;
+    in property <bool> mo_thu_muc_dang_bat;
+    // Sẵn sàng.
+    in property <[string]> tom_tat;
+    // Đang làm / xong.
+    in property <float> tien_do;
+    in property <string> trang_thai;
+    in property <bool> co_the_huy;
+    in property <bool> dang_huy;
+    in property <bool> thanh_cong;
+    in property <string> ket_qua;
+    in property <string> canh_bao;
+    in-out property <bool> xem_huong_dan: false;
+    callback tiep();
+    callback lui();
+    callback huy();
+    callback duyet();
+    callback doi_noi_cai(string);
+    callback hoan_tat();
+}
+
+// Thẻ: nền mặt, bo 12, viền mảnh.
+component The inherits Rectangle {
+    background: Token.mat;
+    border-radius: Token.bo_the;
+    border-width: Token.net;
+    border-color: Token.vien;
+    min-height: lop.min-height;
+    preferred-height: lop.preferred-height;
+    lop := VerticalLayout {
+        alignment: start;
+        padding: Token.k4;
+        spacing: Token.k2;
+        @children
+    }
+}
+
+// Một ô chọn (hoặc nút chọn một, `tron`) có chữ và dòng chú.
+component ODanhDau inherits Rectangle {
+    in property <string> chu;
+    in property <string> chu_thich;
+    in property <bool> bat;
+    // Nút chọn một (tròn) thay vì ô vuông.
+    in property <bool> tron: false;
+    // Chưa dùng được: mờ, không đổi.
+    in property <bool> mo: false;
+    callback doi();
+    min-height: hang.min-height;
+    preferred-height: hang.preferred-height;
+    border-radius: Token.bo_28;
+    background: vung.pressed && !mo ? Token.nhan_xuong : vung.has-hover && !mo ? Token.ro : Token.trong;
+    opacity: mo ? Token.mo_tat : 1;
+    accessible-role: checkbox;
+    accessible-checked: bat;
+    accessible-label: chu;
+    accessible-description: chu_thich;
+    accessible-enabled: !mo;
+    accessible-action-default => {
+        if (!root.mo) {
+            root.doi();
+        }
+    }
+    hang := HorizontalLayout {
+        padding: Token.k2;
+        spacing: Token.k3;
+        VerticalLayout {
+            alignment: start;
+            padding-top: Token.khe;
+            Rectangle {
+                width: Token.co_bt;
+                height: Token.co_bt;
+                if !root.tron: BieuTuong {
+                    ky_hieu: KyHieu.o_chon;
+                    color: root.bat ? Token.nhan : Token.chu_3;
+                }
+                if !root.tron && root.bat: BieuTuong {
+                    ky_hieu: KyHieu.dau_chon;
+                    font-size: Token.co_bt_nho;
+                    color: Token.nhan;
+                }
+                if root.tron: Rectangle {
+                    border-radius: self.width / 2;
+                    border-width: Token.vien_chon;
+                    border-color: root.bat ? Token.nhan : Token.chu_3;
+                    Rectangle {
+                        width: parent.width / 2;
+                        height: parent.height / 2;
+                        border-radius: self.width / 2;
+                        background: root.bat ? Token.nhan : Token.trong;
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: Token.khe;
+            alignment: start;
+            Text {
+                text: root.chu;
+                font-size: Token.co_than;
+                font-weight: root.tron ? Token.dam : Token.thuong;
+                color: Token.chu;
+                wrap: word-wrap;
+            }
+
+            if root.chu_thich != "": Text {
+                text: root.chu_thich;
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            if (!root.mo) {
+                root.doi();
+            }
+        }
+    }
+}
+
+// Tiêu đề nhỏ trong thẻ: chữ 12 đậm, màu chữ 3.
+component Nhan inherits Text {
+    font-size: Token.co_nhan;
+    font-weight: Token.dam;
+    color: Token.chu_3;
+}
+
+// Đoạn văn thường.
+component Doan inherits Text {
+    font-size: Token.co_than;
+    color: Token.chu;
+    wrap: word-wrap;
+}
+
+// Thanh tiến độ.
+component ThanhTienDo inherits Rectangle {
+    in property <float> gia_tri;
+    in property <color> mau: Token.nhan;
+    height: Token.k1;
+    border-radius: Token.k1 / 2;
+    background: Token.mat_3;
+    accessible-role: progress-indicator;
+    accessible-value: round(max(0, min(1, gia_tri)) * 100) + "%";
+    Rectangle {
+        x: 0;
+        width: parent.width * max(0, min(1, root.gia_tri));
+        height: parent.height;
+        border-radius: parent.border-radius;
+        background: root.mau;
+    }
+}
+
+export component CuaSoCai inherits Window {
+    property <bool> go: BC.viec == 3;
+    title: BC.che_do == 2 && !go ? @tr("AI File Manager: modify or uninstall") : go ? @tr("Uninstall AI File Manager") : @tr("AI File Manager Setup");
+    icon: @image-url("../../giao_dien/res/bieu_tuong_64.png");
+    default-font-family: Token.phong_chu;
+    background: Token.nen;
+    width: 640px;
+    height: 540px;
+    property <bool> dang_lam: BC.trang == 5;
+    // Nút chính dùng được không.
+    property <bool> tiep_duoc: BC.trang == 1 ? BC.dong_y : BC.trang == 2 ? BC.loi_noi_cai == "" : BC.trang == 7 ? !(BC.viec == 2 && BC.che_do == 2) : !dang_lam;
+    property <string> chu_tiep: BC.trang == 4 ? (BC.viec == 0 ? @tr("Install") : BC.viec == 1 ? @tr("Apply") : @tr("Reinstall")) : BC.trang == 8 ? @tr("Uninstall") : BC.trang == 6 ? (BC.thanh_cong ? @tr("Finish") : @tr("Close")) : @tr("Next");
+    property <string> tieu_de_trang: BC.trang == 0 ? @tr("Welcome") : BC.trang == 1 ? @tr("License") : BC.trang == 2 ? @tr("Install location") : BC.trang == 3 ? @tr("Components and options") : BC.trang == 4 ? @tr("Ready") : BC.trang == 5 ? (go ? @tr("Uninstalling…") : BC.viec == 1 ? @tr("Applying…") : @tr("Installing…")) : BC.trang == 6 ? (BC.thanh_cong ? (go ? @tr("Uninstall complete") : BC.viec == 1 ? @tr("Changes applied") : @tr("Installation complete")) : @tr("Not finished")) : BC.trang == 7 ? @tr("Maintenance") : @tr("Uninstall");
+    property <string> phu_de_trang: BC.trang == 0 ? @tr("Setup will guide you through each step.") : BC.trang == 1 ? @tr("Read the terms before installing.") : BC.trang == 2 ? @tr("Choose the folder to install the program in.") : BC.trang == 3 ? @tr("Choose what to install; you can change this later in Windows Settings › Apps.") : BC.trang == 4 ? @tr("Review your choices before starting.") : BC.trang == 5 ? @tr("Please wait.") : BC.trang == 6 ? "" : BC.trang == 7 ? @tr("AI File Manager is already installed on this PC. What would you like to do?") : @tr("Remove AI File Manager from this PC.");
+    // Ô nhập của std-widgets theo chế độ màu (Rust đặt Token.he_thong_toi sau khi dựng cửa sổ).
+    property <bool> toi: Token.toi;
+    init => {
+        Palette.color-scheme = Token.toi ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed toi => {
+        Palette.color-scheme = self.toi ? ColorScheme.dark : ColorScheme.light;
+    }
+    forward-focus: phim;
+    phim := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape && !root.dang_lam) {
+                BC.huy();
+                return accept;
+            }
+            if (e.text == Key.Return && root.tiep_duoc && !root.dang_lam && BC.trang != 2) {
+                BC.tiep();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            // Đầu: biểu tượng, tên trang, phụ đề.
+            Rectangle {
+                height: 76px;
+                background: Token.mat;
+                HorizontalLayout {
+                    padding-left: Token.k6;
+                    padding-right: Token.k6;
+                    padding-top: Token.k4;
+                    padding-bottom: Token.k4;
+                    spacing: Token.k3;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Token.khe;
+                        Text {
+                            text: root.tieu_de_trang;
+                            font-family: Token.phong_tieu_de;
+                            font-size: Token.co_lon;
+                            font-weight: Token.dam;
+                            color: Token.chu;
+                            accessible-role: text;
+                        }
+
+                        Text {
+                            text: root.phu_de_trang;
+                            font-size: Token.co_nhan;
+                            color: Token.chu_3;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            source: @image-url("../../giao_dien/res/bieu_tuong_64.png");
+                            width: Token.co_bt_lon;
+                            height: Token.co_bt_lon;
+                            accessible-role: none;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - Token.net;
+                    height: Token.net;
+                    background: Token.vien;
+                }
+            }
+
+            // Nội dung trang.
+            Rectangle {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: Token.k6;
+                    spacing: Token.k3;
+
+                    // 0. Chào mừng.
+                    if BC.trang == 0: VerticalLayout {
+                        alignment: start;
+                        spacing: Token.k4;
+                        HorizontalLayout {
+                            spacing: Token.k4;
+                            Image {
+                                source: @image-url("../../giao_dien/res/bieu_tuong_64.png");
+                                width: 64px;
+                                height: 64px;
+                                accessible-role: none;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: Token.khe;
+                                Text {
+                                    text: @tr("AI File Manager");
+                                    font-family: Token.phong_tieu_de;
+                                    font-size: 24px;
+                                    font-weight: Token.dam;
+                                    color: Token.chu;
+                                }
+
+                                Text {
+                                    text: @tr("Version {} · internal preview", BC.phien_ban);
+                                    font-size: Token.co_nut;
+                                    color: Token.chu_3;
+                                }
+                            }
+                        }
+
+                        Doan {
+                            text: BC.mo_ta;
+                        }
+
+                        Doan {
+                            text: @tr("Setup will install AI File Manager for all accounts on this PC. You'll choose the install location and components in the next steps. Windows already asked for administrator permission once when setup started.");
+                            color: Token.chu_2;
+                        }
+
+                        Doan {
+                            text: @tr("Close AI File Manager if it's open, then click Next.");
+                            color: Token.chu_2;
+                        }
+                    }
+
+                    // 1. Giấy phép.
+                    if BC.trang == 1: VerticalLayout {
+                        spacing: Token.k3;
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: Token.mat;
+                            border-radius: Token.bo_28;
+                            border-width: Token.net;
+                            border-color: Token.vien;
+                            if BC.dong_giay_phep.length == 0: Text {
+                                text: @tr("Reading the license…");
+                                color: Token.chu_3;
+                                font-size: Token.co_nut;
+                            }
+                            ListView {
+                                x: Token.k2;
+                                y: Token.k1;
+                                width: parent.width - Token.k2;
+                                height: parent.height - Token.k2;
+                                for dong in BC.dong_giay_phep: Text {
+                                    text: dong;
+                                    font-size: Token.co_nhan;
+                                    color: Token.chu_2;
+                                    wrap: no-wrap;
+                                }
+                            }
+                        }
+
+                        ODanhDau {
+                            chu: @tr("I accept the terms above");
+                            bat: BC.dong_y;
+                            doi => {
+                                BC.dong_y = !BC.dong_y;
+                            }
+                        }
+                    }
+
+                    // 2. Nơi cài.
+                    if BC.trang == 2: VerticalLayout {
+                        spacing: Token.k3;
+                        Nhan {
+                            text: @tr("Install folder");
+                        }
+
+                        HorizontalLayout {
+                            spacing: Token.k2;
+                            o_noi := LineEdit {
+                                text <=> BC.noi_cai;
+                                enabled: !BC.noi_cai_khoa;
+                                accessible-label: @tr("Install folder");
+                                edited(t) => {
+                                    BC.doi_noi_cai(t);
+                                }
+                            }
+
+                            NutVien {
+                                chu: @tr("Browse…");
+                                kieu: 1;
+                                mo: BC.noi_cai_khoa;
+                                goi_y: BC.noi_cai_khoa ? @tr("Already installed here; uninstall first to change the location.") : @tr("Choose folder");
+                                bam => {
+                                    if (!BC.noi_cai_khoa) {
+                                        BC.duyet();
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: BC.dung_luong;
+                            font-size: Token.co_nut;
+                            color: Token.chu_2;
+                            wrap: word-wrap;
+                        }
+
+                        if BC.loi_noi_cai != "": Rectangle {
+                            background: Token.nguy_nhat;
+                            border-radius: Token.bo_28;
+                            min-height: loi.preferred-height + 2 * Token.k2;
+                            loi := Text {
+                                x: Token.k3;
+                                width: parent.width - 2 * Token.k3;
+                                text: BC.loi_noi_cai;
+                                font-size: Token.co_nut;
+                                color: Token.nguy;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                        }
+
+                        Text {
+                            text: BC.quy_tac;
+                            font-size: Token.co_nhan;
+                            color: Token.chu_3;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    // 3. Thành phần.
+                    if BC.trang == 3: VerticalLayout {
+                        alignment: start;
+                        spacing: Token.khe;
+                        ODanhDau {
+                            chu: @tr("Fast index");
+                            chu_thich: @tr("A task that runs (elevated) each time you sign in and only reads file names on drive C:, so “Whole PC” search returns results instantly.");
+                            bat: BC.chi_muc;
+                            doi => {
+                                BC.chi_muc = !BC.chi_muc;
+                            }
+                        }
+
+                        ODanhDau {
+                            chu: @tr("Start menu shortcut");
+                            chu_thich: @tr("For all accounts on this PC.");
+                            bat: BC.loi_tat_start;
+                            doi => {
+                                BC.loi_tat_start = !BC.loi_tat_start;
+                            }
+                        }
+
+                        ODanhDau {
+                            chu: @tr("Desktop shortcut");
+                            chu_thich: @tr("On the shared desktop of all accounts.");
+                            bat: BC.loi_tat_desktop;
+                            doi => {
+                                BC.loi_tat_desktop = !BC.loi_tat_desktop;
+                            }
+                        }
+
+                        ODanhDau {
+                            chu: @tr("Use AI File Manager to open folders instead of File Explorer");
+                            chu_thich: @tr("Only for the signed-in account; the app sets this up with your permissions. Turn it on or off in the app's Settings; uninstalling restores the default.");
+                            bat: BC.mo_thu_muc;
+                            doi => {
+                                BC.mo_thu_muc = !BC.mo_thu_muc;
+                            }
+                        }
+
+                        ODanhDau {
+                            chu: @tr("Open the app after installing");
+                            bat: BC.mo_sau;
+                            doi => {
+                                BC.mo_sau = !BC.mo_sau;
+                            }
+                        }
+                    }
+
+                    // 4. Sẵn sàng.
+                    if BC.trang == 4: The {
+                        vertical-stretch: 1;
+                        for dong in BC.tom_tat: Text {
+                            text: dong;
+                            font-size: Token.co_nut;
+                            color: Token.chu;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    // 5. Đang làm.
+                    if BC.trang == 5: VerticalLayout {
+                        spacing: Token.k3;
+                        alignment: start;
+                        ThanhTienDo {
+                            gia_tri: BC.tien_do;
+                        }
+
+                        Text {
+                            text: BC.trang_thai;
+                            font-size: Token.co_nut;
+                            color: Token.chu_2;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                        }
+
+                        Text {
+                            text: BC.dang_huy ? @tr("Canceling and restoring the previous state…") : BC.co_the_huy ? @tr("Click Cancel to stop; everything done so far will be undone.") : go ? "" : @tr("Past the point of no return; finishing up.");
+                            font-size: Token.co_nhan;
+                            color: Token.chu_3;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    // 6. Xong.
+                    if BC.trang == 6: VerticalLayout {
+                        spacing: Token.k3;
+                        HorizontalLayout {
+                            spacing: Token.k2;
+                            alignment: start;
+                            BieuTuong {
+                                ky_hieu: KyHieu.dau_chon;
+                                color: BC.thanh_cong ? Token.tot : Token.nguy;
+                                visible: BC.thanh_cong;
+                            }
+
+                            Text {
+                                text: BC.thanh_cong ? (root.go ? @tr("AI File Manager has been removed from this PC.") : BC.viec == 1 ? @tr("Changes have been applied.") : @tr("AI File Manager is ready.")) : @tr("Couldn't finish.");
+                                font-size: Token.co_khoi;
+                                font-weight: Token.dam;
+                                color: BC.thanh_cong ? Token.tot : Token.nguy;
+                            }
+                        }
+
+                        Doan {
+                            text: BC.ket_qua;
+                            color: BC.thanh_cong ? Token.chu : Token.nguy;
+                        }
+
+                        if BC.canh_bao != "": Rectangle {
+                            background: Token.luu_y_nhat;
+                            border-radius: Token.bo_28;
+                            min-height: nhac.preferred-height + 2 * Token.k2;
+                            nhac := Text {
+                                x: Token.k3;
+                                width: parent.width - 2 * Token.k3;
+                                text: BC.canh_bao;
+                                font-size: Token.co_nut;
+                                color: Token.luu_y;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                        }
+
+                        if BC.thanh_cong && !root.go: ODanhDau {
+                            chu: @tr("Open AI File Manager");
+                            bat: BC.mo_sau;
+                            doi => {
+                                BC.mo_sau = !BC.mo_sau;
+                            }
+                        }
+                        if BC.thanh_cong && !root.go: ODanhDau {
+                            chu: @tr("View the guide");
+                            chu_thich: @tr("Opens DOC_TRUOC.txt in the install folder.");
+                            bat: BC.xem_huong_dan;
+                            doi => {
+                                BC.xem_huong_dan = !BC.xem_huong_dan;
+                            }
+                        }
+                    }
+
+                    // 7. Bảo trì.
+                    if BC.trang == 7: VerticalLayout {
+                        alignment: start;
+                        spacing: Token.khe;
+                        Text {
+                            text: @tr("Installed in: {}", BC.noi_da_cai);
+                            font-size: Token.co_nut;
+                            color: Token.chu_2;
+                            wrap: char-wrap;
+                        }
+
+                        Rectangle {
+                            height: Token.k2;
+                        }
+
+                        ODanhDau {
+                            tron: true;
+                            chu: @tr("Modify");
+                            chu_thich: @tr("Add or remove components: fast index, shortcuts, opening folders with AI File Manager.");
+                            bat: BC.viec == 1;
+                            doi => {
+                                BC.viec = 1;
+                            }
+                        }
+
+                        ODanhDau {
+                            tron: true;
+                            chu: @tr("Reinstall / Update");
+                            chu_thich: BC.che_do == 2 ? @tr("Requires the setup file QuanLyTep-{}-setup.exe: open that file to reinstall.", BC.phien_ban) : @tr("Copies the program files again from this setup file; keeps your settings, index and data.");
+                            bat: BC.viec == 2;
+                            mo: BC.che_do == 2;
+                            doi => {
+                                BC.viec = 2;
+                            }
+                        }
+
+                        ODanhDau {
+                            tron: true;
+                            chu: @tr("Uninstall");
+                            chu_thich: @tr("Removes the program from this PC; you can choose to keep your personal settings.");
+                            bat: BC.viec == 3;
+                            doi => {
+                                BC.viec = 3;
+                            }
+                        }
+                    }
+
+                    // 8. Xác nhận gỡ.
+                    if BC.trang == 8: VerticalLayout {
+                        alignment: start;
+                        spacing: Token.k3;
+                        Doan {
+                            text: @tr("Uninstalling stops the fast index and removes its task, and deletes the program files in {}, the shortcuts and the entry in Windows Settings.", BC.noi_da_cai) + (BC.mo_thu_muc_dang_bat ? " " + @tr("Folders will open in File Explorer again, as before.") : "");
+                        }
+
+                        ODanhDau {
+                            chu: @tr("Keep personal settings");
+                            chu_thich: BC.co_du_lieu ? @tr("Settings, the regular search index, preview thumbnails and the undo log in {}. Clear this to delete them.", BC.noi_du_lieu) : @tr("There are no personal settings yet.");
+                            bat: BC.giu_ca_nhan;
+                            mo: !BC.co_du_lieu;
+                            doi => {
+                                BC.giu_ca_nhan = !BC.giu_ca_nhan;
+                            }
+                        }
+
+                        ODanhDau {
+                            chu: @tr("Keep the built index");
+                            chu_thich: BC.co_chi_muc_lap ? @tr("The fast index in ProgramData\\QuanLyTep (contains file names on drive C:; only administrators can write it). Keeping it means a reinstall doesn't rebuild it from scratch.") : @tr("There's no fast index yet.");
+                            bat: BC.giu_chi_muc;
+                            mo: !BC.co_chi_muc_lap;
+                            doi => {
+                                BC.giu_chi_muc = !BC.giu_chi_muc;
+                            }
+                        }
+
+                        Text {
+                            text: @tr("If AI File Manager is open, close it before uninstalling.");
+                            font-size: Token.co_nhan;
+                            color: Token.chu_3;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            // Chân: nút.
+            Rectangle {
+                height: 56px;
+                background: Token.mat;
+                Rectangle {
+                    y: 0;
+                    height: Token.net;
+                    background: Token.vien;
+                }
+
+                HorizontalLayout {
+                    padding-left: Token.k6;
+                    padding-right: Token.k6;
+                    padding-top: Token.k3;
+                    padding-bottom: Token.k3;
+                    spacing: Token.k2;
+                    Text {
+                        text: BC.trang == 5 ? "" : @tr("AI File Manager {}", BC.phien_ban);
+                        font-size: Token.co_nhan;
+                        color: Token.chu_3;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    if BC.trang != 5 && BC.trang != 6: NutVien {
+                        chu: @tr("Back");
+                        kieu: 3;
+                        mo: (BC.trang == 0) || (BC.trang == 7) || (BC.trang == 8 && !BC.tu_bao_tri) || (BC.trang == 3 && !BC.tu_bao_tri && BC.viec != 0);
+                        bam => {
+                            BC.lui();
+                        }
+                    }
+                    if BC.trang != 6: NutVien {
+                        chu: root.chu_tiep;
+                        kieu: BC.trang == 8 ? 2 : 0;
+                        mo: !root.tiep_duoc;
+                        visible: BC.trang != 5;
+                        bam => {
+                            if (root.tiep_duoc) {
+                                BC.tiep();
+                            }
+                        }
+                    }
+                    if BC.trang == 6: NutVien {
+                        chu: root.chu_tiep;
+                        kieu: 0;
+                        bam => {
+                            BC.hoan_tat();
+                        }
+                    }
+                    if BC.trang != 6: NutVien {
+                        chu: @tr("Cancel");
+                        kieu: 1;
+                        mo: root.dang_lam && (!BC.co_the_huy || BC.dang_huy);
+                        goi_y: root.dang_lam && !BC.co_the_huy ? @tr("Past the point of no return; wait for it to finish.") : "";
+                        bam => {
+                            BC.huy();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

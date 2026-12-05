@@ -1,0 +1,264 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: vi\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+
+msgid "AI File Manager: modify or uninstall"
+msgstr "Quản lý tệp: sửa đổi hoặc gỡ"
+
+msgid "Uninstall AI File Manager"
+msgstr "Gỡ Quản lý tệp"
+
+msgid "AI File Manager Setup"
+msgstr "Cài đặt Quản lý tệp"
+
+msgid "Install"
+msgstr "Cài đặt"
+
+msgid "Apply"
+msgstr "Áp dụng"
+
+msgid "Reinstall"
+msgstr "Cài lại"
+
+msgid "Uninstall"
+msgstr "Gỡ cài đặt"
+
+msgid "Finish"
+msgstr "Hoàn tất"
+
+msgid "Close"
+msgstr "Đóng"
+
+msgid "Next"
+msgstr "Tiếp"
+
+msgid "Welcome"
+msgstr "Chào mừng"
+
+msgid "License"
+msgstr "Giấy phép"
+
+msgid "Install location"
+msgstr "Nơi cài"
+
+msgid "Components and options"
+msgstr "Thành phần và tuỳ chọn"
+
+msgid "Ready"
+msgstr "Sẵn sàng"
+
+msgid "Uninstalling…"
+msgstr "Đang gỡ…"
+
+msgid "Applying…"
+msgstr "Đang áp dụng…"
+
+msgid "Installing…"
+msgstr "Đang cài…"
+
+msgid "Uninstall complete"
+msgstr "Đã gỡ xong"
+
+msgid "Changes applied"
+msgstr "Đã áp dụng"
+
+msgid "Installation complete"
+msgstr "Đã cài xong"
+
+msgid "Not finished"
+msgstr "Chưa xong"
+
+msgid "Maintenance"
+msgstr "Bảo trì"
+
+msgid "Setup will guide you through each step."
+msgstr "Trình cài đặt sẽ hướng dẫn bạn từng bước."
+
+msgid "Read the terms before installing."
+msgstr "Đọc các điều khoản trước khi cài."
+
+msgid "Choose the folder to install the program in."
+msgstr "Chọn thư mục để cài chương trình."
+
+msgid "Choose what to install; you can change this later in Windows Settings › Apps."
+msgstr "Chọn những gì sẽ cài; đổi lại được sau trong Cài đặt Windows › Ứng dụng."
+
+msgid "Review your choices before starting."
+msgstr "Kiểm lại lựa chọn trước khi bắt đầu."
+
+msgid "Please wait."
+msgstr "Chờ một chút."
+
+msgid "AI File Manager is already installed on this PC. What would you like to do?"
+msgstr "Quản lý tệp đã được cài trên máy này. Bạn muốn làm gì?"
+
+msgid "Remove AI File Manager from this PC."
+msgstr "Xoá Quản lý tệp khỏi máy này."
+
+msgid "AI File Manager"
+msgstr "Quản lý tệp"
+
+msgid "Version {} · internal preview"
+msgstr "Phiên bản {} · bản dùng thử nội bộ"
+
+msgid "Setup will install AI File Manager for all accounts on this PC. You'll choose the install location and components in the next steps. Windows already asked for administrator permission once when setup started."
+msgstr "Trình cài đặt sẽ cài Quản lý tệp cho mọi tài khoản trên máy. Bạn sẽ chọn nơi cài và các thành phần ở các bước sau. Windows đã hỏi quyền quản trị một lần khi mở trình cài đặt."
+
+msgid "Close AI File Manager if it's open, then click Next."
+msgstr "Đóng Quản lý tệp nếu đang mở, rồi bấm Tiếp."
+
+msgid "Reading the license…"
+msgstr "Đang đọc giấy phép…"
+
+msgid "I accept the terms above"
+msgstr "Tôi đồng ý với các điều khoản trên"
+
+msgid "Install folder"
+msgstr "Thư mục cài"
+
+msgid "Browse…"
+msgstr "Duyệt…"
+
+msgid "Already installed here; uninstall first to change the location."
+msgstr "Đã cài ở đây; muốn đổi chỗ thì gỡ trước."
+
+msgid "Choose folder"
+msgstr "Chọn thư mục"
+
+msgid "Fast index"
+msgstr "Chỉ mục nhanh"
+
+msgid "A task that runs (elevated) each time you sign in and only reads file names on drive C:, so “Whole PC” search returns results instantly."
+msgstr "Tác vụ tự chạy (quyền cao) mỗi khi bạn đăng nhập, chỉ đọc tên tệp ổ C: để ô tìm «Cả máy» trả kết quả tức thì."
+
+msgid "Start menu shortcut"
+msgstr "Lối tắt trong menu Start"
+
+msgid "For all accounts on this PC."
+msgstr "Cho mọi tài khoản trên máy."
+
+msgid "Desktop shortcut"
+msgstr "Lối tắt trên màn hình nền"
+
+msgid "On the shared desktop of all accounts."
+msgstr "Trên màn hình nền chung của mọi tài khoản."
+
+msgid "Use AI File Manager to open folders instead of File Explorer"
+msgstr "Dùng Quản lý tệp để mở thư mục thay File Explorer"
+
+msgid "Only for the signed-in account; the app sets this up with your permissions. Turn it on or off in the app's Settings; uninstalling restores the default."
+msgstr "Chỉ cho tài khoản đang đăng nhập; ứng dụng tự đặt bằng quyền của bạn. Bật / tắt lại trong Cài đặt của ứng dụng; gỡ thì trả lại như cũ."
+
+msgid "Open the app after installing"
+msgstr "Mở ứng dụng sau khi cài"
+
+msgid "Canceling and restoring the previous state…"
+msgstr "Đang huỷ và trả lại như cũ…"
+
+msgid "Click Cancel to stop; everything done so far will be undone."
+msgstr "Bấm Huỷ để dừng; mọi việc đã làm sẽ được hoàn tác."
+
+msgid "Past the point of no return; finishing up."
+msgstr "Đã qua bước không quay lại; đang hoàn tất."
+
+msgid "AI File Manager has been removed from this PC."
+msgstr "Quản lý tệp đã được gỡ khỏi máy."
+
+msgid "Changes have been applied."
+msgstr "Đã áp dụng thay đổi."
+
+msgid "AI File Manager is ready."
+msgstr "Quản lý tệp đã sẵn sàng."
+
+msgid "Couldn't finish."
+msgstr "Không làm xong được."
+
+msgid "Open AI File Manager"
+msgstr "Mở Quản lý tệp"
+
+msgid "View the guide"
+msgstr "Xem hướng dẫn"
+
+msgid "Opens DOC_TRUOC.txt in the install folder."
+msgstr "Mở DOC_TRUOC.txt trong thư mục cài."
+
+msgid "Installed in: {}"
+msgstr "Nơi cài: {}"
+
+msgid "Modify"
+msgstr "Sửa đổi"
+
+msgid "Add or remove components: fast index, shortcuts, opening folders with AI File Manager."
+msgstr "Thêm hoặc bỏ thành phần: chỉ mục nhanh, lối tắt, mở thư mục bằng Quản lý tệp."
+
+msgid "Reinstall / Update"
+msgstr "Cài lại / Cập nhật"
+
+msgid "Requires the setup file QuanLyTep-{}-setup.exe: open that file to reinstall."
+msgstr "Cần tệp cài QuanLyTep-{}-setup.exe: mở tệp đó để cài lại."
+
+msgid "Copies the program files again from this setup file; keeps your settings, index and data."
+msgstr "Chép lại tệp chương trình từ tệp cài này; giữ cài đặt, chỉ mục và dữ liệu của bạn."
+
+msgid "Removes the program from this PC; you can choose to keep your personal settings."
+msgstr "Xoá chương trình khỏi máy; được chọn giữ lại cài đặt cá nhân."
+
+msgid "Uninstalling stops the fast index and removes its task, and deletes the program files in {}, the shortcuts and the entry in Windows Settings."
+msgstr "Gỡ sẽ dừng chỉ mục nhanh và xoá tác vụ của nó, xoá tệp chương trình ở {}, lối tắt và mục trong Cài đặt Windows."
+
+msgid "Folders will open in File Explorer again, as before."
+msgstr "Thư mục sẽ lại mở bằng File Explorer như trước."
+
+msgid "Keep personal settings"
+msgstr "Giữ cài đặt cá nhân"
+
+msgid "Settings, the regular search index, preview thumbnails and the undo log in {}. Clear this to delete them."
+msgstr "Cài đặt, chỉ mục tìm thường, hình xem trước, nhật ký hoàn tác ở {}. Bỏ chọn thì xoá."
+
+msgid "There are no personal settings yet."
+msgstr "Chưa có cài đặt cá nhân nào."
+
+msgid "Keep the built index"
+msgstr "Giữ chỉ mục đã lập"
+
+msgid "The fast index in ProgramData\\QuanLyTep (contains file names on drive C:; only administrators can write it). Keeping it means a reinstall doesn't rebuild it from scratch."
+msgstr "Chỉ mục nhanh ở ProgramData\\QuanLyTep (có tên tệp ổ C:, chỉ quản trị ghi). Giữ thì cài lại không phải lập lại từ đầu."
+
+msgid "There's no fast index yet."
+msgstr "Chưa có chỉ mục nhanh nào."
+
+msgid "If AI File Manager is open, close it before uninstalling."
+msgstr "Quản lý tệp đang mở thì đóng ứng dụng trước khi gỡ."
+
+msgid "AI File Manager {}"
+msgstr "Quản lý tệp {}"
+
+msgid "Back"
+msgstr "Quay lại"
+
+msgid "Cancel"
+msgstr "Huỷ"
+
+msgid "Past the point of no return; wait for it to finish."
+msgstr "Đã qua bước không quay lại; chờ xong."
+
+msgid "Undo"
+msgstr "Hoàn tác"
+
+msgid "Redo"
+msgstr "Làm lại"
+
+msgid "Cut"
+msgstr "Cắt"
+
+msgid "Copy"
+msgstr "Sao chép"
+
+msgid "Paste"
+msgstr "Dán"
+
+msgid "Select All"
+msgstr "Chọn tất cả"

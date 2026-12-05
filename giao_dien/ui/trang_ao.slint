@@ -1,0 +1,276 @@
+// Trang chủ và Máy này (vị trí ảo của ngăn), như File Explorer của Windows 11.
+//
+// - Trang chủ: khối "Truy cập nhanh" (ô thư mục, ghim nhỏ bên phải ô đã ghim)
+//   rồi khối "Gần đây" (hàng như danh sách chi tiết, có cột Vị trí).
+// - Máy này: khối "Thư mục" (sáu thư mục quen) rồi "Ổ đĩa và thiết bị" (ô ổ đĩa
+//   có thanh dung lượng và câu "x GB trống / y GB").
+//
+// Mục của khối đầu đứng trước mục của khối sau trong `hang` (Rust xếp sẵn,
+// `ngan.so_khoi_dau` là số mục khối đầu đang hiện). Ô xếp lưới giãn đều theo bề
+// ngang; chọn, bấm đúp, chuột phải đi chung đường với danh sách thường.
+
+import { ScrollView } from "std-widgets.slint";
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NenChon } from "co_ban.slint";
+import { GD, HangTep, NganGD } from "trang_thai.slint";
+import { DH } from "dieu_huong_tt.slint";
+import { Cot, HangDanhSach } from "hang_tep.slint";
+
+// Một ô: thư mục (Truy cập nhanh, Thư mục) hoặc ổ đĩa.
+component OAo inherits Rectangle {
+    in property <HangTep> du_lieu;
+    in property <bool> dang_chon;
+    callback bam(bool, bool);
+    callback mo();
+    callback bam_phai();
+    border-radius: Token.bo_the;
+    background: !root.dang_chon && vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: list-item;
+    accessible-label: root.du_lieu.ten;
+    if root.dang_chon: NenChon {
+        bo: Token.bo_the;
+    }
+    vung := TouchArea {
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
+            }
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                root.bam_phai();
+            }
+            // Chuột giữa vào thư mục: mở trong tab nền (src/dieu_huong.rs).
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+                DH.mo_muc_tab_nen(root.du_lieu.ten, root.du_lieu.vi_tri);
+            }
+        }
+        double-clicked => {
+            root.mo();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        // Ký hiệu của ứng dụng (thư mục quen, ổ đĩa) hoặc biểu tượng lớn của Windows.
+        if root.du_lieu.ky_hieu >= 0: BieuTuong {
+            width: Token.co_bt_lon;
+            ky_hieu: KyHieu.theo_so(root.du_lieu.ky_hieu);
+            font-size: Token.co_ky_hieu_o;
+            color: Token.nhan;
+        }
+        if root.du_lieu.ky_hieu < 0: VerticalLayout {
+            alignment: center;
+            Image {
+                width: Token.co_bt_lon;
+                height: Token.co_bt_lon;
+                source: root.du_lieu.hinh;
+                image-fit: contain;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Token.k1;
+            horizontal-stretch: 1;
+            Text {
+                text: root.du_lieu.ten;
+                font-size: Token.co_than;
+                color: Token.chu;
+                overflow: elide;
+            }
+
+            if root.du_lieu.da_dung >= 0: Rectangle {
+                height: Token.thanh_dung_luong_o;
+                border-radius: Token.thanh_dung_luong_o / 2;
+                background: Token.mat_3;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.du_lieu.da_dung, 0, 1);
+                    border-radius: Token.thanh_dung_luong_o / 2;
+                    background: root.du_lieu.da_dung > 0.9 ? Token.nguy : Token.nhan;
+                }
+            }
+            // Ổ đĩa: câu dung lượng; thư mục: nơi chứa nó.
+            if root.du_lieu.mo_ta != "" || root.du_lieu.vi_tri != "": Text {
+                text: root.du_lieu.mo_ta != "" ? root.du_lieu.mo_ta : root.du_lieu.vi_tri;
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                overflow: elide;
+            }
+        }
+
+        if root.du_lieu.ghim: BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: KyHieu.ghim;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_3;
+        }
+    }
+}
+
+// Tiêu đề một khối.
+component TieuDeKhoi inherits Text {
+    height: Token.cao_tieu_de_khoi;
+    font-size: Token.co_khoi;
+    font-weight: Token.dam;
+    color: Token.chu;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Câu khi khối trống.
+component CauTrong inherits Text {
+    height: Token.cao_hang;
+    font-size: Token.co_than;
+    color: Token.chu_3;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component TrangAo inherits Rectangle {
+    in property <int> so;
+    in property <NganGD> ngan;
+    in property <[HangTep]> hang;
+    // Ngăn đủ rộng để hiện cột Ngày sửa và Loại (khối "Gần đây").
+    in property <bool> rong;
+    callback duoc_bam();
+
+    property <bool> trang_chu: root.ngan.ao == 1;
+    property <length> le: Token.k3;
+    property <length> khe_o: Token.k2;
+    property <length> rong_khung: khung.visible-width;
+    property <int> so_cot: max(1, floor((root.rong_khung - 2 * root.le + root.khe_o) / (Token.rong_o_ao + root.khe_o)));
+    property <length> rong_o: (root.rong_khung - 2 * root.le - (root.so_cot - 1) * root.khe_o) / root.so_cot;
+    property <int> n_dau: min(root.ngan.so_khoi_dau, root.hang.length);
+    property <int> n_sau: root.hang.length - root.n_dau;
+    property <length> cao_o_sau: root.trang_chu ? Cot.buoc_hang : Token.cao_o_dia;
+    // Khối đầu: tiêu đề rồi lưới ô (hoặc câu trống).
+    property <length> cao_dau: root.n_dau == 0 ? Token.cao_hang : ceil(root.n_dau / root.so_cot) * (Token.cao_o_thu_muc + root.khe_o);
+    property <length> y_tieu_de_sau: Token.cao_tieu_de_khoi + root.cao_dau + Token.k4;
+    property <length> y_sau: root.y_tieu_de_sau + Token.cao_tieu_de_khoi;
+    property <length> cao_sau: root.n_sau == 0 ? Token.cao_hang
+        : root.trang_chu ? root.n_sau * Cot.buoc_hang
+        : ceil(root.n_sau / root.so_cot) * (Token.cao_o_dia + root.khe_o);
+    property <int> hang_chon: root.ngan.chon;
+
+    // Vị trí, cỡ của mục thứ i.
+    function x_cua(i: int) -> length {
+        if (i >= root.n_dau && root.trang_chu) {
+            return 0px;
+        }
+        let j = i < root.n_dau ? i : i - root.n_dau;
+        return root.le + (j - floor(j / root.so_cot) * root.so_cot) * (root.rong_o + root.khe_o);
+    }
+    function y_cua(i: int) -> length {
+        if (i < root.n_dau) {
+            return Token.cao_tieu_de_khoi + floor(i / root.so_cot) * (Token.cao_o_thu_muc + root.khe_o);
+        }
+        let j = i - root.n_dau;
+        return root.trang_chu ? root.y_sau + j * Cot.buoc_hang : root.y_sau + floor(j / root.so_cot) * (Token.cao_o_dia + root.khe_o);
+    }
+    function cao_cua(i: int) -> length {
+        return i < root.n_dau ? Token.cao_o_thu_muc : root.cao_o_sau;
+    }
+    // Chọn bằng bàn phím: cuộn cho mục nằm trọn trong tầm nhìn.
+    changed hang_chon => {
+        if (root.hang_chon < 0) {
+            return;
+        }
+        let y = root.y_cua(root.hang_chon);
+        let h = root.cao_cua(root.hang_chon);
+        if (y < -khung.content-y) {
+            khung.content-y = -y;
+        } else if (y + h > khung.visible-height - khung.content-y) {
+            khung.content-y = khung.visible-height - y - h;
+        }
+    }
+    // Đổi trang thì về đầu.
+    property <int> ao: root.ngan.ao;
+    changed ao => {
+        khung.content-y = 0;
+    }
+
+    // Bấm vào chỗ trống: ngăn hoạt động; chuột phải: bảng chọn nền.
+    TouchArea {
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down) {
+                GD.kich_hoat_ngan(root.so);
+                root.duoc_bam();
+            }
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                GD.menu_phai(root.so, -1);
+            }
+        }
+    }
+
+    khung := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(root.y_sau + root.cao_sau + Token.k4, self.visible-height);
+
+        TieuDeKhoi {
+            x: root.le;
+            y: 0;
+            width: root.rong_khung - 2 * root.le;
+            text: root.trang_chu ? @tr("Quick access") : @tr("Folders");
+        }
+        if root.n_dau == 0: CauTrong {
+            x: root.le;
+            y: Token.cao_tieu_de_khoi;
+            width: root.rong_khung - 2 * root.le;
+            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : root.trang_chu ? @tr("No folders in Quick access yet.") : @tr("No common folders found.");
+        }
+
+        TieuDeKhoi {
+            x: root.le;
+            y: root.y_tieu_de_sau;
+            width: root.rong_khung - 2 * root.le;
+            text: root.trang_chu ? @tr("Recent") : @tr("Devices and drives");
+        }
+        if root.n_sau == 0: CauTrong {
+            x: root.le;
+            y: root.y_sau;
+            width: root.rong_khung - 2 * root.le;
+            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : root.trang_chu ? @tr("No recently opened files yet.") : @tr("No drives.");
+        }
+
+        for dong[i] in root.hang: Rectangle {
+            x: root.x_cua(i);
+            y: root.y_cua(i);
+            width: i >= root.n_dau && root.trang_chu ? root.rong_khung : root.rong_o;
+            height: root.cao_cua(i);
+            if i < root.n_dau || !root.trang_chu: OAo {
+                du_lieu: dong;
+                dang_chon: dong.chon;
+                bam(ctrl, shift) => {
+                    GD.bam_hang(root.so, i, ctrl, shift);
+                    root.duoc_bam();
+                }
+                // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+                mo => { }
+                bam_phai => {
+                    GD.menu_phai(root.so, i);
+                    root.duoc_bam();
+                }
+            }
+            if i >= root.n_dau && root.trang_chu: HangDanhSach {
+                du_lieu: dong;
+                dang_chon: dong.chon;
+                dang_doi_ten: false;
+                rong: root.rong;
+                co_vi_tri: true;
+                bam(ctrl, shift) => {
+                    GD.bam_hang(root.so, i, ctrl, shift);
+                    root.duoc_bam();
+                }
+                // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+                mo => { }
+                bam_phai => {
+                    GD.menu_phai(root.so, i);
+                    root.duoc_bam();
+                }
+            }
+        }
+    }
+}

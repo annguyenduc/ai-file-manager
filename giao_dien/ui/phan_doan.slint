@@ -1,0 +1,48 @@
+// Phân đoạn kiểu Screen Master: nền mặt 2, đệm 3, mục đang chọn nền mặt có
+// bóng nhẹ, mục khác chữ phụ.
+
+import { Token } from "token.slint";
+
+export component PhanDoan inherits Rectangle {
+    in property <[string]> muc;
+    in property <int> chon;
+    // Cao 32 (mặc định) hoặc 28 khi nằm trong hàng hẹp.
+    in property <length> cao: Token.cao_nut;
+    // Chia đều bề rộng cho các mục (khi phân đoạn được kéo giãn).
+    in property <bool> deu: false;
+    callback doi(int);
+    height: cao;
+    border-radius: self.height / 2;
+    background: Token.mat_2;
+    accessible-role: tab-list;
+    HorizontalLayout {
+        padding: Token.dem_phan_doan;
+        spacing: 0;
+        for ten[i] in root.muc: Rectangle {
+            horizontal-stretch: root.deu ? 1 : 0;
+            min-width: chu_muc.preferred-width + 2 * Token.k3;
+            border-radius: self.height / 2;
+            background: i == root.chon ? Token.mat : vung.has-hover ? Token.ro : Token.trong;
+            drop-shadow-color: i == root.chon ? Token.bong_nhe : Token.trong;
+            drop-shadow-offset-y: Token.bong_nhe_y;
+            drop-shadow-blur: Token.bong_nhe_mo;
+            accessible-role: tab;
+            accessible-label: ten;
+            accessible-checked: i == root.chon;
+            chu_muc := Text {
+                text: ten;
+                font-size: Token.co_nut;
+                font-weight: i == root.chon ? Token.dam : Token.thuong;
+                color: i == root.chon || vung.has-hover ? Token.chu : Token.chu_2;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+
+            vung := TouchArea {
+                clicked => {
+                    root.doi(i);
+                }
+            }
+        }
+    }
+}

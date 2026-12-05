@@ -1,0 +1,501 @@
+// Cầu nối giữa giao diện và mã Rust: dữ liệu để vẽ và các lời gọi lại.
+// Giao diện không tự giữ lô-gíc; mọi thao tác gọi về Rust, Rust gọi lõi rồi
+// đặt lại các thuộc tính ở đây.
+
+// Một hàng của danh sách tệp (chuỗi đã định dạng sẵn để hiện).
+export struct HangTep {
+    ten: string,
+    ngay: string,
+    loai: string,
+    kich_thuoc: string,
+    // Biểu tượng thật của Windows theo loại tệp, cỡ 16 (kiểu chi tiết, gọn).
+    bieu_tuong: image,
+    // Kiểu "Hình lớn": hình thu nhỏ 96 nếu có (co_hinh), không thì biểu tượng lớn.
+    hinh: image,
+    co_hinh: bool,
+    // Kết quả tìm (cả máy, hoặc trong thư mục và thư mục con): thư mục chứa mục này.
+    vi_tri: string,
+    // Mục này nằm trong vùng chọn (chọn nhiều: Ctrl, Shift, Ctrl+A).
+    chon: bool,
+    // Trang chủ, Máy này: khối của mục (0 Truy cập nhanh / Thư mục, 1 Gần đây / Ổ đĩa),
+    // ký hiệu như LoiTatGD.bieu_tuong (-1 là dùng biểu tượng của Windows), phần đã
+    // dùng của ổ (âm là không có), câu dung lượng, thư mục đã ghim.
+    khoi: int,
+    ky_hieu: int,
+    da_dung: float,
+    mo_ta: string,
+    ghim: bool,
+    // Mục ẩn (hiện mờ như File Explorer), cột Ngày tạo, cột Thuộc tính ("HSA").
+    an: bool,
+    ngay_tao: string,
+    thuoc_tinh: string,
+}
+
+// Một cột của kiểu Chi tiết (src/xem_gd.rs): 1 ngày sửa, 2 loại, 3 kích thước,
+// 4 ngày tạo, 5 thuộc tính, 6 vị trí (kết quả tìm). Cột Tên (0) luôn có, giãn hết chỗ còn lại.
+export struct CotGD {
+    ma: int,
+    ten: string,
+    rong: length,
+    // Canh phải (kích thước).
+    phai: bool,
+}
+
+// Một cột trong bảng chọn cột (chuột phải vào hàng tiêu đề).
+export struct CotChonGD {
+    ma: int,
+    ten: string,
+    bat: bool,
+}
+
+// Một dòng hiển thị khi bật "Nhóm theo": tiêu đề nhóm (la_nhom), hoặc một dãy
+// mục liền nhau từ chỉ số `dau` (một mục ở kiểu hàng, tới số cột ở kiểu lưới).
+export struct DongGD {
+    la_nhom: bool,
+    nhan: string,
+    so: int,
+    dong: bool,
+    nhom: int,
+    dau: int,
+    so_o: int,
+}
+
+// Một bước của kế hoạch quy tắc, để xem trước.
+export struct BuocGD {
+    // 0 đổi tên, 1 chuyển, 2 tạo thư mục, 3 đưa vào Thùng rác, 4 chép, 5 tạo tệp, 6 xoá vĩnh viễn.
+    kieu: int,
+    truoc: string,
+    sau: string,
+    ly_do: string,
+    khong_chac: bool,
+    // Câu báo xung đột; trống là làm được.
+    xung_dot: string,
+}
+
+// Một chỗ trùng tên ở hộp "Để tôi chọn từng tệp" (src/trung_ten.rs): tên, thư mục chứa,
+// ngày sửa và kích thước của tệp mang tới và của tệp đang ở đích, hai ô đánh dấu.
+export struct TrungTenGD {
+    ten: string,
+    thu_muc: string,
+    ngay_nguon: string,
+    co_nguon: string,
+    ngay_dich: string,
+    co_dich: string,
+    giu_nguon: bool,
+    giu_dich: bool,
+}
+
+// Một loại tệp ở "Mới ▸" lấy từ ShellNew của Windows (src/moi_mau.rs).
+export struct MucMoiGD {
+    ten: string,
+    duoi: string,
+}
+
+// Một ổ đĩa có thể lập chỉ mục cho tìm cả máy.
+export struct OTimGD {
+    ten: string,
+    bat: bool,
+}
+
+export struct TabGD {
+    tieu_de: string,
+}
+
+// Một mảnh của ô địa chỉ: bấm để nhảy lên thư mục đó.
+export struct ManhDiaChi {
+    ten: string,
+    duong_dan: string,
+}
+
+// Một lối tắt ở ngăn điều hướng trái.
+export struct LoiTatGD {
+    ten: string,
+    duong_dan: string,
+    // 0 nhà, 1 màn hình nền, 2 tải về, 3 tài liệu, 4 ảnh, 5 ổ đĩa, 6 nhạc, 7 video,
+    // 8 thư mục, 9 máy này, 10 tệp.
+    bieu_tuong: int,
+    // 0 Trang chủ, 1 thư mục ghim (Truy cập nhanh), 2 ổ đĩa (thụt dưới Máy này),
+    // 3 thư mục quen, 4 Máy này.
+    nhom: int,
+    // Phần đã dùng của ổ (0..1); âm là không đọc (ổ rời, ổ mạng).
+    da_dung: float,
+    // Tooltip: dung lượng còn trống.
+    mo_ta: string,
+}
+
+// Trạng thái của một ngăn danh sách.
+export struct NganGD {
+    tieu_de: string,
+    // Tên thư mục cha, hiện mờ trước tên ở đầu ngăn khi chia đôi.
+    cha: string,
+    duong_dan: string,
+    // Hàng đang chọn, -1 là chưa chọn.
+    chon: int,
+    // Câu báo lỗi; trống là không lỗi.
+    loi: string,
+    dang_tai: bool,
+    co_len: bool,
+    // Cột sắp xếp (0 tên, 1 ngày sửa, 2 loại, 3 kích thước) và chiều.
+    cot: int,
+    giam: bool,
+    so_hang: int,
+    dang_loc: bool,
+    // Ngăn đang hiện kết quả tìm cả máy (có cột Vị trí, không có kiểu lưới).
+    la_tim: bool,
+    // Câu thay cho "Thư mục này trống" khi danh sách rỗng (tiến độ lập chỉ mục...).
+    cau_trong: string,
+    // Đang hiện kết quả tìm trong thư mục và thư mục con (có cột Vị trí, đổi tên được).
+    tim_tm: bool,
+    // Trang ảo: 0 thư mục thường, 1 Trang chủ, 2 Máy này.
+    ao: int,
+    // Trang ảo: số mục của khối đầu (đứng trước các mục của khối sau).
+    so_khoi_dau: int,
+    // Bố cục của ngăn (loi::xem::kieu): 0 chi tiết, 1 gọn, 2 biểu tượng lớn, 3 danh sách,
+    // 4 biểu tượng vừa, 5 biểu tượng nhỏ, 6 ô.
+    kieu: int,
+    // Đang nhóm (danh sách vẽ theo GD.dong_trai / dong_phai); dòng chứa hàng đang trỏ và
+    // số tiêu đề nhóm đứng trước nó (để cuộn tới).
+    co_nhom: bool,
+    chon_dong: int,
+    nhom_truoc: int,
+    // Mọi mục đang hiện đều đã chọn (ô đánh dấu ở hàng tiêu đề).
+    chon_het: bool,
+}
+
+// Thông tin cho khung "Xem trước" (mục đang chọn của ngăn hoạt động).
+export struct XemTruocGD {
+    co_chon: bool,
+    ten: string,
+    loai: string,
+    kich_thuoc: string,
+    ngay: string,
+    // Biểu tượng lớn của Windows (khi tệp không có hình xem trước).
+    bieu_tuong: image,
+    // Hình xem trước 256 của tệp (ảnh, PDF, Office, DWG, video...).
+    hinh: image,
+    co_hinh: bool,
+    // Dòng chú dưới hình: đang tạo, không có hình...
+    chu_hinh: string,
+    // Khi chưa chọn: tên thư mục đang mở và số mục.
+    thu_muc: string,
+    so_muc: string,
+    // Chọn nhiều mục: số mục và tổng dung lượng (co_chon khi đó là false).
+    so_chon: int,
+    tong: string,
+    // Dòng chú dưới tổng (ví dụ "Gồm 2 thư mục, chưa tính dung lượng bên trong").
+    chu_tong: string,
+}
+
+export global GD {
+    // ----- Dữ liệu do Rust đặt -----
+    in property <[TabGD]> tab;
+    in property <int> tab_hien;
+    in-out property <string> dia_chi;
+    // Các mảnh cuối của đường dẫn, hiện ở ô địa chỉ khi không gõ.
+    in property <[ManhDiaChi]> manh_dia_chi;
+    in-out property <string> loc;
+    in property <bool> co_lui;
+    in property <bool> co_toi;
+    in property <bool> co_len;
+    in property <bool> chia_doi;
+    in property <int> ngan_hoat_dong;
+    in property <NganGD> ngan_trai;
+    in property <NganGD> ngan_phai;
+    in property <[HangTep]> hang_trai;
+    in property <[HangTep]> hang_phai;
+    in property <[LoiTatGD]> loi_tat;
+    // Số mục, số mục đang chọn.
+    in property <[string]> trang_thai;
+    // Việc đang chạy (trống là không có), hiện thành viên thuốc ở thanh trạng thái.
+    in property <string> viec_dang_chay;
+    in property <string> thong_bao;
+    in property <XemTruocGD> xem;
+    // Khung bên phải (gộp Xem trước và Agent): có hiện không, đang ở mục nào.
+    // Đóng sẵn khi mở ứng dụng; nút ở góc phải thanh lệnh mở / đóng.
+    in-out property <bool> hien_khung_phai: false;
+    // 0 Xem trước, 1 Agent.
+    in-out property <int> muc_khung_phai: 0;
+    in-out property <string> viec_agent;
+    // Thông báo ở đáy có nút (ví dụ "Hoàn tác"); trống là không có nút.
+    in property <string> nut_thong_bao;
+
+    // ----- Kiểu xem của ngăn đang hoạt động (loi::xem::kieu, xem NganGD.kieu) -----
+    in property <int> kieu_xem: 0;
+    // Nhóm theo của ngăn hoạt động: 0 không, 1 tên, 2 ngày sửa, 3 loại, 4 kích thước.
+    in property <int> nhom_theo: 0;
+    // Xem ▸ Hiện: mục ẩn, đuôi tên tệp, ô đánh dấu (lưu ở cai_dat.txt).
+    in property <bool> hien_an;
+    in property <bool> hien_duoi: true;
+    in property <bool> o_danh_dau;
+    // Dòng hiển thị khi có nhóm, cột của kiểu Chi tiết (theo bề rộng từng ngăn), mọi cột để chọn.
+    in property <[DongGD]> dong_trai;
+    in property <[DongGD]> dong_phai;
+    in property <[CotGD]> cot_trai;
+    in property <[CotGD]> cot_phai;
+    in property <[CotChonGD]> cot_tat_ca;
+    // Bước của phím lên / xuống và trái / phải ở ngăn hoạt động (0: trái / phải không dời).
+    in property <int> buoc_doc: 1;
+    in property <int> buoc_ngang: 0;
+    // Số cột của lưới "Hình lớn" ở ngăn trái (giao diện tự tính, phím lên/xuống dùng).
+    in-out property <int> so_cot_luoi: 1;
+
+    // ----- Tìm cả máy -----
+    // Ô tìm đang ở chế độ "Cả máy" (không phải lọc thư mục đang mở).
+    in property <bool> tim_ca_may;
+    // Ngăn trái đang hiện kết quả tìm cả máy.
+    in property <bool> dang_hien_tim;
+    in property <NganGD> ngan_tim;
+    in property <[HangTep]> hang_tim;
+    // Các ổ đĩa có thể lập chỉ mục, và bảng cài đặt có đang mở không.
+    in property <[OTimGD]> o_tim;
+    in-out property <bool> hien_cai_dat_tim;
+    // Trạng thái chỉ mục nhanh (tiến trình quyền cao, ổ C:), trống khi chưa hỏi.
+    in property <string> chi_muc_nhanh;
+
+    // ----- Bộ quy tắc (khung Agent) -----
+    in property <bool> co_ke_hoach;
+    in property <string> ten_ke_hoach;
+    in property <[BuocGD]> buoc_ke_hoach;
+    in property <string> ghi_chu_ke_hoach;
+    in property <int> so_khong_chac;
+    in property <int> so_xung_dot;
+    // Đang lập kế hoạch, đang làm hoặc đang hoàn tác ở nền.
+    in property <string> viec_quy_tac;
+    // Hộp xác nhận trước khi làm (vẽ bằng Slint, không phải hộp thoại Windows).
+    in-out property <bool> hien_xac_nhan;
+    in property <string> cau_xac_nhan;
+    // Lần làm trước (đọc từ nhật ký đã lưu) còn hoàn tác được: câu mô tả, trống là không có.
+    in property <string> lan_lam_truoc;
+
+    // ----- Agent lớn (Claude Code / Antigravity, src/agent_gd.rs) -----
+    // Pha: 0 tắt, 1 chưa mở phiên, 2 đang mở phiên, 3 sẵn sàng, 4 đang nghĩ, 5 lỗi.
+    in property <int> agent_pha;
+    // Tên nơi chạy đang dùng ("Claude Code", "Antigravity"); trống khi tắt.
+    in property <string> agent_ten;
+    // Dòng trạng thái ("Đang nghĩ… 3 giây", "Sẵn sàng"...).
+    in property <string> agent_trang_thai;
+    // Lý do lỗi hoặc lý do đang tắt, nói bằng lời thường.
+    in property <string> agent_loi;
+    // Lời trả lời của agent và các bước bị loại (kèm lý do); trống là không có.
+    in-out property <string> agent_tra_loi;
+    in-out property <string> agent_bi_loai;
+    // Cài đặt › Agent: 0 Claude Code, 1 Antigravity, 2 Tắt; mức Kỹ; mở sẵn khi khởi động.
+    in property <int> agent_chon: 2;
+    in property <bool> agent_ky;
+    in property <bool> agent_mo_san;
+    // Tìm thấy chương trình trên máy không (để ghi chú trong Cài đặt).
+    in property <bool> agent_co_claude;
+    in property <bool> agent_co_agy;
+
+    // ----- Lệnh thanh công cụ -----
+    // Ngăn hoạt động có mục đang chọn (Cắt, Chép, Đổi tên, Xoá dùng được).
+    in property <bool> co_chon;
+    // Bảng tạm có tệp (Dán dùng được).
+    in property <bool> co_dan;
+    // Có việc hoàn tác được (Ctrl+Z), kèm câu mô tả cho tooltip.
+    in property <bool> co_hoan_tac;
+    in property <string> mo_ta_hoan_tac;
+    // Bảng chọn "Mới" và "Sắp xếp" (vẽ trong cửa sổ, bấm ra ngoài thì đóng).
+    in-out property <bool> hien_moi;
+    in-out property <bool> hien_sap_xep;
+    // Đổi tên tại hàng: ngăn và hàng đang đổi (-1 là không), chữ đang gõ, vị trí byte cuối
+    // phần tên (không gồm đuôi) để chọn sẵn.
+    in-out property <int> doi_ten_ngan: -1;
+    in-out property <int> doi_ten_hang: -1;
+    in-out property <string> doi_ten_chu;
+    in property <int> doi_ten_cuoi;
+    // Hộp xác nhận dùng chung: tiêu đề, chữ nút, nút kiểu nguy (xoá vĩnh viễn).
+    in property <string> tieu_de_xac_nhan: @tr("Run this plan?");
+    in property <string> nut_xac_nhan: @tr("Run");
+    in property <bool> xac_nhan_nguy;
+    // Việc chép/chuyển đang chạy ở nền: tiến độ 0..1 (âm là không hiện thanh), huỷ được không.
+    in property <float> tien_do: -1;
+    in property <bool> co_the_huy;
+    // Tạm dừng / tiếp tục việc đang chạy; bảng "Chi tiết" (mục, byte, tốc độ, còn lại; mỗi dòng một ý).
+    in property <bool> dang_tam_dung;
+    in property <string> chi_tiet_viec;
+    in-out property <bool> hien_chi_tiet_viec;
+    callback tam_dung_viec();
+    // Làm lại (Ctrl+Y) lần vừa hoàn tác, kèm câu mô tả cho tooltip.
+    in property <bool> co_lam_lai;
+    in property <string> mo_ta_lam_lai;
+    // Hộp trùng tên (src/trung_ten.rs): 0 ẩn, 1 hộp ba lựa chọn, 2 danh sách "Để tôi chọn từng tệp".
+    in-out property <int> hien_trung_ten;
+    in property <string> trung_ten_tieu_de;
+    in property <string> trung_ten_cau;
+    // Số chỗ trùng còn lại sau chỗ đang hỏi (ô "Làm tương tự cho N xung đột còn lại").
+    in property <int> trung_ten_con_lai;
+    in-out property <bool> trung_ten_tuong_tu: true;
+    in property <[TrungTenGD]> trung_ten_ds;
+    in property <string> trung_ten_tu;
+    in property <string> trung_ten_vao;
+    // 0 thay, 1 bỏ qua, 2 để tôi chọn từng tệp.
+    callback giai_trung_ten(int);
+    // Ô đánh dấu ở danh sách: hàng (-1 cả cột), bên tệp mang tới không, giá trị.
+    callback doi_giu_trung_ten(int, bool, bool);
+    callback xong_trung_ten();
+    callback huy_trung_ten();
+    // "Mới ▸": các loại tệp Windows đăng ký ở ShellNew (Word, Excel, ZIP...), sau bốn mục cố định.
+    in property <[MucMoiGD]> loai_moi;
+    callback tao_moi_loai(int);
+    // Kéo thả (src/keo_tha.rs): Rust đặt 1 (hàng, lối tắt, tab) hoặc 2 (cả ngăn) trong lúc dò
+    // chỗ con trỏ; vùng dò báo về bằng keo_qua(loại 0 hàng / 1 lối tắt / 2 tab / 3 ngăn, ngăn hay
+    // vị trí tab, hàng, đường dẫn).
+    in property <int> keo_do;
+    callback keo_qua(int, int, int, string);
+
+    // ----- Cài đặt (nút bánh răng ở góc phải thanh lệnh) -----
+    in-out property <bool> hien_cai_dat;
+    // Màu nhấn: false theo Windows, true xanh EHD.
+    in property <bool> nhan_ehd;
+    // Mở thư mục mới (lần mở thứ hai của ứng dụng): false tab mới trong cửa sổ đang mở, true cửa sổ mới.
+    in property <bool> mo_cua_so_moi;
+    // "Mở thư mục bằng Quản lý tệp" thay File Explorer (registry HKCU, crate tich_hop):
+    // đang bật; bật / tắt được không (chỉ bản đã cài bằng bộ cài).
+    in property <bool> mo_thu_muc_bat;
+    in property <bool> mo_thu_muc_duoc;
+    // Ghi chú Win+E theo bản Windows (trống nếu Windows còn nghe khoá Win+E).
+    in property <string> ghi_chu_win_e;
+    // Ngăn hoạt động có bao nhiêu mục đang chọn.
+    in property <int> so_chon;
+    // Đúng một thư mục thật đang chọn (ghim / bỏ ghim vào Truy cập nhanh được), và nó đã ghim chưa.
+    in property <bool> ghim_duoc;
+    in property <bool> da_ghim;
+    // Mục đang chọn nằm ở nơi khác thư mục đang mở (kết quả tìm, Trang chủ): "Mở vị trí tệp".
+    in property <bool> mo_vi_tri_duoc;
+    // Cài đặt "Mở ứng dụng tại": false Trang chủ, true Máy này.
+    in property <bool> mo_tai_may_nay;
+    // Language setting: 0 Auto (follow Windows), 1 English, 2 Vietnamese.
+    // Cài đặt ngôn ngữ: 0 Tự động (theo Windows), 1 tiếng Anh, 2 tiếng Việt.
+    in property <int> ngon_ngu;
+    // Windows display language name, for the Auto hint ("English" / "Tiếng Việt").
+    // Tên ngôn ngữ hiển thị của Windows, cho dòng chú của Tự động.
+    in property <string> ngon_ngu_windows;
+    // App version shown in About (from Cargo.toml).
+    // Phiên bản ứng dụng ghi ở mục Giới thiệu (lấy từ Cargo.toml).
+    in property <string> phien_ban;
+
+    // ----- Trạng thái cửa sổ (Rust đặt theo thông điệp của Windows) -----
+    in property <bool> phong_to;
+    in property <bool> cua_so_hoat_dong: true;
+    // Rê chuột và nhấn nút phóng to khi Windows giữ vùng nút đó (để hiện
+    // bảng bố cục bám cạnh của Windows 11).
+    in property <bool> nut_giua_ro;
+    in property <bool> nut_giua_nhan;
+
+    // ----- Lời gọi về Rust -----
+    callback them_tab();
+    callback dong_tab(int);
+    callback dong_tab_hien();
+    callback chon_tab(int);
+    callback lui();
+    callback toi();
+    callback len();
+    callback lam_moi();
+    callback di_toi(string);
+    callback dat_loc(string);
+    callback mo_loi_tat(string);
+    // Mục đang chọn (kết quả tìm, mục của Trang chủ): tới thư mục chứa nó và chọn sẵn.
+    callback mo_vi_tri();
+    // Ghim / bỏ ghim thư mục đang chọn vào Truy cập nhanh của Windows.
+    callback doi_ghim();
+    callback bam_cot(int, int);
+    callback chon_hang(int, int);
+    // Bấm chuột vào hàng: ngăn, hàng, có giữ Ctrl, có giữ Shift.
+    callback bam_hang(int, int, bool, bool);
+    // Ctrl+A: chọn mọi mục đang hiện của ngăn hoạt động.
+    callback chon_het();
+    // Shift + mũi tên / Home / End / PageUp / PageDown: mở rộng vùng chọn.
+    callback doi_chon_mo_rong(int);
+    callback mo_hang(int, int);
+    callback mo_chon();
+    callback doi_chon(int);
+    callback kich_hoat_ngan(int);
+    callback len_ngan(int);
+    callback bat_tat_chia_doi();
+    callback doi_cho_hai_ngan();
+    callback sang_ben_kia(bool);
+    // Nút của khung agent (bản chạy thử chưa nối): tham số là tên việc.
+    callback chua_noi(string);
+    // Lệnh của thanh công cụ và phím tắt: "cat", "chep", "dan", "doi_ten", "xoa",
+    // "xoa_vinh_vien", "duong_dan" (sao chép đường dẫn), "hoan_tac".
+    callback lenh(string);
+    // Mới: 0 thư mục, 1 tệp .txt, 2 tệp .md, 3 tệp .csv.
+    callback tao_moi(int);
+    // Sắp xếp: cột (0 tên, 1 ngày sửa, 2 loại, 3 kích thước), giảm dần không.
+    callback dat_sap_xep(int, bool);
+    // Đổi tên tại hàng: Enter (hoặc rời ô) thì xác nhận, Esc thì huỷ; mỗi lần gõ thì lọc ký tự cấm.
+    callback xac_nhan_doi_ten(string);
+    callback huy_doi_ten();
+    callback loc_ten(string) -> string;
+    // Huỷ việc chép/chuyển đang chạy.
+    callback huy_viec();
+    callback khoi_phuc_dia_chi();
+    // Đổi kiểu xem của ngăn hoạt động (loi::xem::kieu); nhớ cho thư mục đang mở.
+    callback doi_kieu_xem(int);
+    // ----- Xem, chọn (src/xem_gd.rs) -----
+    // Nhóm theo (số như nhom_theo); thu gọn / mở một nhóm (ngăn, chỉ số nhóm).
+    callback dat_nhom(int);
+    callback bat_tat_nhom(int, int);
+    // Xem ▸ Hiện: "an", "duoi", "o_danh_dau".
+    callback bat_tat_hien(string);
+    // 0 chọn tất cả, 1 bỏ chọn, 2 đảo chọn.
+    callback lenh_chon(int);
+    // Ctrl+Space: thêm / bỏ hàng đang trỏ.
+    callback dao_chon_tro();
+    // Gõ chữ để nhảy tới mục (trả true khi đã dùng phím); Ctrl+Shift+1…8 (chữ của phím).
+    callback go_nhanh(string) -> bool;
+    callback phim_xem(string) -> bool;
+    // Ngăn báo số cột lưới, số hàng mỗi cột (kiểu Danh sách) và bề rộng của nó.
+    callback bao_luoi(int, int, int, length);
+    // Cột Chi tiết: kéo giãn (mã, bề rộng), thả chuột (lưu), bật / tắt, dời (mã, -1 / +1), vừa nội dung.
+    callback doi_rong_cot(int, length);
+    callback xong_rong_cot();
+    callback bat_tat_cot(int);
+    callback doi_cho_cot(int, int);
+    callback vua_cot();
+    // Tìm: đổi chế độ Thư mục / Cả máy; bật tắt một ổ trong cài đặt tìm.
+    callback doi_che_do_tim();
+    callback bat_tat_o_tim(int);
+    // Bộ quy tắc: 0 chuẩn hoá tên, 1 đồng bộ tên, 2 dọn rác.
+    callback chay_quy_tac(int);
+    // Ô ra lệnh: Enter / nút gửi thử quy tắc trước rồi mới tới agent lớn; Ctrl+Enter hỏi thẳng agent lớn.
+    callback gui_agent(string);
+    callback hoi_agent(string);
+    // Mở sẵn phiên agent lớn (mở mục Agent, bấm vào ô ra lệnh); Dừng lượt đang nghĩ; Thử lại sau lỗi.
+    callback mo_san_agent();
+    callback dung_agent();
+    callback thu_lai_agent();
+    callback bo_buoc(int);
+    callback huy_ke_hoach();
+    callback lam_ke_hoach();
+    callback xac_nhan_lam();
+    callback hoan_tac();
+    // Bấm nút trên thông báo ở đáy.
+    callback bam_nut_thong_bao();
+    // Cửa sổ tự vẽ khung.
+    callback keo_cua_so();
+    // Hướng: 0 trái, 1 phải, 2 trên, 3 dưới, 4 trên trái, 5 trên phải, 6 dưới trái, 7 dưới phải.
+    callback doi_kich(int);
+    callback thu_nho();
+    callback phong_to_khoi_phuc();
+    callback dong_cua_so();
+    // Ctrl+N: mở một cửa sổ mới ở thư mục đang mở.
+    callback cua_so_moi();
+    // Bảng Cài đặt: khoá ("chat_lieu", "mat_do", "vien_chon", "mau_nhan", "mo_thu_muc_moi",
+    // "mo_thu_muc", "mo_tai", "agent_lon", "agent_muc", "agent_mo_san") và giá trị.
+    callback doi_cai_dat(string, int);
+    // Chế độ sáng / tối thật sự đổi (để Rust đổi backdrop theo).
+    callback doi_toi(bool);
+
+    // ----- Bảng chọn chuột phải (src/menu_phai.rs) -----
+    // Nhả chuột phải trên ngăn danh sách: ngăn, hàng (-1 là chỗ trống).
+    callback menu_phai(int, int);
+    // Shift+F10 / phím Menu: tăng số này; ngăn đang hoạt động tính toạ độ hàng đang
+    // trỏ rồi gọi menu_phai_phim(ngăn, hàng, x, y) (toạ độ trong cửa sổ).
+    in-out property <int> menu_phim;
+    callback menu_phai_phim(int, int, length, length);
+    // Chuột phải trên lối tắt của ngăn điều hướng (đường dẫn), trên tab (vị trí).
+    callback menu_loi_tat(string);
+    callback menu_tab(int);
+}

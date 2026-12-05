@@ -1,0 +1,619 @@
+//! Hai nơi chạy (Claude Code `claude`, Antigravity `agy`), ba mức quyền và cờ dòng lệnh của
+//! từng nơi.
+//!
+//! Cờ lấy từ `claude --help` (Claude Code 2.1.59) và `agy --help` (Antigravity 1.5.23), cùng
+//! nhật ký thay đổi của agy (`~/.gemini/antigravity-cli/cache/CHANGELOG.md`) cho các khoá
+//! `--settings` (`toolPermission`, `agentMode`, `permissions.deny`). Mức quyền của agy đã chạy
+//! thử thật: `command(*)` và `write_file(*)` bị từ chối đúng như luật, đọc tệp được.
+//!
+//! Nguyên tắc: khung Agent là terminal được trình bày lại. Chọn CLI là chạy đúng lệnh CLI đó
+//! như gõ trong terminal (giữ cài đặt, MCP, skill của người dùng); mức quyền chỉ là chế độ
+//! quyền của chính CLI. Claude Code hỏi "Cho phép…?" qua `--permission-prompt-tool stdio`
+//! (xem `su_kien::SuKien::XinPhep`); agy chưa có đường hỏi như thế nên công cụ ngoài mức bị
+//! từ chối và báo lại (`su_kien::SuKien::TuChoi`).
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+
+/// Nơi chạy agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoiChay {
+    ClaudeCode,
+    Antigravity,
+}
+
+impl NoiChay {
+    pub fn ten(&self) -> &'static str {
+        match self {
+            NoiChay::ClaudeCode => "Claude Code",
+            NoiChay::Antigravity => "Antigravity",
+        }
+    }
+
+    /// Tên chương trình gõ ở dòng lệnh.
+    pub fn lenh(&self) -> &'static str {
+        match self {
+            NoiChay::ClaudeCode => "claude",
+            NoiChay::Antigravity => "agy",
+        }
+    }
+
+    /// Khoá ghi trong `cai_dat.txt`.
+    pub fn khoa(&self) -> &'static str {
+        match self {
+            NoiChay::ClaudeCode => "claude",
+            NoiChay::Antigravity => "antigravity",
+        }
+    }
+
+    pub fn tu_khoa(k: &str) -> Option<NoiChay> {
+        match k.trim().to_lowercase().as_str() {
+            "claude" | "claude_code" | "claude-code" => Some(NoiChay::ClaudeCode),
+            "antigravity" | "agy" | "anti" => Some(NoiChay::Antigravity),
+            _ => None,
+        }
+    }
+
+    /// Mô hình của một mức chọn sẵn trong Cài đặt (1 Nhanh, 2 Kỹ); 0 là để CLI tự chọn.
+    pub fn mo_hinh_muc(&self, muc: i32) -> Option<&'static str> {
+        match (self, muc) {
+            // `--model` nhận bí danh "sonnet" / "opus" (help ghi rõ).
+            (NoiChay::ClaudeCode, 1) => Some("sonnet"),
+            (NoiChay::ClaudeCode, 2) => Some("opus"),
+            // Tên lấy từ `agy models`; sonnet-low là cấu hình nhanh đã đo ở pha 2.
+            (NoiChay::Antigravity, 1) => Some("claude-sonnet-5-5-low"),
+            (NoiChay::Antigravity, 2) => Some("claude-opus-5-5-medium"),
+            _ => None,
+        }
+    }
+}
+
+/// Mức quyền của phiên (đặt bằng cờ lúc mở tiến trình).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, PartialOrd, Ord)]
+pub enum MucQuyen {
+    /// Chỉ đọc, tìm (mặc định).
+    #[default]
+    ChiDoc,
+    /// Cho sửa tệp trong thư mục làm việc, không chạy lệnh.
+    SuaTep,
+    /// Mọi công cụ, kể cả chạy lệnh. Bật mỗi lần phải xác nhận.
+    ToanQuyen,
+}
+
+impl MucQuyen {
+    pub fn ten(&self) -> &'static str {
+        match self {
+            MucQuyen::ChiDoc => ::loi::ngon_ngu::tr("Read-only", "Chỉ đọc"),
+            MucQuyen::SuaTep => ::loi::ngon_ngu::tr("Edit files", "Cho sửa tệp"),
+            MucQuyen::ToanQuyen => ::loi::ngon_ngu::tr("Full access", "Toàn quyền"),
+        }
+    }
+
+    /// Khoá dùng trong lệnh `/quyen` và `cai_dat.txt`.
+    pub fn khoa(&self) -> &'static str {
+        match self {
+            MucQuyen::ChiDoc => "chi-doc",
+            MucQuyen::SuaTep => "sua-tep",
+            MucQuyen::ToanQuyen => "toan-quyen",
+        }
+    }
+
+    pub fn tu_khoa(k: &str) -> Option<MucQuyen> {
+        let k = k.trim().to_lowercase().replace('_', "-");
+        match k.as_str() {
+            "chi-doc" | "chidoc" | "doc" | "chỉ-đọc" | "read" | "0" => Some(MucQuyen::ChiDoc),
+            "sua-tep" | "suatep" | "sua" | "sửa-tệp" | "edit" | "1" => Some(MucQuyen::SuaTep),
+            "toan-quyen" | "toanquyen" | "toan" | "toàn-quyền" | "all" | "2" => Some(MucQuyen::ToanQuyen),
+            _ => None,
+        }
+    }
+
+    pub fn so(&self) -> i32 {
+        *self as i32
+    }
+
+    pub fn tu_so(i: i32) -> MucQuyen {
+        match i {
+            1 => MucQuyen::SuaTep,
+            2 => MucQuyen::ToanQuyen,
+            _ => MucQuyen::ChiDoc,
+        }
+    }
+
+    /// Một câu cho mô hình biết mức hiện tại (Claude: `--append-system-prompt`; agy không có
+    /// cờ đó nên câu này đi đầu lời nhắn đầu tiên của phiên).
+    pub fn ghi_chu(&self, noi: NoiChay) -> &'static str {
+        match (self, noi) {
+            (MucQuyen::ChiDoc, NoiChay::ClaudeCode) => {
+                "Phiên chạy trong khung Agent của trình quản lý tệp (Windows), mức Chỉ đọc: không sửa tệp. Việc cần xin phép (lệnh shell, thư mục ngoài thư mục làm việc) thì cứ gọi công cụ, người dùng bấm Cho phép / Từ chối như trong terminal. Lệnh Windows thì chạy thẳng bằng công cụ PowerShell (nếu có), không ghi script ra tệp tạm chỉ để chạy lệnh."
+            }
+            (MucQuyen::SuaTep, NoiChay::ClaudeCode) => {
+                "Phiên chạy trong khung Agent của trình quản lý tệp (Windows), mức Cho sửa tệp. Việc cần xin phép thì cứ gọi công cụ, người dùng bấm Cho phép / Từ chối như trong terminal. Lệnh Windows thì chạy thẳng bằng công cụ PowerShell (nếu có), không ghi script ra tệp tạm chỉ để chạy lệnh."
+            }
+            (MucQuyen::ToanQuyen, NoiChay::ClaudeCode) => {
+                "Phiên này ở mức Toàn quyền do người dùng bật trong trình quản lý tệp. Vẫn hỏi lại bằng lời trước việc khó đảo ngược."
+            }
+            (MucQuyen::ChiDoc, NoiChay::Antigravity) => {
+                "Ghi chú của trình quản lý tệp: phiên ở mức Chỉ đọc. Không chạy lệnh shell, không ghi tệp (sẽ bị từ chối); đọc tệp bằng công cụ đọc tệp. Cần hơn thì người dùng gõ /quyen sua-tep hoặc /quyen toan-quyen."
+            }
+            (MucQuyen::SuaTep, NoiChay::Antigravity) => {
+                "Ghi chú của trình quản lý tệp: phiên ở mức Cho sửa tệp. Được đọc và ghi tệp trong thư mục làm việc; không chạy lệnh shell (sẽ bị từ chối). Cần chạy lệnh thì người dùng gõ /quyen toan-quyen."
+            }
+            (MucQuyen::ToanQuyen, NoiChay::Antigravity) => "Ghi chú của trình quản lý tệp: phiên ở mức Toàn quyền. Vẫn hỏi lại bằng lời trước việc khó đảo ngược.",
+        }
+    }
+}
+
+/// Chương trình để chạy: tệp chạy và các đối số đứng trước cờ (ví dụ `cli.js` khi chạy
+/// Claude Code bản npm bằng node).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChuongTrinh {
+    pub exe: PathBuf,
+    pub dau: Vec<OsString>,
+}
+
+impl ChuongTrinh {
+    pub fn don(exe: impl Into<PathBuf>) -> ChuongTrinh {
+        ChuongTrinh { exe: exe.into(), dau: Vec::new() }
+    }
+
+    /// Phiên bản Claude Code: bản npm đọc `package.json` cạnh `cli.js`; bản gốc `claude.exe`
+    /// hỏi `--version` (ẩn, có hạn 5 giây, nhớ theo đường dẫn). Chương trình khác: None.
+    pub fn phien_ban(&self) -> Option<Ban> {
+        if let Some(cli) = self.dau.first().map(Path::new).filter(|p| p.file_name().is_some_and(|n| n == "cli.js")) {
+            let goi = std::fs::read_to_string(cli.with_file_name("package.json")).ok()?;
+            let v: serde_json::Value = serde_json::from_str(&goi).ok()?;
+            return doc_ban(v.get("version")?.as_str()?);
+        }
+        if !self.dau.is_empty() || !self.exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("claude.exe")) {
+            return None;
+        }
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+        static NHO: OnceLock<Mutex<HashMap<PathBuf, Option<Ban>>>> = OnceLock::new();
+        let nho = NHO.get_or_init(Default::default);
+        if let Some(b) = nho.lock().ok()?.get(&self.exe) {
+            return *b;
+        }
+        let b = hoi_ban(&self.exe);
+        nho.lock().ok()?.insert(self.exe.clone(), b);
+        b
+    }
+}
+
+/// Chạy `<exe> --version` ẩn, chờ tối đa 5 giây.
+fn hoi_ban(exe: &Path) -> Option<Ban> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut con = Command::new(exe)
+        .arg("--version")
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let han = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match con.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < han => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                let _ = con.kill();
+                return None;
+            }
+        }
+    }
+    let mut ra = String::new();
+    std::io::Read::read_to_string(&mut con.stdout.take()?, &mut ra).ok()?;
+    doc_ban(ra.trim())
+}
+
+/// Mọi thứ cần để mở một tiến trình CLI.
+#[derive(Debug, Clone)]
+pub struct CauHinh {
+    pub noi: NoiChay,
+    pub chuong_trinh: ChuongTrinh,
+    /// Thư mục làm việc: thư mục đang mở ở ngăn hoạt động lúc mở phiên.
+    pub thu_muc: PathBuf,
+    pub quyen: MucQuyen,
+    /// Mô hình (`--model`); trống là để CLI tự chọn.
+    pub mo_hinh: Option<String>,
+    /// Mã phiên để nối tiếp (Claude: `--resume`; agy: `--conversation`).
+    pub tiep_tuc: Option<String>,
+    /// Thư mục thêm (`--add-dir`).
+    pub them_thu_muc: Vec<PathBuf>,
+    /// Phiên bản Claude Code (đọc lúc tạo cấu hình; None là không biết, coi như bản mới).
+    pub ban: Option<Ban>,
+}
+
+/// Phiên bản CLI (lớn, nhỏ, vá).
+pub type Ban = (u32, u32, u32);
+
+/// Bản Claude Code đã kiểm có chế độ quyền `auto` và công cụ PowerShell (đọc `--help` và mã
+/// của 2.1.336). Bản cũ hơn (ví dụ 2.1.59 của npm) chưa có: mức Cho sửa tệp lùi về acceptEdits.
+pub const BAN_CO_AUTO: Ban = (2, 1, 336);
+
+/// Đọc "2.1.59" / "2.1.336 (Claude Code)" thành bộ ba số.
+pub fn doc_ban(s: &str) -> Option<Ban> {
+    let dau = s.split_whitespace().next()?;
+    let mut so = dau.split('.').map(|x| x.parse::<u32>().ok());
+    Some((so.next()??, so.next()??, so.next()??))
+}
+
+impl CauHinh {
+    pub fn moi(noi: NoiChay, chuong_trinh: ChuongTrinh, thu_muc: PathBuf) -> CauHinh {
+        let ban = if noi == NoiChay::ClaudeCode { chuong_trinh.phien_ban() } else { None };
+        CauHinh { noi, chuong_trinh, thu_muc, quyen: MucQuyen::ChiDoc, mo_hinh: None, tiep_tuc: None, them_thu_muc: Vec::new(), ban }
+    }
+
+    /// Cờ quyền của một nơi chạy ở một mức (không gồm cờ khác). Tách riêng để kiểm và để in
+    /// trong `/giup`.
+    pub fn co_quyen(noi: NoiChay, quyen: MucQuyen) -> Vec<String> {
+        CauHinh::co_quyen_ban(noi, quyen, None)
+    }
+
+    /// Như [`CauHinh::co_quyen`] cho một phiên bản CLI cụ thể (bản cũ không có `auto`).
+    pub fn co_quyen_ban(noi: NoiChay, quyen: MucQuyen, ban: Option<Ban>) -> Vec<String> {
+        let v = |ds: &[&str]| ds.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let co_auto = ban.is_none_or(|b| b >= BAN_CO_AUTO);
+        match (noi, quyen) {
+            // Claude Code chạy đúng như gõ `claude` trong terminal: giữ nguyên cài đặt, MCP,
+            // kết nối claude.ai, skill của người dùng. Chỗ terminal hỏi "Cho phép…?" thì CLI gửi
+            // câu hỏi ra stdout (`--permission-prompt-tool stdio`, giao thức control_request
+            // `can_use_tool` của chính Claude Code 2.1.59) và khung Agent hiện nút trả lời.
+            // Mức chỉ chọn chế độ quyền của CLI như người dùng tự gõ cờ trong terminal.
+            (NoiChay::ClaudeCode, MucQuyen::ChiDoc) => {
+                v(&["--permission-mode", "default", "--permission-prompt-tool", "stdio", "--disallowedTools", "Edit,Write,NotebookEdit"])
+            }
+            // Cho sửa tệp = chế độ `auto` của Claude Code (user chốt 2026-12-05): CLI tự cho
+            // qua việc an toàn (đọc, liệt kê, sửa tệp, lệnh xem), chỉ hỏi / chặn việc rủi ro.
+            (NoiChay::ClaudeCode, MucQuyen::SuaTep) if co_auto => v(&["--permission-mode", "auto", "--permission-prompt-tool", "stdio"]),
+            (NoiChay::ClaudeCode, MucQuyen::SuaTep) => v(&["--permission-mode", "acceptEdits", "--permission-prompt-tool", "stdio"]),
+            (NoiChay::ClaudeCode, MucQuyen::ToanQuyen) => v(&["--dangerously-skip-permissions"]),
+            // request-review: đọc trong thư mục làm việc tự được; ghi / lệnh phải xin phép, mà
+            // không giao diện thì xin phép = bị từ chối. Thêm deny cho chắc, và đè agentMode /
+            // toolPermission của settings.json người dùng (có thể là always-proceed).
+            (NoiChay::Antigravity, MucQuyen::ChiDoc) => v(&["--sandbox", "--settings", SETTINGS_AGY_CHI_DOC]),
+            (NoiChay::Antigravity, MucQuyen::SuaTep) => v(&["--mode", "accept-edits", "--sandbox", "--settings", SETTINGS_AGY_SUA_TEP]),
+            (NoiChay::Antigravity, MucQuyen::ToanQuyen) => v(&["--dangerously-skip-permissions"]),
+        }
+    }
+
+    /// Mọi đối số dòng lệnh (gồm cả phần `dau` của chương trình).
+    pub fn doi_so(&self) -> Vec<OsString> {
+        let mut a: Vec<OsString> = self.chuong_trinh.dau.clone();
+        let mut them = |s: &str| a.push(OsString::from(s));
+        match self.noi {
+            NoiChay::ClaudeCode => {
+                // -p + stream-json hai chiều; --verbose bắt buộc khi in stream-json;
+                // --include-partial-messages để chữ chạy dần từng mẩu.
+                for s in ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"] {
+                    them(s);
+                }
+            }
+            NoiChay::Antigravity => {
+                // agy: không kèm -p (agy hiểu chữ sau -p là lời nhắn); stream-json vào cần
+                // stream-json ra (help ghi rõ).
+                for s in ["--input-format", "stream-json", "--output-format", "stream-json"] {
+                    them(s);
+                }
+            }
+        }
+        for s in CauHinh::co_quyen_ban(self.noi, self.quyen, self.ban) {
+            them(&s);
+        }
+        if let Some(m) = self.mo_hinh.as_deref().filter(|m| !m.trim().is_empty()) {
+            them("--model");
+            them(m.trim());
+        }
+        if let Some(id) = self.tiep_tuc.as_deref().filter(|s| !s.trim().is_empty()) {
+            them(match self.noi {
+                NoiChay::ClaudeCode => "--resume",
+                NoiChay::Antigravity => "--conversation",
+            });
+            them(id.trim());
+        }
+        if self.noi == NoiChay::ClaudeCode {
+            them("--append-system-prompt");
+            them(self.quyen.ghi_chu(self.noi));
+        }
+        for d in &self.them_thu_muc {
+            a.push(OsString::from("--add-dir"));
+            a.push(d.clone().into_os_string());
+        }
+        a
+    }
+
+    /// Biến môi trường thêm cho tiến trình CLI. Claude Code trên Windows: bật công cụ
+    /// PowerShell (`CLAUDE_CODE_USE_POWERSHELL_TOOL=1`, user chốt 2026-12-05) để lệnh Windows
+    /// chạy thẳng, không phải đi qua bash rồi hỏng vì `$_`; người dùng đã tự đặt biến thì giữ.
+    pub fn bien_moi_truong(&self) -> Vec<(&'static str, &'static str)> {
+        if self.noi == NoiChay::ClaudeCode && std::env::var_os("CLAUDE_CODE_USE_POWERSHELL_TOOL").is_none() {
+            vec![("CLAUDE_CODE_USE_POWERSHELL_TOOL", "1")]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Lời nhắc cập nhật khi Claude Code quá cũ để có chế độ auto và công cụ PowerShell.
+    pub fn nhac_cap_nhat(&self) -> Option<String> {
+        let b = self.ban.filter(|b| self.noi == NoiChay::ClaudeCode && *b < BAN_CO_AUTO)?;
+        let qua_npm = !self.chuong_trinh.dau.is_empty() || self.chuong_trinh.exe.components().any(|c| c.as_os_str() == "node_modules");
+        let lenh = if qua_npm { "npm install -g @anthropic-ai/claude-code@latest" } else { "claude update" };
+        Some(::loi::trf!(
+            "Claude Code on this PC is version {}.{}.{}, which has no auto mode or PowerShell tool, so it asks for permission often and often fails with Windows commands. Update it in a command prompt: `{lenh}`, then type /moi.",
+            "Claude Code trên máy là bản {}.{}.{}, chưa có chế độ auto và công cụ PowerShell, nên hỏi quyền nhiều và hay lỗi với lệnh Windows. Cập nhật trong cửa sổ dòng lệnh: `{lenh}`, rồi gõ /moi.",
+            b.0, b.1, b.2
+        ))
+    }
+
+    /// Dòng lệnh để hiện cho người dùng (rút gọn phần dài như ghi chú, settings).
+    pub fn dong_lenh_hien(&self) -> String {
+        let mut ra: Vec<String> = self.bien_moi_truong().iter().map(|(k, v)| format!("{k}={v}")).collect();
+        ra.push(self.noi.lenh().to_string());
+        let ds = self.doi_so();
+        let mut i = self.chuong_trinh.dau.len();
+        while i < ds.len() {
+            let s = ds[i].to_string_lossy().into_owned();
+            if s == "--append-system-prompt" {
+                ra.push(s);
+                ra.push("\"…\"".into());
+                i += 2;
+                continue;
+            }
+            if s.contains(' ') || s.contains('"') || s.is_empty() {
+                ra.push(format!("'{s}'"));
+            } else {
+                ra.push(s);
+            }
+            i += 1;
+        }
+        ra.join(" ")
+    }
+}
+
+/// Cài đặt riêng cho phiên agy mức Chỉ đọc (không lưu xuống đĩa).
+pub const SETTINGS_AGY_CHI_DOC: &str = r#"{"agentMode":"","toolPermission":"request-review","permissions":{"deny":["command(*)","write_file(*)"]}}"#;
+/// Mức Cho sửa tệp: ghi tệp tự được (accept-edits), lệnh vẫn cấm.
+pub const SETTINGS_AGY_SUA_TEP: &str = r#"{"agentMode":"accept-edits","toolPermission":"request-review","permissions":{"deny":["command(*)"]}}"#;
+
+/// Công cụ có thể làm đổi tệp trên đĩa (để làm mới danh sách sau lượt).
+pub fn co_the_doi_tep(ten_cong_cu: &str) -> bool {
+    matches!(
+        ten_cong_cu,
+        // Claude Code
+        "Bash" | "Edit" | "MultiEdit" | "Write" | "NotebookEdit"
+        // Antigravity
+        | "run_command" | "write_to_file" | "replace_file_content" | "multi_replace_file_content" | "sed_file" | "notebook_edit" | "send_command_input"
+    )
+}
+
+/// Mức thấp nhất cho phép một công cụ (để báo "cần mức ..." khi bị từ chối).
+pub fn muc_can(ten_cong_cu: &str) -> MucQuyen {
+    match ten_cong_cu {
+        "Read" | "Glob" | "Grep" | "LS" | "read_file" | "view_file" | "list_dir" | "grep_search" | "find_by_name" => MucQuyen::ChiDoc,
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" | "write_to_file" | "replace_file_content" | "multi_replace_file_content" | "sed_file" | "notebook_edit" => {
+            MucQuyen::SuaTep
+        }
+        _ => MucQuyen::ToanQuyen,
+    }
+}
+
+/// Các thư mục trong biến PATH.
+fn cac_thu_muc(path: &OsStr) -> Vec<PathBuf> {
+    std::env::split_paths(path).filter(|p| !p.as_os_str().is_empty()).collect()
+}
+
+/// Tìm chương trình của một nơi chạy trong PATH và các chỗ cài quen (không chạy gì cả).
+pub fn tim(noi: NoiChay) -> Option<ChuongTrinh> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let nha = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let mut them: Vec<PathBuf> = Vec::new();
+    // Chỗ cài quen ngoài PATH: npm toàn cục của người dùng, node chính thức.
+    if let Some(ad) = std::env::var_os("APPDATA") {
+        them.push(PathBuf::from(ad).join("npm"));
+    }
+    if let Some(pf) = std::env::var_os("ProgramFiles") {
+        them.push(PathBuf::from(pf).join("nodejs"));
+    }
+    let mut ds = cac_thu_muc(&path);
+    ds.extend(them);
+    let path = std::env::join_paths(ds).unwrap_or(path);
+    tim_trong(noi, &path, nha.as_deref())
+}
+
+/// Như [`tim`] nhưng nhận PATH và thư mục nhà (để thử).
+pub fn tim_trong(noi: NoiChay, path: &OsStr, nha: Option<&Path>) -> Option<ChuongTrinh> {
+    let thu_muc = cac_thu_muc(path);
+    match noi {
+        NoiChay::Antigravity => {
+            let tren_path = thu_muc.iter().map(|d| d.join("agy.exe")).find(|p| p.is_file());
+            let quen = nha.map(|n| n.join(".gemini").join("bin").join("agy.exe")).filter(|p| p.is_file());
+            tren_path.or(quen).map(ChuongTrinh::don)
+        }
+        NoiChay::ClaudeCode => {
+            // Bản cài gốc (claude.exe) trước, rồi bản npm (claude.cmd -> node cli.js).
+            if let Some(p) = thu_muc.iter().map(|d| d.join("claude.exe")).find(|p| p.is_file()) {
+                return Some(ChuongTrinh::don(p));
+            }
+            if let Some(p) = nha.map(|n| n.join(".local").join("bin").join("claude.exe")).filter(|p| p.is_file()) {
+                return Some(ChuongTrinh::don(p));
+            }
+            for d in &thu_muc {
+                if !d.join("claude.cmd").is_file() {
+                    continue;
+                }
+                let goi = d.join("node_modules").join("@anthropic-ai").join("claude-code");
+                // Bản npm mới (2.1.3xx): claude.cmd gọi thẳng bin\claude.exe trong gói.
+                let exe = goi.join("bin").join("claude.exe");
+                if exe.is_file() {
+                    return Some(ChuongTrinh::don(exe));
+                }
+                let cli = goi.join("cli.js");
+                if !cli.is_file() {
+                    continue;
+                }
+                // claude.cmd của npm dùng node.exe cạnh nó nếu có, không thì node trên PATH.
+                let node = Some(d.join("node.exe"))
+                    .filter(|p| p.is_file())
+                    .or_else(|| thu_muc.iter().map(|x| x.join("node.exe")).find(|p| p.is_file()))?;
+                return Some(ChuongTrinh { exe: node, dau: vec![cli.into_os_string()] });
+            }
+            None
+        }
+    }
+}
+
+/// Lời hướng dẫn cài và đăng nhập khi không tìm thấy chương trình.
+pub fn huong_dan_cai(noi: NoiChay) -> String {
+    match noi {
+        NoiChay::ClaudeCode => ::loi::ngon_ngu::tr(
+            "Claude Code (`claude`) wasn't found on this PC.\n\n\
+            - Install: open PowerShell and run `irm https://claude.ai/install.ps1 | iex` (native build) or `npm install -g @anthropic-ai/claude-code` (requires Node.js).\n\
+            - Sign in: run `claude` once in a command prompt and follow the steps.\n\
+            - Then type `/claude` here to try again.",
+            "Không tìm thấy Claude Code (`claude`) trên máy.\n\n\
+            - Cài: mở PowerShell, chạy `irm https://claude.ai/install.ps1 | iex` (bản gốc) hoặc `npm install -g @anthropic-ai/claude-code` (cần Node.js).\n\
+            - Đăng nhập: chạy `claude` một lần trong cửa sổ dòng lệnh, làm theo hướng dẫn.\n\
+            - Rồi gõ `/claude` ở đây để thử lại.",
+        )
+        .into(),
+        NoiChay::Antigravity => ::loi::ngon_ngu::tr(
+            "Antigravity CLI (`agy`) wasn't found on this PC.\n\n\
+            - Install Antigravity CLI following Google Antigravity's instructions; the program is usually at `%USERPROFILE%\\.gemini\\bin\\agy.exe`.\n\
+            - Sign in: run `agy` once in a command prompt.\n\
+            - Then type `/anti` here to try again.",
+            "Không tìm thấy Antigravity CLI (`agy`) trên máy.\n\n\
+            - Cài Antigravity CLI theo hướng dẫn của Google Antigravity; chương trình thường nằm ở `%USERPROFILE%\\.gemini\\bin\\agy.exe`.\n\
+            - Đăng nhập: chạy `agy` một lần trong cửa sổ dòng lệnh.\n\
+            - Rồi gõ `/anti` ở đây để thử lại.",
+        )
+        .into(),
+    }
+}
+
+#[cfg(test)]
+mod kiem_thu {
+    use super::*;
+
+    fn cau_hinh(noi: NoiChay, quyen: MucQuyen) -> CauHinh {
+        CauHinh { quyen, ..CauHinh::moi(noi, ChuongTrinh::don("x.exe"), PathBuf::from("t")) }
+    }
+
+    fn sau(a: &[OsString], co: &str) -> Option<String> {
+        a.iter().position(|x| x == co).and_then(|i| a.get(i + 1)).map(|s| s.to_string_lossy().into_owned())
+    }
+
+    fn co(a: &[OsString], s: &str) -> bool {
+        a.iter().any(|x| x == s)
+    }
+
+    #[test]
+    fn co_claude_theo_muc() {
+        let a = cau_hinh(NoiChay::ClaudeCode, MucQuyen::ChiDoc).doi_so();
+        for s in ["-p", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt"] {
+            assert!(co(&a, s), "thiếu {s}");
+        }
+        assert_eq!(sau(&a, "--input-format").as_deref(), Some("stream-json"));
+        // Như gõ `claude` trong terminal: không cắt công cụ, MCP, skill hay thư mục của người
+        // dùng; câu hỏi xin phép đi ra stdout để khung Agent trả lời.
+        assert_eq!(sau(&a, "--permission-mode").as_deref(), Some("default"));
+        assert_eq!(sau(&a, "--permission-prompt-tool").as_deref(), Some("stdio"));
+        assert_eq!(sau(&a, "--disallowedTools").as_deref(), Some("Edit,Write,NotebookEdit"));
+        for cam in ["--tools", "--allowedTools", "--strict-mcp-config", "--disable-slash-commands", "--add-dir", "--mcp-config"] {
+            assert!(!co(&a, cam), "không được tự thêm {cam}");
+        }
+        assert!(!co(&a, "--model") && !co(&a, "--resume") && !co(&a, "--dangerously-skip-permissions"));
+
+        // Cho sửa tệp: chế độ auto (bản không rõ phiên bản coi như mới); bản cũ lùi về acceptEdits.
+        let a = cau_hinh(NoiChay::ClaudeCode, MucQuyen::SuaTep).doi_so();
+        assert_eq!(sau(&a, "--permission-mode").as_deref(), Some("auto"));
+        let mut cu = cau_hinh(NoiChay::ClaudeCode, MucQuyen::SuaTep);
+        cu.ban = Some((2, 1, 59));
+        assert_eq!(sau(&cu.doi_so(), "--permission-mode").as_deref(), Some("acceptEdits"));
+        assert!(cu.nhac_cap_nhat().is_some_and(|s| s.contains("2.1.59")));
+        cu.ban = Some((2, 1, 337));
+        assert!(cu.nhac_cap_nhat().is_none());
+        assert_eq!(sau(&a, "--permission-prompt-tool").as_deref(), Some("stdio"));
+        for cam in ["--tools", "--allowedTools", "--disallowedTools", "--strict-mcp-config", "--disable-slash-commands", "--add-dir"] {
+            assert!(!co(&a, cam), "không được tự thêm {cam}");
+        }
+
+        let mut ch = cau_hinh(NoiChay::ClaudeCode, MucQuyen::ToanQuyen);
+        ch.mo_hinh = Some("opus".into());
+        ch.tiep_tuc = Some("abc-123".into());
+        ch.them_thu_muc = vec![PathBuf::from("D2")];
+        let a = ch.doi_so();
+        assert!(co(&a, "--dangerously-skip-permissions") && !co(&a, "--permission-mode"));
+        assert!(!co(&a, "--tools") && !co(&a, "--strict-mcp-config") && !co(&a, "--permission-prompt-tool"));
+        assert_eq!(sau(&a, "--model").as_deref(), Some("opus"));
+        assert_eq!(sau(&a, "--resume").as_deref(), Some("abc-123"));
+        assert_eq!(sau(&a, "--add-dir").as_deref(), Some("D2"));
+        assert!(ch.dong_lenh_hien().contains("claude -p --input-format stream-json"));
+    }
+
+    #[test]
+    fn co_agy_theo_muc() {
+        let a = cau_hinh(NoiChay::Antigravity, MucQuyen::ChiDoc).doi_so();
+        assert!(!co(&a, "-p"), "agy không được có -p");
+        assert_eq!(sau(&a, "--output-format").as_deref(), Some("stream-json"));
+        assert_eq!(sau(&a, "--settings").as_deref(), Some(SETTINGS_AGY_CHI_DOC));
+        assert!(co(&a, "--sandbox") && !co(&a, "--append-system-prompt"));
+        let a = cau_hinh(NoiChay::Antigravity, MucQuyen::SuaTep).doi_so();
+        assert_eq!(sau(&a, "--mode").as_deref(), Some("accept-edits"));
+        assert_eq!(sau(&a, "--settings").as_deref(), Some(SETTINGS_AGY_SUA_TEP));
+        let mut ch = cau_hinh(NoiChay::Antigravity, MucQuyen::ToanQuyen);
+        ch.tiep_tuc = Some("c0nv".into());
+        let a = ch.doi_so();
+        assert!(co(&a, "--dangerously-skip-permissions") && !co(&a, "--settings"));
+        assert_eq!(sau(&a, "--conversation").as_deref(), Some("c0nv"));
+        // Cài đặt là JSON hợp lệ, đúng luật cấm.
+        for s in [SETTINGS_AGY_CHI_DOC, SETTINGS_AGY_SUA_TEP] {
+            let v: serde_json::Value = serde_json::from_str(s).unwrap();
+            assert_eq!(v["toolPermission"], "request-review");
+            assert!(v["permissions"]["deny"].as_array().unwrap().iter().any(|x| x == "command(*)"));
+        }
+    }
+
+    #[test]
+    fn muc_quyen_va_cong_cu() {
+        assert_eq!(MucQuyen::tu_khoa("chi-doc"), Some(MucQuyen::ChiDoc));
+        assert_eq!(MucQuyen::tu_khoa("sua_tep"), Some(MucQuyen::SuaTep));
+        assert_eq!(MucQuyen::tu_khoa("Toan-Quyen"), Some(MucQuyen::ToanQuyen));
+        assert_eq!(MucQuyen::tu_khoa("bay"), None);
+        assert_eq!(MucQuyen::tu_so(MucQuyen::SuaTep.so()), MucQuyen::SuaTep);
+        assert_eq!(muc_can("Bash"), MucQuyen::ToanQuyen);
+        assert_eq!(muc_can("write_to_file"), MucQuyen::SuaTep);
+        assert_eq!(muc_can("Read"), MucQuyen::ChiDoc);
+        assert!(co_the_doi_tep("Edit") && co_the_doi_tep("run_command") && !co_the_doi_tep("Read"));
+        assert_eq!(NoiChay::ClaudeCode.mo_hinh_muc(0), None);
+        assert_eq!(NoiChay::Antigravity.mo_hinh_muc(1), Some("claude-sonnet-5-5-low"));
+    }
+
+    #[test]
+    fn doc_phien_ban_va_bien_moi_truong() {
+        assert_eq!(doc_ban("2.1.337 (Claude Code)"), Some((2, 1, 337)));
+        assert_eq!(doc_ban("2.1.59"), Some((2, 1, 59)));
+        assert_eq!(doc_ban("Claude Code"), None);
+        assert!((2, 1, 59) < BAN_CO_AUTO && (2, 2, 0) > BAN_CO_AUTO);
+        let ch = cau_hinh(NoiChay::ClaudeCode, MucQuyen::ChiDoc);
+        if std::env::var_os("CLAUDE_CODE_USE_POWERSHELL_TOOL").is_none() {
+            assert_eq!(ch.bien_moi_truong(), vec![("CLAUDE_CODE_USE_POWERSHELL_TOOL", "1")]);
+            assert!(ch.dong_lenh_hien().starts_with("CLAUDE_CODE_USE_POWERSHELL_TOOL=1 claude -p"));
+        }
+        assert!(cau_hinh(NoiChay::Antigravity, MucQuyen::ChiDoc).bien_moi_truong().is_empty());
+    }
+
+    #[test]
+    fn khong_tim_thay_trong_path_rong() {
+        assert_eq!(tim_trong(NoiChay::ClaudeCode, OsStr::new(""), None), None);
+        assert_eq!(tim_trong(NoiChay::Antigravity, OsStr::new(""), None), None);
+        assert_eq!(NoiChay::tu_khoa("agy"), Some(NoiChay::Antigravity));
+        assert_eq!(NoiChay::tu_khoa("anti"), Some(NoiChay::Antigravity));
+        assert_eq!(NoiChay::tu_khoa("Claude"), Some(NoiChay::ClaudeCode));
+        assert_eq!(NoiChay::tu_khoa("khac"), None);
+        assert!(huong_dan_cai(NoiChay::ClaudeCode).contains("claude"));
+    }
+}

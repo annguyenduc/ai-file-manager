@@ -1,0 +1,12 @@
+# Tìm tệp và thư mục theo tên trên cả ổ đĩa, tức thì, bằng quyền thường.
+# Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
+[package]
+name = "tim"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Chỉ mục tên tệp theo ổ đĩa: lập bằng duyệt cây, lưu xuống đĩa, giữ khớp bằng nhật ký USN đọc bằng quyền thường."
+
+[dependencies]
+loi = { path = "../loi" }
+memchr = "2"

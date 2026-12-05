@@ -1,0 +1,880 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: vi\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+
+msgid "Opacity: window background {0}%, frame {1}%, pane {2}%. Text always keeps 4.5:1 contrast."
+msgstr "Độ đục: nền cửa sổ {0}%, khung {1}%, ngăn {2}%. Chữ luôn đạt tương phản 4.5:1."
+
+msgid "Settings"
+msgstr "Cài đặt"
+
+msgid "Keyboard shortcuts (F1)"
+msgstr "Phím tắt (F1)"
+
+msgid "Close (Esc)"
+msgstr "Đóng (Esc)"
+
+msgid "Appearance"
+msgstr "Giao diện"
+
+msgid "Color mode"
+msgstr "Chế độ màu"
+
+msgid "System"
+msgstr "Theo hệ thống"
+
+msgid "Light"
+msgstr "Sáng"
+
+msgid "Dark"
+msgstr "Tối"
+
+msgid "Follows Windows (Settings › Personalization › Colors) as soon as Windows changes."
+msgstr "Đổi theo Windows (Cài đặt › Cá nhân hoá › Màu) ngay khi Windows đổi."
+
+msgid "Fixed; doesn't follow Windows. Switch quickly with the button at the right end of the status bar."
+msgstr "Cố định, không theo Windows. Đổi nhanh bằng nút ở góc phải thanh trạng thái."
+
+msgid "Background material"
+msgstr "Chất liệu nền"
+
+msgid "Mica Alt"
+msgstr "Mica đậm"
+
+msgid "Solid color"
+msgstr "Màu đặc"
+
+msgid "This PC has no Windows 11 backdrop (requires Windows 11 22H2 or later), so a solid color is used."
+msgstr "Máy này chưa có backdrop của Windows 11 (cần Windows 11 22H2 trở lên) nên đang dùng màu đặc."
+
+msgid "Solid color: every surface is fully opaque; nothing behind shows through."
+msgstr "Màu đặc: mọi mặt đục hẳn, không lộ nền phía sau."
+
+msgid "Density"
+msgstr "Mật độ"
+
+msgid "Standard"
+msgstr "Thường"
+
+msgid "Compact list"
+msgstr "Gọn danh sách"
+
+msgid "Compact app"
+msgstr "Gọn cả ứng dụng"
+
+msgid "List rows 32."
+msgstr "Hàng danh sách 32."
+
+msgid "List rows 28."
+msgstr "Hàng danh sách 28."
+
+msgid "Rows 28; tab bar 32, navigation 40, command bar 36; buttons 28."
+msgstr "Hàng 28; hàng tab 32, điều hướng 40, thanh lệnh 36; nút 28."
+
+msgid "Selection border"
+msgstr "Viền mục đang chọn"
+
+msgid "Accent → amber"
+msgstr "Nhấn → hổ phách"
+
+msgid "Accent only"
+msgstr "Một màu nhấn"
+
+msgid "Accent color"
+msgstr "Màu nhấn"
+
+msgid "From Windows"
+msgstr "Theo Windows"
+
+msgid "EHD blue"
+msgstr "Xanh EHD"
+
+msgid "Both are adjusted for enough contrast on surfaces."
+msgstr "Cả hai được chỉnh cho đủ tương phản trên nền mặt."
+
+msgid "Window"
+msgstr "Cửa sổ"
+
+msgid "Open new folders in"
+msgstr "Mở thư mục mới trong"
+
+msgid "Current window (new tab)"
+msgstr "Cửa sổ đang mở (tab mới)"
+
+msgid "New window"
+msgstr "Cửa sổ mới"
+
+msgid "Applies the next time the app is opened (shortcut, command line). Ctrl+N always opens a new window."
+msgstr "Áp cho lần mở ứng dụng kế tiếp (lối tắt, dòng lệnh). Ctrl+N luôn mở cửa sổ mới."
+
+msgid "Open the app to"
+msgstr "Mở ứng dụng tại"
+
+msgid "Home"
+msgstr "Trang chủ"
+
+msgid "This PC"
+msgstr "Máy này"
+
+msgid "Where the app opens when started without a folder, for new tabs, and on Win+E."
+msgstr "Nơi mở khi khởi động không kèm thư mục, khi mở tab mới và khi nhấn Win+E."
+
+msgid "When reopened"
+msgstr "Khi mở lại"
+
+msgid "Restore previous tabs"
+msgstr "Mở lại các tab lần trước"
+
+msgid "Opening the app without a folder restores the tabs (and split view) from last time; folders that no longer exist are skipped."
+msgstr "Mở ứng dụng không kèm thư mục thì mở lại các tab (và chia đôi) của lần đóng trước; thư mục không còn thì bỏ qua."
+
+msgid "Open folders with AI File Manager"
+msgstr "Mở thư mục bằng Quản lý tệp"
+
+msgid "Off"
+msgstr "Tắt"
+
+msgid "On"
+msgstr "Bật"
+
+msgid "Only available in a copy installed with the setup program."
+msgstr "Chỉ dùng được ở bản đã cài bằng bộ cài."
+
+msgid "Double-clicking a folder or drive opens it here instead of File Explorer. Turning this off or uninstalling restores the default."
+msgstr "Bấm đúp thư mục hay ổ đĩa sẽ mở ở đây thay File Explorer. Tắt hoặc gỡ ứng dụng thì trả lại như cũ."
+
+msgid "When on, double-clicking a folder or drive opens it here instead of File Explorer."
+msgstr "Bật thì bấm đúp thư mục hay ổ đĩa sẽ mở ở đây thay File Explorer."
+
+msgid "Agent panel CLI"
+msgstr "CLI của khung Agent"
+
+msgid "The claude command wasn't found on this PC. Install it and sign in separately."
+msgstr "Không tìm thấy lệnh claude trên máy. Cài và đăng nhập riêng."
+
+msgid "The agy command wasn't found on this PC. Install it and sign in separately."
+msgstr "Không tìm thấy lệnh agy trên máy. Cài và đăng nhập riêng."
+
+msgid "The Agent panel doesn't run any CLI."
+msgstr "Khung Agent không chạy CLI nào."
+
+msgid "The Agent panel runs this CLI in the open folder. Install it and sign in separately."
+msgstr "Khung Agent chạy CLI này trong thư mục đang mở. Phải cài và đăng nhập riêng."
+
+msgid "Model"
+msgstr "Mô hình"
+
+msgid "Default"
+msgstr "Mặc định"
+
+msgid "Fast"
+msgstr "Nhanh"
+
+msgid "Thorough"
+msgstr "Kỹ"
+
+msgid "The CLI's default model (depends on your account)."
+msgstr "Mô hình mặc định của CLI (theo tài khoản)."
+
+msgid "A fast model that thinks less."
+msgstr "Mô hình nhanh, nghĩ ít."
+
+msgid "A larger model that thinks harder and is slower."
+msgstr "Mô hình lớn hơn, nghĩ kỹ hơn, chậm hơn."
+
+msgid "Starting permission level"
+msgstr "Mức quyền khi mở"
+
+msgid "Read-only"
+msgstr "Chỉ đọc"
+
+msgid "Edit files"
+msgstr "Cho sửa tệp"
+
+msgid "The agent can only read and search. Full access must be turned on in the Agent panel and is confirmed every time."
+msgstr "Agent chỉ đọc và tìm. Toàn quyền phải bật trong khung Agent, mỗi lần đều hỏi lại."
+
+msgid "The agent can edit files in the working folder but can't run commands. Full access must be turned on in the Agent panel."
+msgstr "Agent được sửa tệp trong thư mục làm việc, không chạy lệnh. Toàn quyền phải bật trong khung Agent."
+
+msgid "Start session at launch"
+msgstr "Mở phiên khi khởi động"
+
+msgid "Starts the CLI as soon as the app opens so the first turn is faster (uses more RAM)."
+msgstr "Chạy sẵn CLI ngay khi mở ứng dụng để lượt đầu nhanh hơn (tốn thêm RAM)."
+
+msgid "The CLI starts when you click the Agent panel's input box."
+msgstr "CLI chạy khi bạn bấm vào ô nhập của khung Agent."
+
+msgid "Language"
+msgstr "Ngôn ngữ"
+
+msgid "Auto"
+msgstr "Tự động"
+
+msgid "Follows the Windows display language (now {})."
+msgstr "Theo ngôn ngữ hiển thị của Windows (hiện là {})."
+
+msgid "Applies right away; a few texts change when the folder reloads or the app restarts."
+msgstr "Áp ngay; vài dòng chữ đổi khi tải lại thư mục hoặc mở lại ứng dụng."
+
+msgid "About"
+msgstr "Giới thiệu"
+
+msgid "AI File Manager {}"
+msgstr "Quản lý tệp {}"
+
+msgid "The interface is built with Slint and used under the Slint Royalty-free License."
+msgstr "Giao diện được dựng bằng Slint, dùng theo giấy phép Slint Royalty-free."
+
+msgid "Version {}"
+msgstr "Phiên bản {}"
+
+msgid "Undo"
+msgstr "Hoàn tác"
+
+msgid "Redo"
+msgstr "Làm lại"
+
+msgid "Cut"
+msgstr "Cắt"
+
+msgid "Copy"
+msgstr "Sao chép"
+
+msgid "Paste"
+msgstr "Dán"
+
+msgid "Select All"
+msgstr "Chọn tất cả"
+
+msgid "Run this plan?"
+msgstr "Làm kế hoạch này?"
+
+msgid "Run"
+msgstr "Làm"
+
+msgid "Preview"
+msgstr "Xem trước"
+
+msgid "Move to left pane"
+msgstr "Chuyển sang ngăn trái"
+
+msgid "Move to right pane"
+msgstr "Chuyển sang ngăn phải"
+
+msgid "Move to left pane: no items selected"
+msgstr "Chuyển sang ngăn trái: chưa chọn mục nào"
+
+msgid "Move to right pane: no items selected"
+msgstr "Chuyển sang ngăn phải: chưa chọn mục nào"
+
+msgid "Copy to left pane"
+msgstr "Chép sang ngăn trái"
+
+msgid "Copy to right pane"
+msgstr "Chép sang ngăn phải"
+
+msgid "Copy to left pane: no items selected"
+msgstr "Chép sang ngăn trái: chưa chọn mục nào"
+
+msgid "Copy to right pane: no items selected"
+msgstr "Chép sang ngăn phải: chưa chọn mục nào"
+
+msgid "Swap panes"
+msgstr "Đổi chỗ hai ngăn"
+
+msgid "Cancel"
+msgstr "Huỷ"
+
+msgid "Stop the running job; partly copied files are removed, finished parts can still be undone"
+msgstr "Dừng việc đang chạy; phần chép dở bị xoá, phần đã xong vẫn hoàn tác được"
+
+msgid "Resume"
+msgstr "Tiếp tục"
+
+msgid "Pause"
+msgstr "Tạm dừng"
+
+msgid "Continue the paused job"
+msgstr "Chạy tiếp việc đang dừng"
+
+msgid "Pause without canceling; finished parts are kept"
+msgstr "Dừng tạm, chưa huỷ; phần đã xong giữ nguyên"
+
+msgid "Details"
+msgstr "Chi tiết"
+
+msgid "Items, size, speed, time remaining"
+msgstr "Số mục, dung lượng, tốc độ, thời gian còn lại"
+
+msgid "Change color mode: system → light → dark"
+msgstr "Đổi chế độ màu: theo hệ thống → sáng → tối"
+
+msgid "Large icons (96 thumbnails)"
+msgstr "Hình lớn (hình thu nhỏ 96)"
+
+msgid "Details view (32 rows)"
+msgstr "Xem chi tiết (hàng 32)"
+
+msgid "Compact view (28 rows)"
+msgstr "Xem gọn (hàng 28)"
+
+msgid "Drives to search on the whole PC"
+msgstr "Ổ đĩa để tìm cả máy"
+
+msgid "Close"
+msgstr "Đóng"
+
+msgid "The file name index is built in the background and never sent anywhere. Only drive C: by default."
+msgstr "Chỉ mục tên tệp lập ở nền, không gửi đi đâu. Mặc định chỉ ổ C:."
+
+msgid "Folder"
+msgstr "Thư mục"
+
+msgid "Text document (.txt)"
+msgstr "Tệp văn bản (.txt)"
+
+msgid "Markdown file (.md)"
+msgstr "Tệp Markdown (.md)"
+
+msgid "CSV spreadsheet (.csv)"
+msgstr "Bảng CSV (.csv)"
+
+msgid "Name"
+msgstr "Tên"
+
+msgctxt "ngay_sua"
+msgid "Date modified"
+msgstr "Ngày sửa"
+
+msgid "Type"
+msgstr "Loại"
+
+msgid "Size"
+msgstr "Kích thước"
+
+msgid "Date created"
+msgstr "Ngày tạo"
+
+msgid "Ascending"
+msgstr "Tăng dần"
+
+msgid "Descending"
+msgstr "Giảm dần"
+
+msgid "Group by"
+msgstr "Nhóm theo"
+
+msgctxt "nhom"
+msgid "None"
+msgstr "Không nhóm"
+
+msgid "Folders always come before files."
+msgstr "Thư mục luôn đứng trước tệp."
+
+msgid "Do nothing"
+msgstr "Không làm gì"
+
+msgid "This can't be undone"
+msgstr "Không hoàn tác được"
+
+msgid "Run the steps; you can undo them later"
+msgstr "Làm các bước, có thể hoàn tác sau"
+
+msgid "no items selected"
+msgstr "chưa chọn mục nào"
+
+msgid "New"
+msgstr "Mới"
+
+msgid "New folder (Ctrl+Shift+N) or empty file"
+msgstr "Thư mục mới (Ctrl+Shift+N) hoặc tệp rỗng"
+
+msgid "the clipboard has no files"
+msgstr "bảng tạm chưa có tệp nào"
+
+msgid "Rename"
+msgstr "Đổi tên"
+
+msgid "Copy path"
+msgstr "Sao chép đường dẫn"
+
+msgid "Open file location"
+msgstr "Mở vị trí tệp"
+
+msgid "only for search results and items on Home"
+msgstr "chỉ dùng cho kết quả tìm và mục ở Trang chủ"
+
+msgid "Unpin from Quick access"
+msgstr "Bỏ ghim khỏi Truy cập nhanh"
+
+msgid "Pin to Quick access"
+msgstr "Ghim vào Truy cập nhanh"
+
+msgid "select a folder"
+msgstr "hãy chọn một thư mục"
+
+msgid "Move to Recycle Bin"
+msgstr "Xoá vào Thùng rác"
+
+msgid "Delete; Shift+Delete to delete permanently"
+msgstr "Delete; Shift+Delete để xoá vĩnh viễn"
+
+msgid "Sort"
+msgstr "Sắp xếp"
+
+msgid "Sort by name, date modified, type, size"
+msgstr "Sắp xếp theo tên, ngày sửa, loại, kích thước"
+
+msgid "View"
+msgstr "Xem"
+
+msgid "Change the layout (Ctrl+Shift+1…8, Ctrl+mouse wheel); Show: hidden items, file name extensions, item check boxes"
+msgstr "Đổi kiểu xem (Ctrl+Shift+1…8, Ctrl+lăn chuột); Hiện: mục ẩn, đuôi tên tệp, ô đánh dấu"
+
+msgid "See more: select all, select none, invert selection, undo, redo, compress to ZIP, extract"
+msgstr "Xem thêm: chọn tất cả, bỏ chọn, đảo chọn, hoàn tác, làm lại, nén ZIP, giải nén"
+
+msgid "Large icons"
+msgstr "Biểu tượng lớn"
+
+msgid "Medium icons"
+msgstr "Biểu tượng vừa"
+
+msgid "Small icons"
+msgstr "Biểu tượng nhỏ"
+
+msgid "List"
+msgstr "Danh sách"
+
+msgid "Tiles"
+msgstr "Ô"
+
+msgid "Compact details"
+msgstr "Chi tiết gọn"
+
+msgid "Show"
+msgstr "Hiện"
+
+msgid "Item check boxes"
+msgstr "Ô đánh dấu"
+
+msgid "File name extensions"
+msgstr "Đuôi tên tệp"
+
+msgid "Hidden items"
+msgstr "Mục ẩn"
+
+msgid "Side panel"
+msgstr "Khung bên phải"
+
+msgid "Select all"
+msgstr "Chọn tất cả"
+
+msgid "Select none"
+msgstr "Bỏ chọn"
+
+msgid "Invert selection"
+msgstr "Đảo chọn"
+
+msgid "Add / remove focused item"
+msgstr "Thêm / bỏ mục đang trỏ"
+
+msgid "Compress to ZIP file"
+msgstr "Nén thành tệp ZIP"
+
+msgid "Extract all"
+msgstr "Giải nén tất cả"
+
+msgid "Single pane"
+msgstr "Một ngăn"
+
+msgid "Split view"
+msgstr "Chia đôi"
+
+msgid "Hide side panel"
+msgstr "Ẩn khung bên phải"
+
+msgid "Show side panel (preview, agent)"
+msgstr "Hiện khung bên phải (xem trước, agent)"
+
+msgid "Applies to the selected items, or to the whole open folder if nothing is selected. With preview and undo."
+msgstr "Áp lên mục đang chọn; chưa chọn thì cả thư mục đang mở. Có xem trước và hoàn tác."
+
+msgid "Conflict: {}"
+msgstr "Xung đột: {}"
+
+msgid "Uncertain: {}"
+msgstr "Chưa chắc: {}"
+
+msgid "Remove this step from the plan"
+msgstr "Bỏ bước này khỏi kế hoạch"
+
+msgid "{n} step"
+msgid_plural "{n} steps"
+msgstr[0] "{n} bước"
+
+msgid "{n} conflict"
+msgid_plural "{n} conflicts"
+msgstr[0] "{n} xung đột"
+
+msgid "{} uncertain"
+msgstr "{} chưa chắc"
+
+msgid "Discard this plan and do nothing"
+msgstr "Bỏ kế hoạch này, không làm gì"
+
+msgid "Some steps conflict: remove them before running"
+msgstr "Còn bước xung đột: bỏ các bước đó rồi mới làm được"
+
+msgid "Run the steps above (asks again before running)"
+msgstr "Làm các bước trên (có hỏi lại trước khi làm)"
+
+msgid "Copy answer"
+msgstr "Sao chép câu trả lời"
+
+msgid "Copy command and output"
+msgstr "Sao chép lệnh và kết quả"
+
+msgid "Show less"
+msgstr "Thu gọn"
+
+msgid "Show {n} more line"
+msgid_plural "Show {n} more lines"
+msgstr[0] "Hiện thêm {n} dòng"
+
+msgid "Blocked: {}"
+msgstr "Bị chặn: {}"
+
+msgid "The current level doesn't allow this. Requires “{}”."
+msgstr "Mức hiện tại không cho phép. Cần mức «{}»."
+
+msgid "Switch to “{}” (then resend the prompt)"
+msgstr "Chuyển sang mức «{}» (gửi lại câu lệnh sau đó)"
+
+msgid "Allow {}?"
+msgstr "Cho phép {}?"
+
+msgid "Permission request: {}"
+msgstr "Xin phép {}"
+
+msgid "Allow"
+msgstr "Cho phép"
+
+msgid "Allow for this session"
+msgstr "Cho phép cả phiên"
+
+msgid "Don't ask again for similar actions until the session closes (not saved to Claude Code's settings)"
+msgstr "Không hỏi lại việc giống thế này cho tới khi đóng phiên (không ghi vào cài đặt của Claude Code)"
+
+msgid "Deny"
+msgstr "Từ chối"
+
+msgid "Full access"
+msgstr "Toàn quyền"
+
+msgid "No CLI selected"
+msgstr "Chưa chọn CLI"
+
+msgid "Change CLI (/claude, /anti)"
+msgstr "Đổi CLI (/claude, /anti)"
+
+msgid "Session permission level (/quyen)"
+msgstr "Mức quyền của phiên (/quyen)"
+
+msgid "Not found on this PC"
+msgstr "Chưa tìm thấy trên máy"
+
+msgid "Read and search. No edits, no commands."
+msgstr "Đọc, tìm. Không sửa, không chạy lệnh."
+
+msgid "Edit files in the working folder; no commands."
+msgstr "Sửa tệp trong thư mục làm việc, không chạy lệnh."
+
+msgid "All tools, including running commands. Asks for confirmation."
+msgstr "Mọi công cụ, kể cả chạy lệnh. Hỏi xác nhận."
+
+msgid "default model"
+msgstr "mô hình mặc định"
+
+msgid "Viewing: {}. The session stays in the folder above."
+msgstr "Đang xem: {}. Phiên vẫn ở thư mục trên."
+
+msgid "Switch (/cd)"
+msgstr "Chuyển (/cd)"
+
+msgid "Normalize names"
+msgstr "Chuẩn hoá tên"
+
+msgid "Sync names"
+msgstr "Đồng bộ tên"
+
+msgid "Clean up"
+msgstr "Dọn rác"
+
+msgid "Undo: {}"
+msgstr "Hoàn tác: {}"
+
+msgid "The agent is off. Turn it on in Settings › Agent, or type /claude or /anti."
+msgstr "Agent đang tắt. Bật trong Cài đặt › Agent, hoặc gõ /claude hay /anti."
+
+msgid "Type a prompt for {} below. /giup shows local commands and permission levels."
+msgstr "Gõ câu lệnh cho {} bên dưới. /giup để xem lệnh tại chỗ và mức quyền."
+
+msgid "Turn on Full access for this session?"
+msgstr "Bật Toàn quyền cho phiên này?"
+
+msgid "The CLI will run any command and edit or delete files without asking, even outside the folder you're viewing. There is no undo. Only turn this on if you trust the task you're about to give. This level isn't remembered: reopening the app returns to the default level."
+msgstr "CLI sẽ chạy mọi lệnh và sửa, xoá tệp mà không hỏi lại, kể cả ngoài thư mục đang xem. Không có hoàn tác. Chỉ bật khi bạn tin việc sắp giao. Mức này không được nhớ: mở lại ứng dụng là về mức mặc định."
+
+msgid "Not now"
+msgstr "Thôi"
+
+msgid "Turn on Full access"
+msgstr "Bật Toàn quyền"
+
+msgid "The agent is off"
+msgstr "Agent đang tắt"
+
+msgid "Type a prompt, or /giup"
+msgstr "Gõ câu lệnh, hoặc /giup"
+
+msgid "Prompt for the agent"
+msgstr "Câu lệnh cho agent"
+
+msgid "Stop"
+msgstr "Dừng"
+
+msgid "Send"
+msgstr "Gửi"
+
+msgid "Stop the running turn (Esc)"
+msgstr "Dừng lượt đang chạy (Esc)"
+
+msgid "Send (Enter)"
+msgstr "Gửi (Enter)"
+
+msgid "Enter to send · Shift+Enter for a new line · ↑↓ history · Esc to stop · /giup"
+msgstr "Enter gửi · Shift+Enter xuống dòng · ↑↓ câu cũ · Esc dừng · /giup"
+
+msgid "AI File Manager"
+msgstr "Quản lý tệp"
+
+msgid "Up to parent folder in the left pane"
+msgstr "Lên thư mục cha ở ngăn trái"
+
+msgid "Up to parent folder in the right pane"
+msgstr "Lên thư mục cha ở ngăn phải"
+
+msgid "Listing…"
+msgstr "Đang liệt kê…"
+
+msgid "No items match your search."
+msgstr "Không có mục nào khớp với ô tìm."
+
+msgid "This folder is empty."
+msgstr "Thư mục này trống."
+
+msgid "Searching the whole PC; click to filter the open folder"
+msgstr "Đang tìm cả máy, bấm để lọc thư mục đang mở"
+
+msgid "Filtering the folder; click to search the whole PC"
+msgstr "Đang lọc thư mục, bấm để tìm cả máy"
+
+msgid "Whole PC"
+msgstr "Cả máy"
+
+msgid "Back (Alt+←)"
+msgstr "Lùi (Alt+←)"
+
+msgid "Forward (Alt+→)"
+msgstr "Tới (Alt+→)"
+
+msgid "Up to parent folder (Alt+↑)"
+msgstr "Lên thư mục cha (Alt+↑)"
+
+msgid "Refresh (F5)"
+msgstr "Tải lại (F5)"
+
+msgid "Top-level locations"
+msgstr "Các vị trí gốc"
+
+msgid "Type a path, %VARIABLE%, shell:name or a command (cmd, powershell), then press Enter"
+msgstr "Gõ đường dẫn, %BIẾN%, shell:tên hoặc lệnh (cmd, powershell) rồi nhấn Enter"
+
+msgid "Subfolders of {}"
+msgstr "Thư mục con của {}"
+
+msgid "Search by name on the whole PC"
+msgstr "Tìm theo tên trên cả máy"
+
+msgid "Filter by name"
+msgstr "Lọc theo tên"
+
+msgid "Search this folder and its subfolders"
+msgstr "Tìm trong thư mục này và thư mục con"
+
+msgid "Choose drives for whole-PC search"
+msgstr "Chọn ổ đĩa để tìm cả máy"
+
+msgid "Filters: type, date modified, size"
+msgstr "Bộ lọc: loại, ngày sửa, cỡ"
+
+msgid "New name"
+msgstr "Tên mới"
+
+msgid "Select"
+msgstr "Chọn"
+
+msgid "Sort by {}"
+msgstr "Sắp xếp theo {}"
+
+msgid "Keep the incoming file"
+msgstr "Giữ tệp mang tới"
+
+msgid "Keep the file in the destination"
+msgstr "Giữ tệp ở đích"
+
+msgid "Replace the files in the destination"
+msgstr "Thay các tệp ở đích"
+
+msgid "The copies in the destination go to the Recycle Bin first (can be undone)."
+msgstr "Bản đang ở đích vào Thùng rác trước (hoàn tác được)."
+
+msgid "Skip these files"
+msgstr "Bỏ qua các tệp này"
+
+msgid "Keep the destination files as they are; don't bring the duplicates over."
+msgstr "Giữ nguyên tệp ở đích, không mang tệp trùng tới."
+
+msgid "Let me decide for each file"
+msgstr "Để tôi chọn từng tệp"
+
+msgid "Compare dates and sizes on both sides, then choose; keeping both adds a number to the incoming file's name."
+msgstr "Xem ngày sửa, kích thước hai bên rồi chọn; giữ cả hai thì tệp mang tới thêm số vào tên."
+
+msgid "Do this for all remaining conflicts"
+msgstr "Làm tương tự cho các xung đột còn lại"
+
+msgid "Do this for the {n} remaining conflict"
+msgid_plural "Do this for the {n} remaining conflicts"
+msgstr[0] "Làm tương tự cho {n} xung đột còn lại"
+
+msgid "Select all incoming files"
+msgstr "Chọn cả cột tệp mang tới"
+
+msgid "Select all destination files"
+msgstr "Chọn cả cột tệp ở đích"
+
+msgid "Don't copy or move anything"
+msgstr "Không chép, không chuyển gì"
+
+msgid "Continue"
+msgstr "Tiếp tục"
+
+msgid "Incoming only: replace; destination only: skip; both: keep both"
+msgstr "Chỉ bên mang tới: thay; chỉ bên đích: bỏ qua; cả hai: giữ cả hai"
+
+msgid "Preview of {}"
+msgstr "Hình xem trước của {}"
+
+msgid "Multiple items selected"
+msgstr "Đang chọn nhiều mục"
+
+msgid "Select a file to see its details"
+msgstr "Chọn một tệp để xem thông tin"
+
+msgctxt "preview"
+msgid "Date modified"
+msgstr "Ngày sửa đổi"
+
+msgid "{n} item selected"
+msgid_plural "{n} items selected"
+msgstr[0] "{n} mục đã chọn"
+
+msgid "Total size"
+msgstr "Tổng dung lượng"
+
+msgid "Contains"
+msgstr "Gồm"
+
+msgctxt "filter"
+msgid "Date modified"
+msgstr "Ngày sửa"
+
+msgctxt "filter"
+msgid "Size"
+msgstr "Cỡ"
+
+msgid "You can also type: ext:pdf  *.dwg  size:>10MB  date:>2026-01-01  name:\"drawing\""
+msgstr "Gõ thêm được: ext:pdf  *.dwg  size:>10MB  date:>2026-01-01  name:\"bản vẽ\""
+
+msgid "Clear filters"
+msgstr "Xoá bộ lọc"
+
+msgid "Keyboard shortcuts"
+msgstr "Phím tắt"
+
+msgid "Close (Esc, F1)"
+msgstr "Đóng (Esc, F1)"
+
+msgid "Reading…"
+msgstr "Đang đọc…"
+
+msgid "No subfolders"
+msgstr "Không có thư mục con"
+
+msgid "Minimize"
+msgstr "Thu nhỏ"
+
+msgid "Restore"
+msgstr "Khôi phục"
+
+msgid "Maximize"
+msgstr "Phóng to"
+
+msgid ", collapsed"
+msgstr ", đang thu gọn"
+
+msgid "Columns shown in Details view"
+msgstr "Cột hiện ở kiểu Chi tiết"
+
+msgid "Size all columns to fit"
+msgstr "Vừa nội dung mọi cột"
+
+msgid "Close tab {}"
+msgstr "Đóng tab {}"
+
+msgid "Open new tab (Ctrl+T)"
+msgstr "Mở tab mới (Ctrl+T)"
+
+msgid "Quick access"
+msgstr "Truy cập nhanh"
+
+msgid "Folders"
+msgstr "Thư mục"
+
+msgid "Loading…"
+msgstr "Đang tải…"
+
+msgid "No folders in Quick access yet."
+msgstr "Chưa có thư mục nào ở Truy cập nhanh."
+
+msgid "No common folders found."
+msgstr "Không tìm thấy thư mục quen nào."
+
+msgid "Recent"
+msgstr "Gần đây"
+
+msgid "Devices and drives"
+msgstr "Ổ đĩa và thiết bị"
+
+msgid "No recently opened files yet."
+msgstr "Chưa có tệp nào mở gần đây."
+
+msgid "No drives."
+msgstr "Không có ổ đĩa nào."

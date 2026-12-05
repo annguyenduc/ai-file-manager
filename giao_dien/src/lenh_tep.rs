@@ -1,0 +1,716 @@
+//! Lệnh của thanh công cụ và phím tắt: Mới, Cắt, Chép, Dán, Đổi tên (F2), Sao chép đường
+//! dẫn, Xoá (Delete), Xoá vĩnh viễn (Shift+Delete), Sắp xếp, Chuyển/Chép sang ngăn bên kia.
+//!
+//! Lệnh ghi đĩa dựng kế hoạch bằng `quy_tac::thao_tac` rồi chạy qua [`quy_tac_gd::chay_viec`]
+//! (luồng nền, nhật ký, Hoàn tác / Làm lại). Làm ngay, không hỏi; chỉ xoá vĩnh viễn mới hỏi
+//! lại. Trùng tên khi dán, thả, chuyển / chép sang ngăn kia: hỏi như Explorer ([`trung_ten`]:
+//! thay / bỏ qua / chọn từng tệp; thư mục cùng tên thì gộp); tạo mới thì tự thêm " (2)". Đổi
+//! tên sang tên đã có: không làm, báo lý do (không ghi đè).
+//!
+//! Thêm: "Mới ▸" các loại tệp ShellNew của Windows ([`moi_mau`]), "Nén thành tệp ZIP" và "Giải
+//! nén tất cả" (bước `NenZip` / `GiaiNen` của `quy_tac`, chỉ tạo tệp mới nên hoàn tác là đưa
+//! vào Thùng rác), kéo thả kiểu Explorer ([`keo_tha`]).
+//!
+//! Chọn nhiều mục (Ctrl / Shift + bấm, Ctrl+A, Shift + mũi tên): cắt, chép, xoá, sao chép
+//! đường dẫn, chuyển / chép sang ngăn kia áp lên mọi mục đang chọn; đổi tên chỉ một mục
+//! (mục đang trỏ).
+
+use crate::dieu_khien::BoDieuKhien;
+use crate::quy_tac_gd::{self, rut_gon, ten, Viec};
+use crate::{bang_tam, che_do, tim_ca_may, GD};
+use loi::{Cot, SapXep};
+use quy_tac::{thao_tac, HanhDong, KeHoach};
+use slint::{ComponentHandle, SharedString, Timer, TimerMode};
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+// Ba mô-đun của phần lệnh tệp khai báo ở đây (không sửa main.rs của nhóm khác).
+#[path = "keo_tha.rs"]
+pub mod keo_tha;
+#[path = "moi_mau.rs"]
+pub mod moi_mau;
+#[path = "trung_ten.rs"]
+pub mod trung_ten;
+
+thread_local! {
+    /// Đang đổi tên tại hàng: (mã ngăn, đường dẫn mục).
+    static DOI_TEN: RefCell<Option<(u64, PathBuf)>> = const { RefCell::new(None) };
+    /// Vừa tạo mới: khi ngăn tải xong thì chọn mục này và vào đổi tên ngay.
+    static CHO_DOI_TEN: RefCell<Option<(u64, PathBuf)>> = const { RefCell::new(None) };
+    static HEN_GIO_BANG_TAM: Timer = Timer::default();
+    static SO_BANG_TAM: Cell<Option<u32>> = const { Cell::new(None) };
+    /// Các loại tệp của "Mới ▸" đọc từ ShellNew (cùng thứ tự với GD.loai_moi).
+    static LOAI_MOI: RefCell<Vec<moi_mau::LoaiMoi>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Chọn chế độ bảng tạm (nội bộ khi tự chạy) và theo dõi bảng tạm để bật/tắt nút Dán.
+pub fn khoi_tao(bo: &BoDieuKhien, noi_bo: bool) {
+    bang_tam::dat_noi_bo(noi_bo);
+    xem_bang_tam(bo);
+    noi_gd(bo);
+    // Loại tệp "Mới ▸" (chỉ đọc registry).
+    let loai = moi_mau::doc();
+    if let Some(ui) = bo.ui() {
+        let ds: Vec<crate::MucMoiGD> = loai.iter().map(|l| crate::MucMoiGD { ten: l.ten.as_str().into(), duoi: l.duoi.as_str().into() }).collect();
+        ui.global::<GD>().set_loai_moi(slint::ModelRc::new(slint::VecModel::from(ds)));
+    }
+    LOAI_MOI.with(|l| *l.borrow_mut() = loai);
+    // Kéo thả OLE: không gắn ở chế độ tự chạy (không đụng chuột, không nhận kéo thả thật).
+    if !noi_bo {
+        keo_tha::khoi_tao(bo);
+    }
+    HEN_GIO_BANG_TAM.with(|h| {
+        h.start(TimerMode::Repeated, Duration::from_millis(500), || {
+            if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
+                xem_bang_tam(&bo);
+            }
+        })
+    });
+}
+
+/// Bảng tạm đổi thì xem lại có tệp để dán không (chỉ hỏi Windows số thứ tự, rất nhẹ).
+/// Nối các lời gọi lại của phần lệnh tệp (hộp trùng tên, tạm dừng, Mới ▸, kéo thả).
+fn noi_gd(bo: &BoDieuKhien) {
+    let Some(ui) = bo.ui() else { return };
+    let gd = ui.global::<GD>();
+    fn voi(f: impl FnOnce(&BoDieuKhien)) {
+        if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
+            f(&bo);
+        }
+    }
+    gd.on_giai_trung_ten(|kieu| voi(|bo| trung_ten::giai(bo, kieu)));
+    gd.on_doi_giu_trung_ten(|hang, ben_nguon, gia_tri| voi(|bo| trung_ten::doi_giu(bo, hang, ben_nguon, gia_tri)));
+    gd.on_xong_trung_ten(|| voi(trung_ten::xong_danh_sach));
+    gd.on_huy_trung_ten(|| voi(trung_ten::huy));
+    gd.on_tam_dung_viec(quy_tac_gd::tam_dung_viec);
+    gd.on_tao_moi_loai(|vi_tri| voi(|bo| tao_moi_loai(bo, vi_tri)));
+    gd.on_keo_qua(keo_tha::bao_qua);
+}
+
+fn xem_bang_tam(bo: &BoDieuKhien) {
+    let so = bang_tam::so_thu_tu();
+    if SO_BANG_TAM.with(|s| s.replace(Some(so))) == Some(so) {
+        return;
+    }
+    if let Some(ui) = bo.ui() {
+        ui.global::<GD>().set_co_dan(bang_tam::co_tep());
+    }
+}
+
+fn hwnd(bo: &BoDieuKhien) -> isize {
+    bo.ui().and_then(|ui| che_do::hwnd(&ui)).unwrap_or(0)
+}
+
+/// Mục đang trỏ của ngăn hoạt động (để đổi tên).
+struct Chon {
+    so: usize,
+    ma: u64,
+    hang: usize,
+    duong: PathBuf,
+    ten: String,
+    la_thu_muc: bool,
+}
+
+/// Các mục đang chọn của ngăn hoạt động (ít nhất một).
+struct CacChon {
+    ma: u64,
+    thu_muc: PathBuf,
+    /// (đường dẫn, tên, là thư mục) theo thứ tự đang hiện.
+    muc: Vec<(PathBuf, String, bool)>,
+    /// Tên mục sẽ chọn sau khi các mục này biến mất (hàng kế tiếp sau mục chọn
+    /// cuối, không thì hàng trước mục chọn đầu).
+    ke_ben: Option<String>,
+}
+
+/// Quotes a name: “name” in English, «name» in Vietnamese.
+/// Đặt tên trong ngoặc: “tên” khi tiếng Anh, «tên» khi tiếng Việt.
+pub(crate) fn ngoac(ten: &str) -> String {
+    loi::trf!("“{ten}”", "«{ten}»")
+}
+
+/// "N items" / "N mục" for a plain count.
+/// "N mục" cho một số đếm thường.
+fn n_muc(n: usize) -> String {
+    crate::xem_gd::n_muc(n, &n.to_string())
+}
+
+impl CacChon {
+    fn duong(&self) -> Vec<PathBuf> {
+        self.muc.iter().map(|(d, _, _)| d.clone()).collect()
+    }
+    /// "«a.txt»" khi một mục, "3 mục" khi nhiều.
+    fn goi(&self) -> String {
+        match self.muc.as_slice() {
+            [(_, ten, _)] => ngoac(ten),
+            ds => n_muc(ds.len()),
+        }
+    }
+}
+
+/// Ngăn hoạt động dùng được cho lệnh tệp không: trả (số ngăn, mã ngăn, thư mục đang mở).
+fn ngan_dung_duoc(bo: &BoDieuKhien) -> Result<(usize, u64, PathBuf), String> {
+    let t = bo.trang_thai.borrow();
+    let tab = t.tab_hien();
+    if tim_ca_may::dang_hien() && tab.hoat_dong == 0 {
+        return Err(loi::ngon_ngu::tr("File commands don't work on whole-PC search results yet: open the containing folder first (Enter).", "Lệnh tệp chưa dùng được trên kết quả tìm cả máy: mở thư mục chứa tệp trước (Enter).").into());
+    }
+    let ngan = tab.ngan_hd();
+    if ngan.dang_tai() {
+        return Err(loi::ngon_ngu::tr("The folder is still loading; try again in a moment.", "Thư mục đang liệt kê, thử lại sau giây lát.").into());
+    }
+    if ngan.loi().is_some() {
+        return Err(loi::ngon_ngu::tr("This folder couldn't be opened, so this command can't run.", "Thư mục này không mở được nên không làm được lệnh này.").into());
+    }
+    if let Some(vt) = ngan.vi_tri_ao() {
+        return Err(loi::trf!("File commands don't work in {} yet: open the folder that contains the item first.", "Lệnh tệp chưa dùng được ở {}: mở thư mục chứa mục trước.", vt.ten()));
+    }
+    Ok((tab.hoat_dong, ngan.ma(), ngan.duong_dan().to_path_buf()))
+}
+
+/// Dán, tạo mới cần một thư mục thật đang mở (không phải kết quả tìm).
+fn thu_muc_that(bo: &BoDieuKhien) -> Result<(usize, u64, PathBuf), String> {
+    let v = ngan_dung_duoc(bo)?;
+    if bo.trang_thai.borrow().ngan_hd().dang_o_tim() {
+        return Err(loi::ngon_ngu::tr("You're viewing search results: clear the search box (Esc) to return to the folder, then try again.", "Đang xem kết quả tìm: xoá ô tìm (Esc) để về thư mục rồi làm lại.").into());
+    }
+    Ok(v)
+}
+
+/// Mục đang trỏ (đổi tên chỉ áp cho một mục).
+fn muc_tro(bo: &BoDieuKhien) -> Result<Chon, String> {
+    let (so, ma, thu_muc) = ngan_dung_duoc(bo)?;
+    let t = bo.trang_thai.borrow();
+    let ngan = t.ngan_hd();
+    let (Some(hang), Some(muc)) = (ngan.chon(), ngan.muc_chon()) else {
+        return Err(loi::ngon_ngu::tr("Nothing is selected.", "Chưa chọn mục nào.").into());
+    };
+    let _ = thu_muc;
+    // Kết quả tìm trong thư mục con mang đường dẫn riêng.
+    Ok(Chon { so, ma, hang, duong: ngan.duong_muc(muc), ten: muc.ten.clone(), la_thu_muc: muc.la_thu_muc })
+}
+
+/// Mọi mục đang chọn của ngăn hoạt động.
+fn cac_muc_chon(bo: &BoDieuKhien) -> Result<CacChon, String> {
+    let (_, ma, thu_muc) = ngan_dung_duoc(bo)?;
+    let t = bo.trang_thai.borrow();
+    let ngan = t.ngan_hd();
+    let hang = ngan.cac_hang_chon();
+    let (Some(&dau), Some(&cuoi)) = (hang.first(), hang.last()) else {
+        return Err(loi::ngon_ngu::tr("Nothing is selected.", "Chưa chọn mục nào.").into());
+    };
+    let muc: Vec<(PathBuf, String, bool)> =
+        hang.iter().filter_map(|h| ngan.muc_hien(*h)).map(|m| (ngan.duong_muc(m), m.ten.clone(), m.la_thu_muc)).collect();
+    let ke_ben = (cuoi + 1..ngan.so_hien())
+        .find(|h| !ngan.dang_chon(*h))
+        .or_else(|| (0..dau).rev().find(|h| !ngan.dang_chon(*h)))
+        .and_then(|h| ngan.muc_hien(h))
+        .map(|m| m.ten.clone());
+    Ok(CacChon { ma, thu_muc, muc, ke_ben })
+}
+
+/// Chọn mục `ten` ở ngăn có mã `ma` (của tab đang hiện) khi ngăn đó tải xong.
+fn chon_sau(bo: &BoDieuKhien, ma: u64, ten: String) {
+    bo.sua(|t| {
+        for n in t.tab_hien_mut().ngan.iter_mut() {
+            if n.ma() == ma {
+                n.chon_khi_tai_xong(ten.clone());
+            }
+        }
+    });
+}
+
+/// Kế hoạch có xung đột hay rỗng thì báo và không chạy; không thì chạy.
+fn chay(bo: &BoDieuKhien, ke_hoach: KeHoach, mo_ta: String, cau_xong: String, thu_muc: PathBuf, sau: Option<quy_tac_gd::SauKhiLam>) {
+    if let Some(x) = ke_hoach.buoc.iter().find_map(|b| b.xung_dot.as_ref()) {
+        bo.bao(&loi::trf!("Couldn't do it: {}.", "Không làm được: {}.", rut_gon(&x.to_string(), &thu_muc)));
+        return;
+    }
+    if ke_hoach.trong() {
+        let cau = if ke_hoach.ghi_chu.is_empty() { loi::ngon_ngu::tr("Nothing to do.", "Không có gì để làm.").to_string() } else { format!("{}.", ke_hoach.ghi_chu.join(". ")) };
+        bo.bao(&cau);
+        return;
+    }
+    quy_tac_gd::chay_viec(bo, Viec { ke_hoach, mo_ta, cau_xong, thu_muc, sau });
+}
+
+/// Lệnh theo tên (thanh công cụ, phím tắt).
+pub fn lenh(bo: &BoDieuKhien, ten_lenh: &str) {
+    if let Some(ui) = bo.ui() {
+        let gd = ui.global::<GD>();
+        gd.set_hien_moi(false);
+        gd.set_hien_sap_xep(false);
+    }
+    match ten_lenh {
+        "cat" => cat_chep(bo, true),
+        "chep" => cat_chep(bo, false),
+        "dan" => dan(bo),
+        "doi_ten" => bat_dau_doi_ten(bo),
+        "xoa" => xoa(bo, false),
+        "xoa_vinh_vien" => xoa(bo, true),
+        "duong_dan" => sao_chep_duong_dan(bo),
+        "hoan_tac" => quy_tac_gd::hoan_tac(bo),
+        "lam_lai" => quy_tac_gd::lam_lai(bo),
+        "nen_zip" => nen_zip(bo),
+        "giai_nen" => giai_nen(bo),
+        // Mục đang chọn ở nơi khác (kết quả tìm, Trang chủ): tới thư mục chứa nó.
+        "mo_vi_tri" => {
+            bo.dieu_huong(|n| n.mo_vi_tri());
+            bo.dat_lai_hang_hd();
+        }
+        "ghim" => bo.doi_ghim_chon(),
+        khac => bo.bao(&loi::trf!("Unknown command “{khac}”.", "Không có lệnh «{khac}».")),
+    }
+}
+
+fn cat_chep(bo: &BoDieuKhien, cat: bool) {
+    let c = match cac_muc_chon(bo) {
+        Ok(c) => c,
+        Err(e) => return bo.bao(&e),
+    };
+    match bang_tam::ghi_tep(&c.duong(), cat, hwnd(bo)) {
+        Ok(()) => {
+            let cau = if cat {
+                loi::trf!("Cut {}. Open the destination folder and paste (Ctrl+V).", "Đã cắt {}. Mở thư mục đích rồi dán (Ctrl+V).", c.goi())
+            } else {
+                loi::trf!("Copied {} to the clipboard.", "Đã chép {} vào bảng tạm.", c.goi())
+            };
+            bo.bao(&cau);
+            xem_bang_tam(bo);
+        }
+        Err(e) => bo.bao(&e),
+    }
+}
+
+/// "«a.txt»" khi một mục, "3 mục" khi nhiều (chỉ đếm bước chép / chuyển; bước đưa bản cũ vào
+/// Thùng rác khi thay, bước xoá thư mục rỗng sau khi gộp không tính).
+fn doi_tuong(kh: &KeHoach) -> String {
+    let ds: Vec<&PathBuf> = kh
+        .buoc
+        .iter()
+        .filter_map(|b| match &b.hanh_dong {
+            HanhDong::Chep { tu, .. } | HanhDong::Chuyen { tu, .. } => Some(tu),
+            _ => None,
+        })
+        .collect();
+    match ds.as_slice() {
+        [tu] => ngoac(&ten(tu)),
+        ds => n_muc(ds.len()),
+    }
+}
+
+/// Một bước chép/chuyển phải đặt tên khác vì trùng: câu giải thích.
+fn cau_doi_ten_vi_trung(kh: &KeHoach) -> String {
+    let doi: Vec<String> = kh
+        .buoc
+        .iter()
+        .filter_map(|b| match &b.hanh_dong {
+            HanhDong::Chep { tu, den } | HanhDong::Chuyen { tu, den } if ten(tu) != ten(den) => Some(ngoac(&ten(den))),
+            _ => None,
+        })
+        .collect();
+    if doi.is_empty() {
+        String::new()
+    } else {
+        loi::trf!(" A name already existed, so it was named {}.", " Đã có tên trùng nên đặt là {}.", doi.join(", "))
+    }
+}
+
+/// Chép hay chuyển `cac_muc` vào thư mục của ngăn có mã `ma_dich` (0: không ngăn nào);
+/// xong thì chọn mục đầu ở đó. Có tên trùng ở đích thì hỏi trước ([`trung_ten`]).
+pub(crate) fn chep_chuyen(bo: &BoDieuKhien, cac_muc: &[PathBuf], thu_muc_dich: &Path, ma_dich: u64, chuyen: bool, sau_them: Option<Box<dyn FnOnce()>>) {
+    let trung = thao_tac::tim_trung_ten(cac_muc, thu_muc_dich, chuyen);
+    if trung.is_empty() {
+        let kh = thao_tac::dan_giai(cac_muc, thu_muc_dich, chuyen, &|_| thao_tac::CachGiai::GiuCaHai);
+        return lam_chep_chuyen(bo, kh, thu_muc_dich, ma_dich, chuyen, sau_them);
+    }
+    let tu = cac_muc.first().and_then(|p| p.parent()).map(ten).unwrap_or_default();
+    let vao = ten(thu_muc_dich);
+    let goi = match cac_muc {
+        [p] => ngoac(&ten(p)),
+        ds => n_muc(ds.len()),
+    };
+    let cau = if chuyen {
+        loi::trf!("Move {goi} from “{tu}” to “{vao}”", "Chuyển {goi} từ «{tu}» vào «{vao}»")
+    } else {
+        loi::trf!("Copy {goi} from “{tu}” to “{vao}”", "Chép {goi} từ «{tu}» vào «{vao}»")
+    };
+    let (cac_muc, dich, ds) = (cac_muc.to_vec(), thu_muc_dich.to_path_buf(), trung.clone());
+    trung_ten::hoi(
+        bo,
+        trung,
+        cau,
+        tu,
+        vao,
+        Box::new(move |bo, quyet| {
+            let giai = |t: &thao_tac::TrungTen| ds.iter().position(|x| x == t).and_then(|i| quyet.get(i).copied()).unwrap_or(thao_tac::CachGiai::BoQua);
+            let kh = thao_tac::dan_giai(&cac_muc, &dich, chuyen, &giai);
+            lam_chep_chuyen(bo, kh, &dich, ma_dich, chuyen, sau_them);
+        }),
+    );
+}
+
+fn lam_chep_chuyen(bo: &BoDieuKhien, kh: KeHoach, thu_muc_dich: &Path, ma_dich: u64, chuyen: bool, sau_them: Option<Box<dyn FnOnce()>>) {
+    // Thay bản ở đích cần Thùng rác (để hoàn tác được); ổ không có Thùng rác thì không thay.
+    if kh.buoc.iter().any(|b| b.xung_dot.is_some() && matches!(b.hanh_dong, HanhDong::VaoThungRac { .. })) {
+        return bo.bao(loi::ngon_ngu::tr("The destination drive has no Recycle Bin, so files can't be replaced in an undoable way: choose “Skip” or keep both.", "Ổ đích không có Thùng rác nên không thay được mà vẫn hoàn tác được: chọn «Bỏ qua» hoặc giữ cả hai."));
+    }
+    let doi = doi_tuong(&kh);
+    let noi = ten(thu_muc_dich);
+    let doi_ten = cau_doi_ten_vi_trung(&kh);
+    let (mo_ta, cau_xong) = if chuyen {
+        (loi::trf!("Move {doi} to “{noi}”", "Chuyển {doi} vào «{noi}»"), loi::trf!("Moved {doi} to “{noi}”.{doi_ten}", "Đã chuyển {doi} vào «{noi}».{doi_ten}"))
+    } else {
+        (loi::trf!("Copy {doi} to “{noi}”", "Chép {doi} vào «{noi}»"), loi::trf!("Copied {doi} to “{noi}”.{doi_ten}", "Đã chép {doi} vào «{noi}».{doi_ten}"))
+    };
+    let dau = kh
+        .buoc
+        .iter()
+        .find_map(|b| match &b.hanh_dong {
+            HanhDong::Chep { den, .. } | HanhDong::Chuyen { den, .. } if den.parent() == Some(thu_muc_dich) => Some(ten(den)),
+            _ => None,
+        });
+    let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, nk| {
+        if let Some(dau) = dau {
+            chon_sau(bo, ma_dich, dau);
+        }
+        if nk.loi.is_none() {
+            if let Some(f) = sau_them {
+                f();
+            }
+        }
+    });
+    chay(bo, kh, mo_ta, cau_xong, thu_muc_dich.to_path_buf(), Some(sau));
+}
+
+fn dan(bo: &BoDieuKhien) {
+    let (_, ma, thu_muc) = match thu_muc_that(bo) {
+        Ok(v) => v,
+        Err(e) => return bo.bao(&e),
+    };
+    let hwnd = hwnd(bo);
+    let Some((ds, cat)) = bang_tam::doc_tep(hwnd) else {
+        return bo.bao(loi::ngon_ngu::tr("There are no files on the clipboard to paste.", "Bảng tạm không có tệp nào để dán."));
+    };
+    // Dán xong các mục đã cắt: dọn bảng tạm (mục không còn ở chỗ cũ), như Explorer.
+    let sau: Option<Box<dyn FnOnce()>> = cat.then(|| {
+        Box::new(move || {
+            bang_tam::xoa_sau_khi_cat(hwnd);
+            if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
+                xem_bang_tam(&bo);
+            }
+        }) as Box<dyn FnOnce()>
+    });
+    chep_chuyen(bo, &ds, &thu_muc, ma, cat, sau);
+}
+
+/// Nút giữa hai ngăn: chuyển (hoặc chép) mục đang chọn sang thư mục của ngăn bên kia.
+pub fn sang_ben_kia(bo: &BoDieuKhien, chep: bool) {
+    let (chia_doi, ma_kia, dich, kia_that) = {
+        let t = bo.trang_thai.borrow();
+        let tab = t.tab_hien();
+        (tab.chia_doi, tab.ngan_kia().ma(), tab.ngan_kia().duong_dan().to_path_buf(), tab.ngan_kia().la_thu_muc_that())
+    };
+    if !chia_doi {
+        return bo.bao(loi::ngon_ngu::tr("Turn on split view first.", "Hãy bật chia đôi trước."));
+    }
+    if !kia_that {
+        return bo.bao(loi::ngon_ngu::tr("The other pane isn't showing a folder (it's on Home, This PC or search results).", "Ngăn bên kia chưa mở một thư mục (đang ở Trang chủ, Máy này hay kết quả tìm)."));
+    }
+    let c = match cac_muc_chon(bo) {
+        Ok(c) => c,
+        Err(e) => return bo.bao(&e),
+    };
+    chep_chuyen(bo, &c.duong(), &dich, ma_kia, !chep, None);
+}
+
+fn xoa(bo: &BoDieuKhien, vinh_vien: bool) {
+    let c = match cac_muc_chon(bo) {
+        Ok(c) => c,
+        Err(e) => return bo.bao(&e),
+    };
+    let thu_muc = c.thu_muc.clone();
+    let kh = thao_tac::xoa(&c.duong(), vinh_vien);
+    let (ma, ke_ben) = (c.ma, c.ke_ben.clone());
+    let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, _| {
+        if let Some(ten) = ke_ben {
+            chon_sau(bo, ma, ten);
+        }
+    });
+    if !vinh_vien {
+        if let Some(x) = kh.buoc.iter().find_map(|b| b.xung_dot.as_ref()) {
+            return bo.bao(&loi::trf!("Couldn't move to the Recycle Bin: {}. Use Shift+Delete to delete permanently.", "Không xoá vào Thùng rác được: {}. Dùng Shift+Delete nếu muốn xoá vĩnh viễn.", rut_gon(&x.to_string(), &thu_muc)));
+        }
+        let mo_ta = loi::trf!("Move {} to the Recycle Bin", "Xoá {} vào Thùng rác", c.goi());
+        let cau_xong = loi::trf!("Moved {} to the Recycle Bin.", "Đã đưa {} vào Thùng rác.", c.goi());
+        return chay(bo, kh, mo_ta, cau_xong, thu_muc, Some(sau));
+    }
+    if let Some(x) = kh.buoc.iter().find_map(|b| b.xung_dot.as_ref()) {
+        return bo.bao(&loi::trf!("Couldn't delete: {}.", "Không xoá được: {}.", rut_gon(&x.to_string(), &thu_muc)));
+    }
+    let co_thu_muc = c.muc.iter().any(|(_, _, tm)| *tm);
+    let cau = match c.muc.as_slice() {
+        [(_, ten, la_thu_muc)] => loi::trf!(
+            "{} “{ten}”{} will be permanently deleted from the drive, not moved to the Recycle Bin. This can't be undone.",
+            "{} «{ten}»{} sẽ bị xoá hẳn khỏi ổ đĩa, không vào Thùng rác. Việc này KHÔNG hoàn tác được.",
+            if *la_thu_muc { loi::ngon_ngu::tr("The folder", "Thư mục") } else { loi::ngon_ngu::tr("The file", "Tệp") },
+            if *la_thu_muc { loi::ngon_ngu::tr(" and everything in it", " và mọi thứ bên trong") } else { "" }
+        ),
+        ds => loi::trf!(
+            "{} items{} will be permanently deleted from the drive, not moved to the Recycle Bin. This can't be undone.",
+            "{} mục{} sẽ bị xoá hẳn khỏi ổ đĩa, không vào Thùng rác. Việc này KHÔNG hoàn tác được.",
+            ds.len(),
+            if co_thu_muc { loi::ngon_ngu::tr(" (including everything inside the folders)", " (kể cả mọi thứ bên trong các thư mục)") } else { "" }
+        ),
+    };
+    let viec = Viec {
+        ke_hoach: kh,
+        mo_ta: loi::trf!("Permanently delete {}", "Xoá vĩnh viễn {}", c.goi()),
+        cau_xong: loi::trf!("Permanently deleted {}.", "Đã xoá vĩnh viễn {}.", c.goi()),
+        thu_muc,
+        sau: Some(sau),
+    };
+    quy_tac_gd::hoi_xac_nhan(bo, loi::ngon_ngu::tr("Delete permanently?", "Xoá vĩnh viễn?"), &cau, loi::ngon_ngu::tr("Delete permanently", "Xoá vĩnh viễn"), true, viec);
+}
+
+/// "Sao chép đường dẫn" (thay cho Chia sẻ): đặt đường dẫn đầy đủ của các mục đang chọn lên
+/// bảng tạm dạng chữ, mỗi mục một dòng, không có dấu ngoặc kép.
+fn sao_chep_duong_dan(bo: &BoDieuKhien) {
+    let c = match cac_muc_chon(bo) {
+        Ok(c) => c,
+        Err(e) => return bo.bao(&e),
+    };
+    let chu: Vec<String> = c.duong().iter().map(|d| d.to_string_lossy().into_owned()).collect();
+    match bang_tam::ghi_chu(&chu.join("\r\n"), hwnd(bo)) {
+        Ok(()) => bo.bao(&loi::trf!("Copied the path of {}.", "Đã chép đường dẫn của {}.", c.goi())),
+        Err(e) => bo.bao(&e),
+    }
+}
+
+/// Mới: 0 thư mục, 1 tệp .txt, 2 tệp .md, 3 tệp .csv. Tạo xong thì chọn và vào đổi tên ngay.
+pub fn tao_moi(bo: &BoDieuKhien, kieu: i32) {
+    if let Some(ui) = bo.ui() {
+        ui.global::<GD>().set_hien_moi(false);
+    }
+    let (_, ma, thu_muc) = match thu_muc_that(bo) {
+        Ok(v) => v,
+        Err(e) => return bo.bao(&e),
+    };
+    let (kh, duong) = match kieu {
+        0 => thao_tac::tao_thu_muc(&thu_muc, loi::ngon_ngu::tr("New folder", "Thư mục mới")),
+        1 => thao_tac::tao_tep(&thu_muc, loi::ngon_ngu::tr("New Text Document.txt", "Tệp văn bản mới.txt")),
+        2 => thao_tac::tao_tep(&thu_muc, loi::ngon_ngu::tr("New Markdown Document.md", "Ghi chú mới.md")),
+        _ => thao_tac::tao_tep(&thu_muc, loi::ngon_ngu::tr("New CSV Document.csv", "Bảng mới.csv")),
+    };
+    let ten_moi = ten(&duong);
+    let mo_ta = loi::trf!("Create “{ten_moi}”", "Tạo «{ten_moi}»");
+    let cau_xong = loi::trf!("Created “{ten_moi}”.", "Đã tạo «{ten_moi}».");
+    let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, nk| {
+        if nk.loi.is_none() {
+            chon_sau(bo, ma, ten(&duong));
+            CHO_DOI_TEN.with(|c| *c.borrow_mut() = Some((ma, duong)));
+        }
+    });
+    chay(bo, kh, mo_ta, cau_xong, thu_muc, Some(sau));
+}
+
+/// "Mới ▸" loại tệp của Windows (ShellNew): tạo qua `quy_tac` (hoàn tác được) rồi vào đổi tên
+/// ngay; Lối tắt thì mở trình hướng dẫn tạo lối tắt của Windows như Explorer.
+pub fn tao_moi_loai(bo: &BoDieuKhien, vi_tri: i32) {
+    if let Some(ui) = bo.ui() {
+        ui.global::<GD>().set_hien_moi(false);
+    }
+    let (_, ma, thu_muc) = match thu_muc_that(bo) {
+        Ok(v) => v,
+        Err(e) => return bo.bao(&e),
+    };
+    let Some(loai) = usize::try_from(vi_tri).ok().and_then(|i| LOAI_MOI.with(|l| l.borrow().get(i).cloned())) else { return };
+    let noi_dung = match loai.noi_dung() {
+        Ok(v) => v,
+        Err(e) => return bo.bao(&loi::trf!("Couldn't create it: {e}.", "Không tạo được: {e}.")),
+    };
+    let (kh, duong) = thao_tac::tao_tep_mau(&thu_muc, &loai.ten_tep(), noi_dung);
+    let la_loi_tat = loai.nguon == moi_mau::NguonMau::LoiTat;
+    let ten_moi = ten(&duong);
+    let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, nk| {
+        if nk.loi.is_some() {
+            return;
+        }
+        chon_sau(bo, ma, ten(&duong));
+        if la_loi_tat && !bang_tam::la_noi_bo() {
+            if let Err(e) = moi_mau::mo_trinh_tao_loi_tat(&duong) {
+                bo.bao(&e);
+            }
+        } else {
+            CHO_DOI_TEN.with(|c| *c.borrow_mut() = Some((ma, duong)));
+        }
+    });
+    chay(bo, kh, loi::trf!("Create “{ten_moi}”", "Tạo «{ten_moi}»"), loi::trf!("Created “{ten_moi}”.", "Đã tạo «{ten_moi}»."), thu_muc, Some(sau));
+}
+
+/// "Nén thành tệp ZIP": các mục đang chọn thành một tệp .zip mới cạnh chúng, rồi đổi tên ngay.
+fn nen_zip(bo: &BoDieuKhien) {
+    let c = match cac_muc_chon(bo) {
+        Ok(c) => c,
+        Err(e) => return bo.bao(&e),
+    };
+    let (kh, den) = thao_tac::nen_zip(&c.duong(), &c.thu_muc);
+    let (ma, ten_zip) = (c.ma, ten(&den));
+    let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, nk| {
+        if nk.loi.is_none() {
+            chon_sau(bo, ma, ten(&den));
+            CHO_DOI_TEN.with(|cd| *cd.borrow_mut() = Some((ma, den)));
+        }
+    });
+    chay(bo, kh, loi::trf!("Compress {} to “{ten_zip}”", "Nén {} thành «{ten_zip}»", c.goi()), loi::trf!("Compressed {} to “{ten_zip}”.", "Đã nén {} thành «{ten_zip}».", c.goi()), c.thu_muc.clone(), Some(sau));
+}
+
+/// "Giải nén tất cả": mỗi tệp .zip đang chọn giải vào một thư mục mới cùng tên cạnh nó.
+fn giai_nen(bo: &BoDieuKhien) {
+    let c = match cac_muc_chon(bo) {
+        Ok(c) => c,
+        Err(e) => return bo.bao(&e),
+    };
+    let zip: Vec<PathBuf> =
+        c.muc.iter().filter(|(d, _, tm)| !tm && d.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))).map(|(d, _, _)| d.clone()).collect();
+    let Some(dau) = zip.first() else {
+        return bo.bao(loi::ngon_ngu::tr("Select a .zip file to extract.", "Chọn tệp .zip để giải nén."));
+    };
+    let (mut kh, thu_muc_dau) = thao_tac::giai_nen(dau);
+    for z in &zip[1..] {
+        let (k, _) = thao_tac::giai_nen(z);
+        kh.buoc.extend(k.buoc);
+        kh.ghi_chu.extend(k.ghi_chu);
+    }
+    let goi = match zip.as_slice() {
+        [z] => ngoac(&ten(z)),
+        ds => loi::trf!("{} ZIP files", "{} tệp ZIP", ds.len()),
+    };
+    let (ma, ten_tm) = (c.ma, ten(&thu_muc_dau));
+    let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, nk| {
+        if nk.loi.is_none() {
+            chon_sau(bo, ma, ten_tm);
+        }
+    });
+    chay(bo, kh, loi::trf!("Extract {goi}", "Giải nén {goi}"), loi::trf!("Extracted {goi}.", "Đã giải nén {goi}."), c.thu_muc.clone(), Some(sau));
+}
+
+/// Gọi mỗi khi một kết quả liệt kê về: mục vừa tạo đã hiện thì vào đổi tên.
+pub fn khi_tai_xong(bo: &BoDieuKhien) {
+    let Some((ma, duong)) = CHO_DOI_TEN.with(|c| c.borrow().clone()) else { return };
+    let ten_moi = ten(&duong);
+    let tim = {
+        let t = bo.trang_thai.borrow();
+        let tab = t.tab_hien();
+        (0..2).find(|&i| tab.ngan[i].ma() == ma).map(|i| (i, tab.ngan[i].dang_tai(), tab.ngan[i].hang_cua(&ten_moi)))
+    };
+    match tim {
+        // Ngăn còn đang tải: chờ lần sau.
+        Some((_, true, _)) => {}
+        Some((so, false, hang)) => {
+            CHO_DOI_TEN.with(|c| c.borrow_mut().take());
+            if let Some(hang) = hang {
+                bo.doi_vung_chon(so, |n| n.dat_chon(Some(hang)));
+                bat_dau_doi_ten(bo);
+            }
+        }
+        None => CHO_DOI_TEN.with(|c| *c.borrow_mut() = None),
+    }
+}
+
+/// F2: hiện ô đổi tên tại hàng, chọn sẵn phần tên (không gồm đuôi).
+fn bat_dau_doi_ten(bo: &BoDieuKhien) {
+    let c = match muc_tro(bo) {
+        Ok(c) => c,
+        Err(e) => return bo.bao(&e),
+    };
+    let Some(ui) = bo.ui() else { return };
+    let cuoi = if c.la_thu_muc {
+        c.ten.len()
+    } else {
+        match c.ten.rfind('.') {
+            Some(vt) if vt > 0 => vt,
+            _ => c.ten.len(),
+        }
+    };
+    DOI_TEN.with(|d| *d.borrow_mut() = Some((c.ma, c.duong.clone())));
+    let gd = ui.global::<GD>();
+    gd.set_doi_ten_chu(c.ten.as_str().into());
+    gd.set_doi_ten_cuoi(cuoi as i32);
+    gd.set_doi_ten_ngan(c.so as i32);
+    gd.set_doi_ten_hang(c.hang as i32);
+}
+
+fn tat_o_doi_ten(bo: &BoDieuKhien) {
+    if let Some(ui) = bo.ui() {
+        let gd = ui.global::<GD>();
+        gd.set_doi_ten_hang(-1);
+        gd.set_doi_ten_ngan(-1);
+    }
+}
+
+/// Enter (hoặc rời ô): đổi tên thật qua `quy_tac`. Tên không hợp lệ hay trùng thì báo, không đổi.
+pub fn xac_nhan_doi_ten(bo: &BoDieuKhien, chu: &str) {
+    let Some((ma, duong)) = DOI_TEN.with(|d| d.borrow_mut().take()) else { return };
+    tat_o_doi_ten(bo);
+    let thu_muc = duong.parent().map(Path::to_path_buf).unwrap_or_default();
+    match thao_tac::doi_ten(&duong, chu) {
+        Err(x) => bo.bao(&loi::trf!("Couldn't rename: {}.", "Không đổi tên được: {}.", rut_gon(&x.to_string(), &thu_muc))),
+        Ok(None) => {}
+        Ok(Some(kh)) => {
+            let ten_moi = chu.trim().to_string();
+            let mo_ta = loi::trf!("Rename “{}” to “{ten_moi}”", "Đổi tên «{}» thành «{ten_moi}»", ten(&duong));
+            let cau_xong = loi::trf!("Renamed to “{ten_moi}”.", "Đã đổi tên thành «{ten_moi}».");
+            let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, _| chon_sau(bo, ma, ten_moi));
+            chay(bo, kh, mo_ta, cau_xong, thu_muc, Some(sau));
+        }
+    }
+}
+
+/// Esc: bỏ đổi tên.
+pub fn huy_doi_ten(bo: &BoDieuKhien) {
+    DOI_TEN.with(|d| d.borrow_mut().take());
+    tat_o_doi_ten(bo);
+}
+
+/// Các ký tự Windows không cho có trong tên.
+const KY_TU_CAM: &str = "<>:\"/\\|?*";
+
+/// Bỏ ký tự cấm ngay khi gõ; có bỏ thì báo lý do.
+pub fn loc_ten(bo: &BoDieuKhien, chu: &str) -> SharedString {
+    let sach: String = chu.chars().filter(|c| !KY_TU_CAM.contains(*c) && !c.is_control()).collect();
+    if sach != chu {
+        bo.bao(loi::ngon_ngu::tr("A name can't contain any of these characters: \\ / : * ? \" < > |", "Tên không được chứa các ký tự \\ / : * ? \" < > |"));
+    }
+    sach.into()
+}
+
+/// Bảng chọn "Sắp xếp": đặt cột và chiều cho ngăn hoạt động (thư mục vẫn đứng trước).
+pub fn dat_sap_xep(bo: &BoDieuKhien, cot: i32, giam: bool) {
+    if let Some(ui) = bo.ui() {
+        ui.global::<GD>().set_hien_sap_xep(false);
+    }
+    if tim_ca_may::dang_hien() && bo.trang_thai.borrow().tab_hien().hoat_dong == 0 {
+        return;
+    }
+    bo.sua(|t| t.ngan_hd_mut().dat_sap_xep(SapXep { cot: Cot::tu_so(cot), giam }));
+    bo.dat_lai_hang_hd();
+    bo.dong_bo();
+}
+
+/// Cho kịch bản in ra: đang đổi tên không, và tên tệp của đường dẫn trên bảng tạm nội bộ.
+pub fn trang_thai_in() -> (bool, String) {
+    let doi_ten = DOI_TEN.with(|d| d.borrow().is_some());
+    let chu = bang_tam::chu_noi_bo();
+    (doi_ten, Path::new(&chu).file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod kiem_thu {
+    #[test]
+    fn ky_tu_cam_du() {
+        for c in ['<', '>', ':', '"', '/', '\\', '|', '?', '*'] {
+            assert!(super::KY_TU_CAM.contains(c));
+        }
+    }
+}

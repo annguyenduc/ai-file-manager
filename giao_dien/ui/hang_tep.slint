@@ -1,0 +1,329 @@
+// Một hàng của danh sách tệp và ô tiêu đề cột. Hàng cao 32 (gọn 28), không
+// kẻ dòng; rê chuột phủ chữ 6%; mục chọn nền nhấn nhạt viền chuyển màu (hoặc
+// một màu nhấn, theo Cài đặt). Nhiều mục có thể cùng được chọn.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NenChon } from "co_ban.slint";
+import { GD, HangTep, CotGD } from "trang_thai.slint";
+import { DH } from "dieu_huong_tt.slint";
+
+// Bề rộng các cột phụ.
+export global Cot {
+    out property <length> ngay: Token.rong_cot_ngay;
+    out property <length> loai: Token.rong_cot_loai;
+    out property <length> kich_thuoc: Token.rong_cot_kich_thuoc;
+    out property <length> vi_tri: Token.rong_cot_vi_tri;
+    out property <length> cach: Token.k3;
+    // Lề trái phải của hàng trong khung danh sách.
+    out property <length> le: Token.k2;
+    // Chiều cao một hàng (bước cuộn).
+    out property <length> buoc_hang: Token.cao_hang;
+}
+
+// Ô sửa tên tại hàng (F2, hoặc ngay sau khi tạo mục mới). Mở ra là có tiêu
+// điểm và chọn sẵn phần tên trừ đuôi. Enter xác nhận, Esc huỷ, rời ô cũng là
+// xác nhận (như File Explorer). Mỗi lần gõ, Rust lọc bỏ ký tự Windows cấm.
+export component ODoiTen inherits Rectangle {
+    in property <length> co_chu: Token.co_than;
+    in property <TextHorizontalAlignment> canh: left;
+    border-radius: Token.bo_28 - Token.vien_chon;
+    background: Token.mat;
+    border-width: Token.vien_chon;
+    border-color: Token.nhan;
+    FocusScope {
+        key-pressed(su_kien) => {
+            if (su_kien.text == Key.Escape) {
+                GD.huy_doi_ten();
+                return accept;
+            }
+            reject
+        }
+        o_go := TextInput {
+            x: Token.k1;
+            width: parent.width - 2 * Token.k1;
+            text: GD.doi_ten_chu;
+            font-size: root.co_chu;
+            color: Token.chu;
+            selection-background-color: Token.boi_den;
+            selection-foreground-color: Token.chu;
+            vertical-alignment: center;
+            horizontal-alignment: root.canh;
+            single-line: true;
+            accessible-role: text-input;
+            accessible-label: @tr("New name");
+            init => {
+                self.focus();
+                self.set-selection-offsets(0, GD.doi_ten_cuoi);
+            }
+            edited => {
+                // Ký tự cấm bị bỏ ngay khi gõ (Rust báo lý do bằng thông báo).
+                let sach = GD.loc_ten(self.text);
+                if (sach != self.text) {
+                    self.text = sach;
+                }
+                GD.doi_ten_chu = self.text;
+            }
+            accepted => {
+                GD.xac_nhan_doi_ten(self.text);
+            }
+            changed has-focus => {
+                if (!self.has-focus && GD.doi_ten_hang >= 0) {
+                    GD.xac_nhan_doi_ten(self.text);
+                }
+            }
+        }
+    }
+}
+
+// Ô đánh dấu để chọn (Xem ▸ Hiện ▸ Ô đánh dấu). Bấm: thêm / bỏ mục này mà
+// không bỏ các mục khác.
+export component ODanhDau inherits Rectangle {
+    in property <bool> bat;
+    // Chọn một phần (ô ở hàng tiêu đề khi chỉ vài mục đang chọn).
+    in property <bool> mot_phan;
+    callback bam();
+    width: Token.rong_o_danh_dau;
+    accessible-role: checkbox;
+    accessible-checked: bat;
+    accessible-label: @tr("Select");
+    BieuTuong {
+        ky_hieu: root.bat ? KyHieu.o_da_chon : KyHieu.o_chon;
+        color: root.bat || root.mot_phan ? Token.nhan : vung_o.has-hover ? Token.chu_2 : Token.chu_3;
+    }
+
+    vung_o := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+export component HangDanhSach inherits Rectangle {
+    in property <HangTep> du_lieu;
+    in property <bool> dang_chon;
+    // Hàng này đang sửa tên tại chỗ.
+    in property <bool> dang_doi_ten;
+    // Ngăn đủ rộng để hiện cột Ngày sửa và Loại.
+    in property <bool> rong;
+    // Kết quả tìm cả máy: thêm cột Vị trí.
+    in property <bool> co_vi_tri;
+    // Các cột phụ đang hiện theo thứ tự (src/xem_gd.rs; cột Tên giãn phần còn lại).
+    in property <[CotGD]> cot;
+    // Xem ▸ Hiện ▸ Ô đánh dấu: ô trước biểu tượng (hiện khi rê chuột hoặc đã chọn).
+    in property <bool> o_danh_dau;
+    // Bấm chuột trái: có giữ Ctrl, có giữ Shift (chọn nhiều).
+    callback bam(bool, bool);
+    callback mo();
+    // Nhả chuột phải: bảng chọn chuột phải (Rust chọn hàng nếu chưa chọn).
+    callback bam_phai();
+    // Bấm ô đánh dấu: thêm / bỏ hàng này, giữ các mục khác.
+    callback bam_o();
+    height: Cot.buoc_hang;
+    Rectangle {
+        x: Cot.le;
+        width: parent.width - 2 * Cot.le;
+        border-radius: Token.bo_28;
+        background: !root.dang_chon && vung.has-hover ? Token.ro : Token.trong;
+        if root.dang_chon: NenChon {
+            bo: Token.bo_28;
+        }
+        vung := TouchArea {
+            pointer-event(su_kien) => {
+                if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                    root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
+                }
+                if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                    root.bam_phai();
+                }
+                // Chuột giữa vào thư mục: mở trong tab nền (src/dieu_huong.rs).
+                if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+                    DH.mo_muc_tab_nen(root.du_lieu.ten, root.du_lieu.vi_tri);
+                }
+            }
+            double-clicked => {
+                root.mo();
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: Token.k3;
+            padding-right: Token.k3;
+            spacing: Cot.cach;
+            if root.o_danh_dau: ODanhDau {
+                bat: root.dang_chon;
+                opacity: vung.has-hover || root.dang_chon ? 1 : 0;
+                bam => {
+                    root.bam_o();
+                }
+            }
+            // Chỗ của biểu tượng Windows (sau này là hình thu nhỏ). Mục ẩn: mờ.
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    source: root.du_lieu.bieu_tuong;
+                    width: Token.co_bt_tep;
+                    height: Token.co_bt_tep;
+                    opacity: root.du_lieu.an ? Token.mo_an : 1;
+                }
+            }
+
+            if !root.dang_doi_ten: Text {
+                text: root.du_lieu.ten;
+                horizontal-stretch: 1;
+                min-width: Token.rong_cot_ten_min - Token.co_bt_tep - Cot.cach;
+                font-size: Token.co_than;
+                color: Token.chu;
+                vertical-alignment: center;
+                overflow: elide;
+                opacity: root.du_lieu.an ? Token.mo_an : 1;
+            }
+            if root.dang_doi_ten: VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                ODoiTen {
+                    height: Cot.buoc_hang - Token.k1;
+                }
+            }
+
+            // Cột phụ (ngày sửa, loại, kích thước, ngày tạo, thuộc tính, vị trí) theo `cot`.
+            for c in root.cot: Text {
+                width: c.rong;
+                text: c.ma == 1 ? root.du_lieu.ngay : c.ma == 2 ? root.du_lieu.loai : c.ma == 3 ? root.du_lieu.kich_thuoc
+                    : c.ma == 4 ? root.du_lieu.ngay_tao : c.ma == 5 ? root.du_lieu.thuoc_tinh : root.du_lieu.vi_tri;
+                font-size: Token.co_nut;
+                color: Token.chu_2;
+                vertical-alignment: center;
+                horizontal-alignment: c.phai ? right : left;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Một ô của kiểu xem "Hình lớn": hình thu nhỏ 96 (giữ tỉ lệ) hoặc biểu
+// tượng lớn của Windows khi tệp không có hình, tên hai dòng bên dưới.
+export component OLuoi inherits Rectangle {
+    in property <HangTep> du_lieu;
+    in property <bool> dang_chon;
+    in property <bool> dang_doi_ten;
+    in property <bool> o_danh_dau;
+    callback bam(bool, bool);
+    callback mo();
+    callback bam_phai();
+    callback bam_o();
+    height: Token.cao_o_luoi;
+    border-radius: Token.bo_the;
+    background: !root.dang_chon && vung.has-hover ? Token.ro : Token.trong;
+    if root.dang_chon: NenChon {
+        bo: Token.bo_the;
+    }
+    vung := TouchArea {
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
+            }
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                root.bam_phai();
+            }
+            // Chuột giữa vào thư mục: mở trong tab nền (src/dieu_huong.rs).
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+                DH.mo_muc_tab_nen(root.du_lieu.ten, root.du_lieu.vi_tri);
+            }
+        }
+        double-clicked => {
+            root.mo();
+        }
+    }
+
+    VerticalLayout {
+        padding: Token.k2;
+        spacing: Token.k1;
+        HorizontalLayout {
+            alignment: center;
+            height: Token.co_hinh_luoi;
+            if root.du_lieu.co_hinh: Image {
+                width: Token.co_hinh_luoi;
+                height: Token.co_hinh_luoi;
+                source: root.du_lieu.hinh;
+                image-fit: contain;
+                opacity: root.du_lieu.an ? Token.mo_an : 1;
+            }
+            if !root.du_lieu.co_hinh: VerticalLayout {
+                alignment: center;
+                Image {
+                    width: Token.co_bt_tep_lon;
+                    height: Token.co_bt_tep_lon;
+                    source: root.du_lieu.hinh;
+                    opacity: root.du_lieu.an ? Token.mo_an : 1;
+                }
+            }
+        }
+
+        if !root.dang_doi_ten: Text {
+            text: root.du_lieu.ten;
+            font-size: Token.co_nhan;
+            color: Token.chu;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-stretch: 1;
+            opacity: root.du_lieu.an ? Token.mo_an : 1;
+        }
+        if root.dang_doi_ten: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            ODoiTen {
+                height: Token.cao_nho;
+                co_chu: Token.co_nhan;
+                canh: center;
+            }
+        }
+    }
+
+    // Ô đánh dấu ở góc trên trái (rê chuột hoặc đã chọn).
+    if root.o_danh_dau && (vung.has-hover || root.dang_chon): ODanhDau {
+        x: Token.k1;
+        y: Token.k1;
+        height: Token.rong_o_danh_dau;
+        bat: root.dang_chon;
+        bam => {
+            root.bam_o();
+        }
+    }
+}
+
+// Ô tiêu đề cột (chữ 12, màu chữ 3): bấm để sắp xếp, có mũi tên chỉ chiều
+// khi đang sắp theo cột này.
+export component TieuDeCot inherits Rectangle {
+    in property <string> ten;
+    in property <bool> dang_xep;
+    in property <bool> giam;
+    in property <bool> canh_phai;
+    callback bam();
+    accessible-role: button;
+    accessible-label: @tr("Sort by {}", ten);
+    HorizontalLayout {
+        spacing: Token.k1;
+        alignment: root.canh_phai ? end : start;
+        Text {
+            text: root.ten;
+            font-size: Token.co_nhan;
+            font-weight: root.dang_xep ? Token.dam : Token.thuong;
+            color: root.dang_xep || vung.has-hover ? Token.chu_2 : Token.chu_3;
+            vertical-alignment: center;
+        }
+
+        if root.dang_xep: BieuTuong {
+            ky_hieu: root.giam ? KyHieu.xuong_nho : KyHieu.len_nho;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_3;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}

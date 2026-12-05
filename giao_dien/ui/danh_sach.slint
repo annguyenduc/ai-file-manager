@@ -1,0 +1,646 @@
+// Một ngăn danh sách tệp. Bố cục theo NganGD.kieu (loi::xem::kieu): Chi tiết /
+// Gọn (hàng, có hàng tiêu đề cột kéo giãn và chọn được), Danh sách (biểu tượng
+// nhỏ chảy theo cột, cuộn ngang), Biểu tượng lớn / vừa / nhỏ và Ô (lưới ô giãn
+// đều). Bật "Nhóm theo" thì vẽ theo các dòng của Rust (GD.dong_trai / dong_phai):
+// tiêu đề nhóm bấm để thu gọn, rồi các hàng / dòng ô của nhóm. ListView chỉ
+// dựng các dòng đang nằm trong tầm nhìn, dữ liệu từng mục lấy từ mô hình bên
+// Rust khi cần. Khi chia đôi, ngăn có viền mảnh; ngăn đang hoạt động viền nhấn.
+
+import { ListView } from "std-widgets.slint";
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong } from "co_ban.slint";
+import { GD, HangTep, NganGD, DongGD, CotGD } from "trang_thai.slint";
+import { Cot, HangDanhSach, ODanhDau, OLuoi } from "hang_tep.slint";
+import { BangCot, ONho, OTieuDeCot, OTile, OVua, TieuDeNhom } from "o_xem.slint";
+import { TrangAo } from "trang_ao.slint";
+
+// Một ô của các kiểu lưới (lớn, vừa, nhỏ, ô) và của kiểu Danh sách: chọn
+// đúng loại ô theo bố cục, gọi thẳng các lời gọi của ngăn.
+component OTheoKieu inherits Rectangle {
+    in property <int> so;
+    in property <int> chi_so;
+    in property <int> kieu;
+    in property <HangTep> du_lieu;
+    in property <bool> la_tim;
+    callback duoc_bam();
+    property <bool> doi_ten: GD.doi_ten_ngan == root.so && GD.doi_ten_hang == root.chi_so && !root.la_tim;
+    if root.kieu == 2: OLuoi {
+        width: root.width;
+        du_lieu: root.du_lieu;
+        dang_chon: root.du_lieu.chon;
+        dang_doi_ten: root.doi_ten;
+        o_danh_dau: GD.o_danh_dau;
+        bam(ctrl, shift) => {
+            GD.bam_hang(root.so, root.chi_so, ctrl, shift);
+            root.duoc_bam();
+        }
+        bam_o => {
+            GD.bam_hang(root.so, root.chi_so, true, false);
+            root.duoc_bam();
+        }
+        // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+        mo => { }
+        bam_phai => {
+            GD.menu_phai(root.so, root.chi_so);
+            root.duoc_bam();
+        }
+    }
+    if root.kieu == 4: OVua {
+        width: root.width;
+        du_lieu: root.du_lieu;
+        dang_chon: root.du_lieu.chon;
+        dang_doi_ten: root.doi_ten;
+        o_danh_dau: GD.o_danh_dau;
+        bam(ctrl, shift) => {
+            GD.bam_hang(root.so, root.chi_so, ctrl, shift);
+            root.duoc_bam();
+        }
+        bam_o => {
+            GD.bam_hang(root.so, root.chi_so, true, false);
+            root.duoc_bam();
+        }
+        // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+        mo => { }
+        bam_phai => {
+            GD.menu_phai(root.so, root.chi_so);
+            root.duoc_bam();
+        }
+    }
+    if root.kieu == 3 || root.kieu == 5: ONho {
+        width: root.width;
+        du_lieu: root.du_lieu;
+        dang_chon: root.du_lieu.chon;
+        dang_doi_ten: root.doi_ten;
+        o_danh_dau: GD.o_danh_dau;
+        bam(ctrl, shift) => {
+            GD.bam_hang(root.so, root.chi_so, ctrl, shift);
+            root.duoc_bam();
+        }
+        bam_o => {
+            GD.bam_hang(root.so, root.chi_so, true, false);
+            root.duoc_bam();
+        }
+        // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+        mo => { }
+        bam_phai => {
+            GD.menu_phai(root.so, root.chi_so);
+            root.duoc_bam();
+        }
+    }
+    if root.kieu == 6: OTile {
+        width: root.width;
+        du_lieu: root.du_lieu;
+        dang_chon: root.du_lieu.chon;
+        dang_doi_ten: root.doi_ten;
+        o_danh_dau: GD.o_danh_dau;
+        bam(ctrl, shift) => {
+            GD.bam_hang(root.so, root.chi_so, ctrl, shift);
+            root.duoc_bam();
+        }
+        bam_o => {
+            GD.bam_hang(root.so, root.chi_so, true, false);
+            root.duoc_bam();
+        }
+        // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+        mo => { }
+        bam_phai => {
+            GD.menu_phai(root.so, root.chi_so);
+            root.duoc_bam();
+        }
+    }
+    // Kéo thả (src/keo_tha.rs): vùng dò chỉ bật trong lúc Rust dò chỗ con trỏ.
+    TouchArea {
+        enabled: GD.keo_do == 1;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.move) {
+                GD.keo_qua(0, root.so, root.chi_so, "");
+            }
+        }
+    }
+}
+
+export component NganDanhSach inherits Rectangle {
+    // 0 là ngăn trái, 1 là ngăn phải.
+    in property <int> so;
+    in property <NganGD> ngan;
+    in property <[HangTep]> hang;
+    // Dòng hiển thị khi có nhóm, cột của kiểu Chi tiết (Rust dựng theo bề rộng ngăn).
+    in property <[DongGD]> dong;
+    in property <[CotGD]> cot;
+    // Ngăn đang hoạt động khi chia đôi: vẽ viền nhấn.
+    in property <bool> nhan_vien;
+    // Hiện đầu ngăn (nút lên, tên thư mục) và viền khi chia đôi.
+    in property <bool> co_dau;
+    // Người dùng vừa bấm vào ngăn: cửa sổ đưa tiêu điểm bàn phím về danh sách.
+    callback duoc_bam();
+    // Kết quả tìm (cả máy, hoặc trong thư mục và thư mục con): thêm cột Vị trí.
+    property <bool> co_vi_tri: ngan.la_tim || ngan.tim_tm;
+    // Bố cục thật sự vẽ: kết quả tìm cả máy luôn là Chi tiết; Trang chủ, Máy này có trang riêng.
+    property <int> kieu: ngan.la_tim || ngan.ao != 0 ? 0 : ngan.kieu;
+    property <bool> kieu_hang: root.kieu == 0 || root.kieu == 1;
+    property <bool> co_nhom: ngan.co_nhom && !ngan.la_tim && ngan.ao == 0;
+    // Kiểu Danh sách (không nhóm): chảy theo cột, cuộn ngang. Có nhóm thì vẽ như biểu tượng nhỏ.
+    property <bool> ds: root.kieu == 3 && !root.co_nhom && ngan.ao == 0;
+    // Các kiểu lưới ô.
+    property <bool> luoi: !root.kieu_hang && !root.ds && ngan.ao == 0;
+    // Chiều cao một hàng của kiểu hàng (Gọn: thấp hơn).
+    property <length> cao_dong: root.kieu == 1 ? Token.cao_hang_gon : Token.cao_hang;
+    property <length> rong_o_min: root.kieu == 2 ? Token.rong_o_luoi : root.kieu == 4 ? Token.rong_o_vua : root.kieu == 6 ? Token.rong_o_tile : Token.rong_o_nho;
+    property <length> cao_o: root.kieu == 2 ? Token.cao_o_luoi : root.kieu == 4 ? Token.cao_o_vua : root.kieu == 6 ? Token.cao_o_tile : Token.cao_hang;
+    property <length> rong_luoi: root.width - 2 * (root.co_dau ? Token.khe : 0px) - 2 * Cot.le;
+    property <int> so_cot: max(1, floor(root.rong_luoi / root.rong_o_min));
+    // Bề rộng thật của một ô: chia đều phần ngang còn lại cho số cột.
+    property <length> rong_o: max(root.rong_o_min, root.rong_luoi / root.so_cot);
+    property <int> so_hang_luoi: ceil(hang.length / so_cot);
+    // Kiểu Danh sách: số hàng mỗi cột, số cột, cột đầu đang thấy (dựng tay chỉ các cột trong tầm nhìn).
+    property <int> so_hang_ds: max(1, floor(khung_ds.height / Token.cao_hang));
+    property <int> so_cot_ds: ceil(hang.length / so_hang_ds);
+    property <int> cot_dau_ds: max(0, floor(-khung_ds.content-x / Token.rong_cot_ds));
+    property <int> so_cot_thay_ds: min(root.so_cot_ds - root.cot_dau_ds, ceil(khung_ds.width / Token.rong_cot_ds) + 1);
+    property <int> hang_chon: ngan.chon;
+    property <int> chon_dong: ngan.chon_dong;
+    property <string> duong_dan: ngan.duong_dan;
+    property <length> le_cot: Cot.le + Token.k3;
+    // Bảng chọn cột: chỗ bấm chuột phải trên hàng tiêu đề.
+    property <length> x_bang_cot;
+
+    // Báo Rust số cột lưới, số hàng mỗi cột của kiểu Danh sách và bề rộng ngăn
+    // (Rust dựng dòng nhóm, bước phím mũi tên, các cột Chi tiết vừa bề rộng).
+    function bao() {
+        GD.bao_luoi(root.so, root.kieu_hang || root.ds ? 1 : root.so_cot, root.ds ? root.so_hang_ds : 0, root.width);
+    }
+    init => {
+        self.bao();
+    }
+    changed so_cot => {
+        self.bao();
+        // Phím lên, xuống ở lưới đi theo số cột của ngăn (giữ cho mã cũ đọc GD.so_cot_luoi).
+        if (root.so == GD.ngan_hoat_dong) {
+            GD.so_cot_luoi = root.luoi ? root.so_cot : 1;
+        }
+    }
+    changed so_hang_ds => {
+        self.bao();
+    }
+    changed width => {
+        self.bao();
+    }
+    changed kieu => {
+        self.bao();
+    }
+    changed ds => {
+        self.bao();
+    }
+
+    // Cuộn để hàng đang trỏ nằm trọn trong tầm nhìn (khi chọn bằng bàn phím, gõ chữ để nhảy).
+    function dam_bao_thay() {
+        if (root.hang_chon < 0) {
+            return;
+        }
+        if (root.co_nhom) {
+            if (root.chon_dong >= 0) {
+                khung_nhom.ensure-row-visible(root.chon_dong, ScrollBehavior.instant);
+            }
+            return;
+        }
+        if (root.ds) {
+            let x = floor(root.hang_chon / root.so_hang_ds) * Token.rong_cot_ds;
+            if (x < -khung_ds.content-x) {
+                khung_ds.content-x = -x;
+            } else if (x + Token.rong_cot_ds > khung_ds.width - khung_ds.content-x) {
+                khung_ds.content-x = min(0px, khung_ds.width - x - Token.rong_cot_ds);
+            }
+            return;
+        }
+        if (root.luoi) {
+            let dong = floor(root.hang_chon / root.so_cot);
+            if (dong * root.cao_o < -khung_luoi.content-y) {
+                khung_luoi.content-y = -dong * root.cao_o;
+            } else if ((dong + 1) * root.cao_o > khung_luoi.visible-height - khung_luoi.content-y) {
+                khung_luoi.content-y = khung_luoi.visible-height - (dong + 1) * root.cao_o;
+            }
+            return;
+        }
+        if (root.hang_chon * root.cao_dong < -khung.content-y) {
+            khung.content-y = -root.hang_chon * root.cao_dong;
+        } else if ((root.hang_chon + 1) * root.cao_dong > khung.visible-height - khung.content-y) {
+            khung.content-y = khung.visible-height - (root.hang_chon + 1) * root.cao_dong;
+        }
+    }
+    changed hang_chon => {
+        self.dam_bao_thay();
+    }
+    changed chon_dong => {
+        self.dam_bao_thay();
+    }
+    // Sang thư mục khác thì về đầu danh sách.
+    changed duong_dan => {
+        khung.content-y = 0;
+        khung_luoi.content-y = 0;
+        khung_nhom.content-y = 0;
+        khung_ds.content-x = 0;
+    }
+    // Shift+F10 / phím Menu (GD.menu_phim tăng): ngăn đang hoạt động mở bảng chọn chuột
+    // phải ở hàng đang trỏ (trong tầm nhìn), không có hàng thì ở góc trên danh sách.
+    property <int> menu_phim: GD.menu_phim;
+    changed menu_phim => {
+        if (root.so != GD.ngan_hoat_dong) {
+            return;
+        }
+        if (root.hang_chon < 0 || root.co_nhom) {
+            GD.menu_phai_phim(root.so, root.hang_chon, vung_ds.absolute-position.x + root.le_cot, vung_ds.absolute-position.y + Token.k2);
+        } else if (root.ds) {
+            GD.menu_phai_phim(root.so, root.hang_chon,
+                khung_ds.absolute-position.x + clamp(khung_ds.content-x + (floor(root.hang_chon / root.so_hang_ds) + 0.5) * Token.rong_cot_ds, 0px, khung_ds.width),
+                khung_ds.absolute-position.y + (root.hang_chon - floor(root.hang_chon / root.so_hang_ds) * root.so_hang_ds + 1) * Token.cao_hang);
+        } else if (root.luoi) {
+            GD.menu_phai_phim(root.so, root.hang_chon,
+                khung_luoi.absolute-position.x + Cot.le + (root.hang_chon - floor(root.hang_chon / root.so_cot) * root.so_cot + 0.5) * root.rong_o,
+                khung_luoi.absolute-position.y + clamp(khung_luoi.content-y + (floor(root.hang_chon / root.so_cot) + 0.5) * root.cao_o, 0px, khung_luoi.visible-height));
+        } else {
+            GD.menu_phai_phim(root.so, root.hang_chon,
+                khung.absolute-position.x + root.le_cot + Token.co_bt_tep + Cot.cach,
+                khung.absolute-position.y + clamp(khung.content-y + (root.hang_chon + 1) * root.cao_dong, 0px, khung.visible-height));
+        }
+    }
+    // Cùng bề rộng mong muốn để hai ngăn chia đều chỗ khi chia đôi.
+    preferred-width: Token.rong_ngan_ds;
+    min-width: Token.rong_ngan_ds_min;
+    border-radius: Token.bo_the;
+    // Chia đôi: ngăn phải phủ nhẹ màu nhấn và viền pha nhấn để khác ngăn trái.
+    background: co_dau && so == 1 ? Token.nen_ngan_phai : Token.mat_ngan;
+    border-width: !co_dau ? 0px : nhan_vien ? Token.vien_chon : Token.net;
+    border-color: nhan_vien ? Token.nhan : so == 1 ? Token.vien_ngan_phai : Token.vien;
+
+    // Bấm vào chỗ trống của ngăn cũng làm ngăn hoạt động.
+    TouchArea {
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down) {
+                GD.kich_hoat_ngan(root.so);
+                root.duoc_bam();
+            }
+            // Chuột phải vào chỗ trống: bảng chọn nền của thư mục.
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                GD.menu_phai(root.so, -1);
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: root.co_dau ? Token.khe : 0px;
+        padding-bottom: Token.k1;
+
+        // Đầu ngăn (chỉ khi chia đôi): nút lên và tên thư mục.
+        if root.co_dau: HorizontalLayout {
+            height: Token.cao_dieu_huong - Token.k2;
+            padding-left: Token.k1;
+            padding-right: Token.k3;
+            spacing: Token.k1;
+            VerticalLayout {
+                alignment: center;
+                NutBieuTuong {
+                    ky_hieu: KyHieu.len;
+                    goi_y: root.so == 0 ? @tr("Up to parent folder in the left pane") : @tr("Up to parent folder in the right pane");
+                    mo: !root.ngan.co_len;
+                    bam => {
+                        GD.len_ngan(root.so);
+                        root.duoc_bam();
+                    }
+                }
+            }
+
+            if root.ngan.cha != "": Text {
+                text: root.ngan.cha;
+                font-size: Token.co_than;
+                color: Token.chu_3;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 0;
+            }
+            if root.ngan.cha != "": BieuTuong {
+                ky_hieu: KyHieu.phai_nho;
+                font-size: Token.co_bt_nho;
+                color: Token.chu_3;
+                width: Token.k5;
+            }
+            Text {
+                text: root.ngan.tieu_de;
+                font-size: Token.co_than;
+                font-weight: Token.dam;
+                color: Token.chu;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+
+        // Hàng tiêu đề cột (chỉ ở kiểu Chi tiết / Gọn): bấm để sắp xếp, kéo vạch ngăn
+        // để giãn cột, chuột phải để chọn cột. Các kiểu lưới chỉ chừa một khe nhỏ.
+        tieu_de := Rectangle {
+            height: root.ngan.ao != 0 ? 0px : root.kieu_hang ? Token.cao_hang : Token.k1;
+            visible: root.kieu_hang && root.ngan.ao == 0;
+            // Chuột phải vào phần trống của hàng tiêu đề cũng mở bảng chọn cột.
+            TouchArea {
+                pointer-event(su_kien) => {
+                    if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                        root.x_bang_cot = min(self.mouse-x, root.width - Token.rong_bang_chon);
+                        bang_cot.show();
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                x: 0;
+                width: khung.visible-width;
+                padding-left: root.le_cot;
+                padding-right: root.le_cot;
+                spacing: Cot.cach;
+                // Ô đánh dấu ở hàng tiêu đề: chọn hết / bỏ chọn hết.
+                if GD.o_danh_dau: ODanhDau {
+                    bat: root.ngan.chon_het && root.ngan.so_hang > 0;
+                    mot_phan: !root.ngan.chon_het && (root.so == GD.ngan_hoat_dong ? GD.so_chon > 0 : false);
+                    bam => {
+                        GD.kich_hoat_ngan(root.so);
+                        GD.lenh_chon(root.ngan.chon_het ? 1 : 0);
+                        root.duoc_bam();
+                    }
+                }
+                Rectangle {
+                    width: Token.co_bt_tep;
+                }
+
+                OTieuDeCot {
+                    horizontal-stretch: 1;
+                    ten: @tr("Name");
+                    dang_xep: root.ngan.cot == 0;
+                    giam: root.ngan.giam;
+                    bam => {
+                        GD.bam_cot(root.so, 0);
+                    }
+                    bam_phai(x, y) => {
+                        root.x_bang_cot = min(self.x + x, root.width - Token.rong_bang_chon);
+                        bang_cot.show();
+                    }
+                }
+
+                for c in root.cot: OTieuDeCot {
+                    width: c.rong;
+                    ten: c.ten;
+                    canh_phai: c.phai;
+                    keo_duoc: true;
+                    dang_xep: root.ngan.cot == c.ma;
+                    giam: root.ngan.giam;
+                    bam => {
+                        // Cột Vị trí không sắp xếp được.
+                        if (c.ma <= 5) {
+                            GD.bam_cot(root.so, c.ma);
+                        }
+                    }
+                    bam_phai(x, y) => {
+                        root.x_bang_cot = min(self.x + x, root.width - Token.rong_bang_chon);
+                        bang_cot.show();
+                    }
+                    keo(rong) => {
+                        GD.doi_rong_cot(c.ma, rong);
+                    }
+                    tha => {
+                        GD.xong_rong_cot();
+                    }
+                }
+            }
+
+            bang_cot := PopupWindow {
+                x: root.x_bang_cot;
+                y: parent.height;
+                close-policy: close-on-click-outside;
+                BangCot { }
+            }
+        }
+
+        // Vùng danh sách.
+        vung_ds := Rectangle {
+            vertical-stretch: 1;
+            // Chi tiết / Gọn, không nhóm.
+            khung := ListView {
+                visible: root.kieu_hang && !root.co_nhom && root.ngan.ao == 0;
+                for dong[i] in (root.kieu_hang && !root.co_nhom ? root.hang : []): HangDanhSach {
+                    height: root.cao_dong;
+                    du_lieu: dong;
+                    dang_chon: dong.chon;
+                    dang_doi_ten: GD.doi_ten_ngan == root.so && GD.doi_ten_hang == i && !root.ngan.la_tim;
+                    rong: true;
+                    co_vi_tri: root.co_vi_tri;
+                    cot: root.cot;
+                    o_danh_dau: GD.o_danh_dau;
+                    bam(ctrl, shift) => {
+                        GD.bam_hang(root.so, i, ctrl, shift);
+                        root.duoc_bam();
+                    }
+                    bam_o => {
+                        GD.bam_hang(root.so, i, true, false);
+                        root.duoc_bam();
+                    }
+                    // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+                    mo => { }
+                    bam_phai => {
+                        GD.menu_phai(root.so, i);
+                        root.duoc_bam();
+                    }
+                    TouchArea {
+                        enabled: GD.keo_do == 1;
+                        pointer-event(su_kien) => {
+                            if (su_kien.kind == PointerEventKind.move) {
+                                GD.keo_qua(0, root.so, i, "");
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Lưới ô (lớn, vừa, nhỏ, ô), không nhóm: ảo hoá theo dòng ô.
+            khung_luoi := ListView {
+                visible: root.luoi && !root.co_nhom;
+                for dong_luoi[r] in (root.luoi && !root.co_nhom ? root.so_hang_luoi : 0): HorizontalLayout {
+                    height: root.cao_o;
+                    padding-left: Cot.le;
+                    padding-right: Cot.le;
+                    alignment: start;
+                    // Các cột giãn đều cho hết bề ngang (không hở bên phải).
+                    for cot_luoi[c] in root.so_cot: Rectangle {
+                        width: root.rong_o;
+                        if r * root.so_cot + c < root.hang.length: OTheoKieu {
+                            width: root.rong_o;
+                            height: root.cao_o;
+                            so: root.so;
+                            chi_so: r * root.so_cot + c;
+                            kieu: root.kieu;
+                            du_lieu: root.hang[r * root.so_cot + c];
+                            la_tim: root.ngan.la_tim;
+                            duoc_bam => {
+                                root.duoc_bam();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Có nhóm: tiêu đề nhóm và các hàng / dòng ô của nhóm, theo dòng Rust dựng.
+            khung_nhom := ListView {
+                visible: root.co_nhom;
+                for d[i] in (root.co_nhom ? root.dong : []): Rectangle {
+                    height: d.la_nhom ? Token.cao_nhom : root.kieu_hang ? root.cao_dong : root.cao_o;
+                    if d.la_nhom: TieuDeNhom {
+                        width: parent.width;
+                        nhan: d.nhan;
+                        so: d.so;
+                        dong: d.dong;
+                        bam => {
+                            GD.bat_tat_nhom(root.so, d.nhom);
+                            root.duoc_bam();
+                        }
+                    }
+                    if !d.la_nhom && root.kieu_hang: HangDanhSach {
+                        width: parent.width;
+                        height: root.cao_dong;
+                        du_lieu: root.hang[d.dau];
+                        dang_chon: root.hang[d.dau].chon;
+                        dang_doi_ten: GD.doi_ten_ngan == root.so && GD.doi_ten_hang == d.dau;
+                        rong: true;
+                        co_vi_tri: root.co_vi_tri;
+                        cot: root.cot;
+                        o_danh_dau: GD.o_danh_dau;
+                        bam(ctrl, shift) => {
+                            GD.bam_hang(root.so, d.dau, ctrl, shift);
+                            root.duoc_bam();
+                        }
+                        bam_o => {
+                            GD.bam_hang(root.so, d.dau, true, false);
+                            root.duoc_bam();
+                        }
+                        // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+                        mo => { }
+                        bam_phai => {
+                            GD.menu_phai(root.so, d.dau);
+                            root.duoc_bam();
+                        }
+                        TouchArea {
+                            enabled: GD.keo_do == 1;
+                            pointer-event(su_kien) => {
+                                if (su_kien.kind == PointerEventKind.move) {
+                                    GD.keo_qua(0, root.so, d.dau, "");
+                                }
+                            }
+                        }
+                    }
+                    if !d.la_nhom && !root.kieu_hang: HorizontalLayout {
+                        padding-left: Cot.le;
+                        padding-right: Cot.le;
+                        alignment: start;
+                        for c in d.so_o: OTheoKieu {
+                            width: root.rong_o;
+                            height: root.cao_o;
+                            so: root.so;
+                            chi_so: d.dau + c;
+                            kieu: root.kieu == 3 ? 5 : root.kieu;
+                            du_lieu: root.hang[d.dau + c];
+                            la_tim: false;
+                            duoc_bam => {
+                                root.duoc_bam();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Kiểu Danh sách: các cột biểu tượng nhỏ, cuộn ngang (lăn chuột cũng cuộn ngang).
+            // Chỉ dựng các cột đang thấy.
+            khung_ds := Flickable {
+                visible: root.ds;
+                content-width: max(self.width, root.so_cot_ds * Token.rong_cot_ds);
+                content-height: self.height;
+                for k in (root.ds ? max(0, root.so_cot_thay_ds) : 0): TouchArea {
+                    x: (root.cot_dau_ds + k) * Token.rong_cot_ds;
+                    y: 0;
+                    width: Token.rong_cot_ds;
+                    height: khung_ds.height;
+                    scroll-event(su_kien) => {
+                        if (su_kien.modifiers.control) {
+                            return reject;
+                        }
+                        khung_ds.content-x = clamp(khung_ds.content-x + su_kien.delta-y + su_kien.delta-x, min(0px, khung_ds.width - khung_ds.content-width), 0px);
+                        return accept;
+                    }
+                    for r in max(0, min(root.so_hang_ds, root.hang.length - (root.cot_dau_ds + k) * root.so_hang_ds)): OTheoKieu {
+                        x: Token.k1;
+                        y: r * Token.cao_hang;
+                        width: Token.rong_cot_ds - Token.k2;
+                        height: Token.cao_hang;
+                        so: root.so;
+                        chi_so: (root.cot_dau_ds + k) * root.so_hang_ds + r;
+                        kieu: 3;
+                        du_lieu: root.hang[(root.cot_dau_ds + k) * root.so_hang_ds + r];
+                        la_tim: false;
+                        duoc_bam => {
+                            root.duoc_bam();
+                        }
+                    }
+                }
+            }
+
+            // Trang chủ, Máy này.
+            if root.ngan.ao != 0: TrangAo {
+                so: root.so;
+                ngan: root.ngan;
+                hang: root.hang;
+                rong: root.width >= Token.nguong_cot_rong;
+                duoc_bam => {
+                    root.duoc_bam();
+                }
+            }
+
+            // Dòng báo lỗi: thư mục không mở được.
+            if root.ngan.loi != "": HorizontalLayout {
+                x: root.le_cot;
+                y: Token.k2;
+                width: parent.width - 2 * root.le_cot;
+                height: Token.cao_hang;
+                spacing: Token.k2;
+                BieuTuong {
+                    ky_hieu: KyHieu.canh_bao;
+                    color: Token.nguy;
+                }
+
+                Text {
+                    text: root.ngan.loi;
+                    font-size: Token.co_than;
+                    color: Token.nguy;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.ngan.loi == "" && root.ngan.so_hang == 0 && !root.co_nhom && root.ngan.ao == 0: Text {
+                x: root.le_cot;
+                y: Token.k2;
+                width: parent.width - 2 * root.le_cot;
+                height: Token.cao_hang;
+                text: root.ngan.cau_trong != "" ? root.ngan.cau_trong : root.ngan.dang_tai ? @tr("Listing…") : root.ngan.dang_loc ? @tr("No items match your search.") : @tr("This folder is empty.");
+                font-size: Token.co_than;
+                color: Token.chu_3;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Kéo thả, lượt dò thứ hai: không trúng hàng nào thì cả ngăn là đích (thư mục đang mở).
+    TouchArea {
+        enabled: GD.keo_do == 2;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.move) {
+                GD.keo_qua(3, root.so, -1, "");
+            }
+        }
+    }
+}

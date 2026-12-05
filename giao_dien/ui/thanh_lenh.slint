@@ -1,0 +1,575 @@
+// Thanh lệnh cao 44 (gọn cả ứng dụng: 36): "Mới" (viên thuốc chính, mở bảng chọn thư mục / tệp
+// rỗng), nhóm nút biểu tượng (cắt, chép, dán, đổi tên, sao chép đường dẫn,
+// xoá), vạch ngăn, "Sắp xếp", "Xem" (bố cục, Hiện ▸) và "…" (chọn). Dồn phải: phân đoạn "Một ngăn" /
+// "Chia đôi", nút bật tắt khung bên phải, nút Cài đặt. Nút không áp dụng được (chưa
+// chọn gì, bảng tạm rỗng) mờ 0.45, tooltip ghi lý do, bấm không làm gì.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong, NutVien, VachNgan } from "co_ban.slint";
+import { PhanDoan } from "phan_doan.slint";
+import { GD } from "trang_thai.slint";
+
+// Nút lệnh chỉ có biểu tượng, canh giữa theo chiều dọc của thanh.
+component NutLenh inherits VerticalLayout {
+    in property <string> ky_hieu;
+    in property <string> ten;
+    // Tên lệnh gửi về Rust (GD.lenh).
+    in property <string> lenh;
+    in property <string> phim;
+    in property <bool> mo: false;
+    in property <string> ly_do;
+    alignment: center;
+    horizontal-stretch: 0;
+    NutBieuTuong {
+        ky_hieu: root.ky_hieu;
+        mo: root.mo;
+        goi_y: root.mo ? root.ten + ": " + root.ly_do : root.phim == "" ? root.ten : root.ten + " (" + root.phim + ")";
+        bam => {
+            if (!root.mo) {
+                GD.lenh(root.lenh);
+            }
+        }
+    }
+}
+
+// Một mục của bảng chọn kiểu xem; mục đang dùng có dấu chọn, kèm phím tắt.
+component MucXem inherits Rectangle {
+    in property <string> ky_hieu;
+    in property <string> chu;
+    in property <int> kieu;
+    in property <string> phim;
+    height: Token.cao_nut;
+    border-radius: Token.bo_28;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: chu;
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            ky_hieu: root.ky_hieu;
+            color: GD.kieu_xem == root.kieu ? Token.nhan : Token.chu;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.chu;
+            font-size: Token.co_nut;
+            color: Token.chu;
+            vertical-alignment: center;
+        }
+
+        if root.phim != "": Text {
+            text: root.phim;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: Token.co_bt_nho;
+            if GD.kieu_xem == root.kieu: BieuTuong {
+                ky_hieu: KyHieu.dau_chon;
+                font-size: Token.co_bt_nho;
+                color: Token.nhan;
+            }
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            GD.doi_kieu_xem(root.kieu);
+        }
+    }
+}
+
+// Một mục bật / tắt (Xem ▸ Hiện) hoặc một lệnh (Xem thêm ▸ chọn): biểu tượng,
+// chữ, phím tắt, dấu chọn khi đang bật.
+component MucBat inherits Rectangle {
+    in property <string> ky_hieu;
+    in property <string> chu;
+    in property <string> phim;
+    in property <bool> bat;
+    // Mục mở bảng con (mũi tên ▸ ở cuối).
+    in property <bool> co_con;
+    callback bam();
+    height: Token.cao_nut;
+    border-radius: Token.bo_28;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: checkbox;
+    accessible-checked: bat;
+    accessible-label: chu;
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: root.ky_hieu;
+            color: root.bat ? Token.nhan : Token.chu;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.chu;
+            font-size: Token.co_nut;
+            color: Token.chu;
+            vertical-alignment: center;
+        }
+
+        if root.phim != "": Text {
+            text: root.phim;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: Token.co_bt_nho;
+            if root.bat || root.co_con: BieuTuong {
+                ky_hieu: root.co_con ? KyHieu.phai_nho : KyHieu.dau_chon;
+                font-size: Token.co_bt_nho;
+                color: root.co_con ? Token.chu_2 : Token.nhan;
+            }
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// Tấm nền của bảng chọn bật lên (PopupWindow).
+component TamNoi inherits Rectangle {
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    drop-shadow-color: Token.bong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    @children
+}
+
+export component ThanhLenh inherits HorizontalLayout {
+    // Vị trí hai nút mở bảng chọn (cửa sổ vẽ bảng chọn ngay dưới nút).
+    out property <length> x_moi: o_moi.x;
+    out property <length> x_sap_xep: o_sap_xep.x;
+    property <string> chua_chon: @tr("no items selected");
+    height: Token.cao_lenh;
+    padding-left: Token.k2;
+    padding-right: Token.k2;
+    spacing: Token.khe;
+    // Nút chính: nền nhấn đặc, chữ trắng (tương phản ≥ 4.5:1).
+    o_moi := VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutVien {
+            chu: @tr("New");
+            ky_hieu: KyHieu.them;
+            kieu: 0;
+            mui_ten: true;
+            goi_y: @tr("New folder (Ctrl+Shift+N) or empty file");
+            bam => {
+                GD.hien_sap_xep = false;
+                GD.hien_moi = !GD.hien_moi;
+            }
+        }
+    }
+
+    VachNgan { }
+
+    NutLenh {
+        ky_hieu: KyHieu.cat;
+        ten: @tr("Cut");
+        lenh: "cat";
+        phim: "Ctrl+X";
+        mo: !GD.co_chon;
+        ly_do: root.chua_chon;
+    }
+
+    NutLenh {
+        ky_hieu: KyHieu.chep;
+        ten: @tr("Copy");
+        lenh: "chep";
+        phim: "Ctrl+C";
+        mo: !GD.co_chon;
+        ly_do: root.chua_chon;
+    }
+
+    NutLenh {
+        ky_hieu: KyHieu.dan;
+        ten: @tr("Paste");
+        lenh: "dan";
+        phim: "Ctrl+V";
+        mo: !GD.co_dan;
+        ly_do: @tr("the clipboard has no files");
+    }
+
+    NutLenh {
+        ky_hieu: KyHieu.doi_ten;
+        ten: @tr("Rename");
+        lenh: "doi_ten";
+        phim: "F2";
+        mo: !GD.co_chon;
+        ly_do: root.chua_chon;
+    }
+
+    // Thay cho "Chia sẻ": bảng chia sẻ của Windows chưa làm ở bản này (xem THIET_KE.md).
+    NutLenh {
+        ky_hieu: KyHieu.lien_ket;
+        ten: @tr("Copy path");
+        lenh: "duong_dan";
+        mo: !GD.co_chon;
+        ly_do: root.chua_chon;
+    }
+
+    // Kết quả tìm, Trang chủ: mở thư mục chứa mục đang chọn và chọn sẵn nó.
+    NutLenh {
+        ky_hieu: KyHieu.mo_vi_tri;
+        ten: @tr("Open file location");
+        lenh: "mo_vi_tri";
+        mo: !GD.mo_vi_tri_duoc;
+        ly_do: @tr("only for search results and items on Home");
+    }
+
+    NutLenh {
+        ky_hieu: GD.da_ghim ? KyHieu.bo_ghim : KyHieu.ghim;
+        ten: GD.da_ghim ? @tr("Unpin from Quick access") : @tr("Pin to Quick access");
+        lenh: "ghim";
+        mo: !GD.ghim_duoc;
+        ly_do: @tr("select a folder");
+    }
+
+    NutLenh {
+        ky_hieu: KyHieu.xoa;
+        ten: @tr("Move to Recycle Bin");
+        lenh: "xoa";
+        phim: @tr("Delete; Shift+Delete to delete permanently");
+        mo: !GD.co_chon;
+        ly_do: root.chua_chon;
+    }
+
+    VachNgan { }
+
+    o_sap_xep := VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutVien {
+            chu: @tr("Sort");
+            ky_hieu: KyHieu.sap_xep;
+            mui_ten: true;
+            goi_y: @tr("Sort by name, date modified, type, size");
+            bam => {
+                GD.hien_moi = false;
+                GD.hien_sap_xep = !GD.hien_sap_xep;
+            }
+        }
+    }
+
+    Rectangle {
+        width: Token.k1;
+    }
+
+    o_xem := VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutVien {
+            chu: @tr("View");
+            ky_hieu: KyHieu.xem;
+            mui_ten: true;
+            goi_y: @tr("Change the layout (Ctrl+Shift+1…8, Ctrl+mouse wheel); Show: hidden items, file name extensions, item check boxes");
+            bam => {
+                bang_xem.show();
+            }
+        }
+    }
+
+    // "Xem thêm" (…): chọn tất cả, bỏ chọn, đảo chọn (như See more của File Explorer).
+    o_them := VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutBieuTuong {
+            ky_hieu: KyHieu.xem_them;
+            goi_y: @tr("See more: select all, select none, invert selection, undo, redo, compress to ZIP, extract");
+            bam => {
+                bang_them.show();
+            }
+        }
+    }
+
+    // Bố cục theo thứ tự của File Explorer (lớn tới nhỏ), phím tắt Ctrl+Shift+số như Explorer.
+    bang_xem := PopupWindow {
+        x: o_xem.x;
+        y: root.height - Token.k1;
+        width: Token.rong_bang_chon;
+        TamNoi {
+            VerticalLayout {
+                padding: Token.k1;
+                spacing: Token.khe;
+                MucXem {
+                    ky_hieu: KyHieu.hinh;
+                    chu: @tr("Large icons");
+                    kieu: 2;
+                    phim: "Ctrl+Shift+2";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.luoi_vua;
+                    chu: @tr("Medium icons");
+                    kieu: 4;
+                    phim: "Ctrl+Shift+3";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.luoi_nho;
+                    chu: @tr("Small icons");
+                    kieu: 5;
+                    phim: "Ctrl+Shift+4";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.gon;
+                    chu: @tr("List");
+                    kieu: 3;
+                    phim: "Ctrl+Shift+5";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.chi_tiet;
+                    chu: @tr("Details");
+                    kieu: 0;
+                    phim: "Ctrl+Shift+6";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.o_tile;
+                    chu: @tr("Tiles");
+                    kieu: 6;
+                    phim: "Ctrl+Shift+7";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.chi_tiet;
+                    chu: @tr("Compact details");
+                    kieu: 1;
+                }
+
+                Rectangle {
+                    height: Token.net;
+                    background: Token.vien;
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.xem;
+                    chu: @tr("Show");
+                    co_con: true;
+                    bam => {
+                        bang_hien.show();
+                    }
+                }
+            }
+        }
+    }
+
+    // Xem ▸ Hiện: bật / tắt, lưu ở cài đặt.
+    bang_hien := PopupWindow {
+        x: o_xem.x + Token.rong_bang_chon - Token.k1;
+        y: root.height + 7 * (Token.cao_nut + Token.khe) + Token.net + Token.khe;
+        width: Token.rong_bang_chon;
+        TamNoi {
+            VerticalLayout {
+                padding: Token.k1;
+                spacing: Token.khe;
+                MucBat {
+                    ky_hieu: KyHieu.chon_nhieu;
+                    chu: @tr("Item check boxes");
+                    bat: GD.o_danh_dau;
+                    bam => {
+                        GD.bat_tat_hien("o_danh_dau");
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.tai_lieu;
+                    chu: @tr("File name extensions");
+                    bat: GD.hien_duoi;
+                    bam => {
+                        GD.bat_tat_hien("duoi");
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.an_muc;
+                    chu: @tr("Hidden items");
+                    bat: GD.hien_an;
+                    bam => {
+                        GD.bat_tat_hien("an");
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.khung_phai;
+                    chu: @tr("Side panel");
+                    bat: GD.hien_khung_phai;
+                    bam => {
+                        GD.hien_khung_phai = !GD.hien_khung_phai;
+                    }
+                }
+            }
+        }
+    }
+
+    bang_them := PopupWindow {
+        x: o_them.x;
+        y: root.height - Token.k1;
+        width: Token.rong_bang_chon;
+        TamNoi {
+            VerticalLayout {
+                padding: Token.k1;
+                spacing: Token.khe;
+                MucBat {
+                    ky_hieu: KyHieu.chon_het;
+                    chu: @tr("Select all");
+                    phim: "Ctrl+A";
+                    bam => {
+                        GD.lenh_chon(0);
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.bo_chon;
+                    chu: @tr("Select none");
+                    bam => {
+                        GD.lenh_chon(1);
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.chon_nhieu;
+                    chu: @tr("Invert selection");
+                    bam => {
+                        GD.lenh_chon(2);
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.chon_nhieu;
+                    chu: @tr("Add / remove focused item");
+                    phim: "Ctrl+Space";
+                    bam => {
+                        GD.dao_chon_tro();
+                    }
+                }
+
+                // Hoàn tác / làm lại, nén / giải nén (src/lenh_tep.rs); mục chưa dùng được mờ.
+                Rectangle {
+                    height: Token.k2;
+                    Rectangle {
+                        height: Token.net;
+                        background: Token.vien;
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.hoan_tac;
+                    chu: @tr("Undo");
+                    phim: "Ctrl+Z";
+                    opacity: GD.co_hoan_tac ? 1 : Token.mo_tat;
+                    bam => {
+                        if (GD.co_hoan_tac) {
+                            GD.lenh("hoan_tac");
+                        }
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.lam_lai;
+                    chu: @tr("Redo");
+                    phim: "Ctrl+Y";
+                    opacity: GD.co_lam_lai ? 1 : Token.mo_tat;
+                    bam => {
+                        if (GD.co_lam_lai) {
+                            GD.lenh("lam_lai");
+                        }
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.nen_zip;
+                    chu: @tr("Compress to ZIP file");
+                    opacity: GD.co_chon ? 1 : Token.mo_tat;
+                    bam => {
+                        if (GD.co_chon) {
+                            GD.lenh("nen_zip");
+                        }
+                    }
+                }
+
+                MucBat {
+                    ky_hieu: KyHieu.thu_muc;
+                    chu: @tr("Extract all");
+                    opacity: GD.co_chon ? 1 : Token.mo_tat;
+                    bam => {
+                        if (GD.co_chon) {
+                            GD.lenh("giai_nen");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        PhanDoan {
+            muc: [@tr("Single pane"), @tr("Split view")];
+            chon: GD.chia_doi ? 1 : 0;
+            doi(i) => {
+                if ((i == 1) != GD.chia_doi) {
+                    GD.bat_tat_chia_doi();
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        width: Token.k2;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutBieuTuong {
+            ky_hieu: KyHieu.khung_phai;
+            bat: GD.hien_khung_phai;
+            goi_y: GD.hien_khung_phai ? @tr("Hide side panel") : @tr("Show side panel (preview, agent)");
+            bam => {
+                GD.hien_khung_phai = !GD.hien_khung_phai;
+            }
+        }
+    }
+
+    // Cài đặt của ứng dụng (chất liệu nền, mật độ, viền chọn, màu nhấn, cửa sổ).
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutBieuTuong {
+            ky_hieu: KyHieu.cai_dat;
+            bat: GD.hien_cai_dat;
+            goi_y: @tr("Settings");
+            bam => {
+                GD.hien_moi = false;
+                GD.hien_sap_xep = false;
+                GD.hien_cai_dat = !GD.hien_cai_dat;
+            }
+        }
+    }
+}

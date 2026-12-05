@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#ffffff"/>
+  <rect x="40" y="40" width="260" height="200" fill="#d62828" stroke="#000" stroke-width="4"/>
+  <circle cx="450" cy="170" r="110" fill="#285ad6" stroke="#000" stroke-width="4"/>
+  <polygon points="600,280 760,280 680,60" fill="#28aa50" stroke="#000" stroke-width="2"/>
+  <text x="40" y="380" font-family="Arial" font-size="56">Tệp mẫu: SVG</text>
+  <text x="40" y="450" font-family="Arial" font-size="34" fill="#3c3c3c">Dòng chữ thứ hai 12345</text>
+</svg>

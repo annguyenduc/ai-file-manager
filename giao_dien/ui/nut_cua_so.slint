@@ -1,0 +1,67 @@
+// Ba nút cửa sổ kiểu Windows 11: rộng 46, cao 40, ký tự cỡ 10. Rê chuột nền
+// chữ 6%; nút đóng rê chuột nền đỏ #c42b1c ký tự trắng. Cửa sổ không hoạt
+// động thì ký tự mờ.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { GD } from "trang_thai.slint";
+
+component NutCuaSo inherits Rectangle {
+    in property <string> ky_hieu;
+    in property <string> nhan;
+    in property <bool> la_dong;
+    // Trạng thái do Windows báo (nút phóng to khi Windows giữ vùng nút).
+    in property <bool> ro_ngoai;
+    in property <bool> nhan_ngoai;
+    callback bam();
+    property <bool> ro: vung.has-hover || ro_ngoai;
+    property <bool> xuong: vung.pressed || nhan_ngoai;
+    width: Token.rong_nut_cua_so;
+    height: Token.cao_tieu_de;
+    background: la_dong ? (xuong ? Token.dong_nhan : ro ? Token.dong_ro : Token.trong)
+        : (xuong ? Token.nhan_xuong : ro ? Token.ro : Token.trong);
+    accessible-role: button;
+    accessible-label: nhan;
+    BieuTuong {
+        ky_hieu: root.ky_hieu;
+        font-size: Token.co_bt_cua_so;
+        color: root.la_dong && (root.ro || root.xuong) ? Token.chu_tren_dong : Token.chu;
+        opacity: GD.cua_so_hoat_dong || root.ro ? 1 : Token.mo_khong_hd;
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+export component NutCuaSoNhom inherits HorizontalLayout {
+    spacing: 0;
+    NutCuaSo {
+        ky_hieu: KyHieu.thu_nho;
+        nhan: @tr("Minimize");
+        bam => {
+            GD.thu_nho();
+        }
+    }
+
+    NutCuaSo {
+        ky_hieu: GD.phong_to ? KyHieu.khoi_phuc : KyHieu.phong_to;
+        nhan: GD.phong_to ? @tr("Restore") : @tr("Maximize");
+        ro_ngoai: GD.nut_giua_ro;
+        nhan_ngoai: GD.nut_giua_nhan;
+        bam => {
+            GD.phong_to_khoi_phuc();
+        }
+    }
+
+    NutCuaSo {
+        ky_hieu: KyHieu.dong;
+        nhan: @tr("Close");
+        la_dong: true;
+        bam => {
+            GD.dong_cua_so();
+        }
+    }
+}

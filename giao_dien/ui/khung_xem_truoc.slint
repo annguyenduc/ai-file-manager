@@ -1,0 +1,153 @@
+// Mục "Xem trước" của khung bên phải: thông tin tệp đang chọn (tên, loại,
+// kích thước, ngày sửa) và hình xem trước 256 nếu loại tệp có hình.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { GD } from "trang_thai.slint";
+
+component DongThongTin inherits HorizontalLayout {
+    in property <string> nhan;
+    in property <string> gia_tri;
+    spacing: Token.k3;
+    Text {
+        width: Token.rong_nhan_thong_tin;
+        text: root.nhan;
+        font-size: Token.co_nhan;
+        color: Token.chu_3;
+        vertical-alignment: center;
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.gia_tri;
+        font-size: Token.co_nut;
+        color: Token.chu;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component KhungXemTruoc inherits VerticalLayout {
+    spacing: Token.k4;
+
+    // Hình xem trước 256 của tệp đang chọn (kho `xem_truoc`), thu vừa ô và
+    // giữ tỉ lệ. Loại tệp không có hình thì giữ biểu tượng lớn của Windows.
+    Rectangle {
+        height: Token.cao_hinh_xem;
+        border-radius: Token.bo_the;
+        background: Token.mat_2;
+        clip: true;
+        if GD.xem.co_chon && GD.xem.co_hinh: Image {
+            x: Token.k2;
+            y: Token.k2;
+            width: parent.width - 2 * Token.k2;
+            height: parent.height - 2 * Token.k2;
+            source: GD.xem.hinh;
+            image-fit: contain;
+            accessible-role: image;
+            accessible-label: @tr("Preview of {}", GD.xem.ten);
+        }
+        if !GD.xem.co_hinh: VerticalLayout {
+            alignment: center;
+            spacing: Token.k2;
+            HorizontalLayout {
+                alignment: center;
+                if GD.xem.co_chon: Image {
+                    source: GD.xem.bieu_tuong;
+                    width: Token.co_bt_tep_lon;
+                    height: Token.co_bt_tep_lon;
+                }
+                if !GD.xem.co_chon: BieuTuong {
+                    ky_hieu: GD.xem.so_chon > 1 ? KyHieu.chon_nhieu : KyHieu.hinh;
+                    font-size: Token.co_bt_lon;
+                    color: GD.xem.so_chon > 1 ? Token.nhan : Token.chu_3;
+                }
+            }
+
+            Text {
+                text: GD.xem.so_chon > 1 ? @tr("Multiple items selected") : !GD.xem.co_chon ? @tr("Select a file to see its details") : GD.xem.chu_hinh;
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    if GD.xem.co_chon: Text {
+        text: GD.xem.ten;
+        font-family: Token.phong_tieu_de;
+        font-size: Token.co_khoi;
+        font-weight: Token.dam;
+        color: Token.chu;
+        wrap: word-wrap;
+    }
+
+    if GD.xem.co_chon: VerticalLayout {
+        spacing: Token.k2;
+        DongThongTin {
+            nhan: @tr("Type");
+            gia_tri: GD.xem.loai;
+        }
+
+        DongThongTin {
+            nhan: @tr("Size");
+            gia_tri: GD.xem.kich_thuoc == "" ? "—" : GD.xem.kich_thuoc;
+        }
+
+        DongThongTin {
+            nhan: @tr("preview" => "Date modified");
+            gia_tri: GD.xem.ngay == "" ? "—" : GD.xem.ngay;
+        }
+    }
+
+    if !GD.xem.co_chon && GD.xem.so_chon <= 1: VerticalLayout {
+        spacing: Token.k1;
+        Text {
+            text: GD.xem.thu_muc;
+            font-family: Token.phong_tieu_de;
+            font-size: Token.co_khoi;
+            font-weight: Token.dam;
+            color: Token.chu;
+            overflow: elide;
+        }
+
+        Text {
+            text: GD.xem.so_muc;
+            font-size: Token.co_nut;
+            color: Token.chu_2;
+        }
+    }
+
+    // Chọn nhiều mục: số mục và tổng dung lượng.
+    if GD.xem.so_chon > 1: VerticalLayout {
+        spacing: Token.k2;
+        Text {
+            text: @tr("{n} item selected" | "{n} items selected" % GD.xem.so_chon);
+            font-family: Token.phong_tieu_de;
+            font-size: Token.co_khoi;
+            font-weight: Token.dam;
+            color: Token.chu;
+        }
+
+        DongThongTin {
+            nhan: @tr("Total size");
+            gia_tri: GD.xem.tong;
+        }
+
+        DongThongTin {
+            nhan: @tr("Contains");
+            gia_tri: GD.xem.so_muc;
+        }
+
+        if GD.xem.chu_tong != "": Text {
+            text: GD.xem.chu_tong;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            wrap: word-wrap;
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+    }
+}

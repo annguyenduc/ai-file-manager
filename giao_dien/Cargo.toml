@@ -1,0 +1,97 @@
+[package]
+name = "giao_dien"
+description = "Giao diện Slint của trình quản lý tệp (bản chạy thử). Lô-gíc nằm ở các crate `loi`, `tim`, `quy_tac`, `xem_truoc`."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "quanlytep"
+path = "src/main.rs"
+
+# Bộ vẽ mặc định là bộ vẽ phần mềm của Slint (khởi động nhanh, ít bộ nhớ,
+# không cần OpenGL). Bật tính năng này để kèm thêm FemtoVG (OpenGL) và chọn
+# bằng `--bo-ve femtovg`:  cargo build --release -p giao_dien --features femtovg
+[features]
+default = []
+femtovg = ["slint/renderer-femtovg"]
+
+[dependencies]
+loi = { path = "../loi" }
+# Ba thư viện ghép vào giao diện: tìm cả máy, bộ quy tắc, hình xem trước.
+tim = { path = "../tim" }
+quy_tac = { path = "../quy_tac" }
+xem_truoc = { path = "../xem_truoc" }
+# Agent lớn (Claude Code / Antigravity) qua một phiên stream-json giữ mở.
+agent_lon = { path = "../agent_lon" }
+# Tuỳ chọn "Mở thư mục bằng Quản lý tệp" (registry HKCU), dùng chung với bộ cài.
+tich_hop = { path = "../tich_hop" }
+png = "0.18"
+# Bảng chọn chuột phải của Windows (IContextMenu, src/menu_phai.rs). Cùng bản và
+# tính năng đã có trong workspace qua `quy_tac`, `xem_truoc` (không thêm crate mới).
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+    # Trang chủ (src/trang_ao.rs): đọc lối tắt "Gần đây" (IShellLinkW::GetPath),
+    # hỏi thư mục đã ghim ở Truy cập nhanh (thuộc tính của IShellItem2).
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Shell_PropertiesSystem",
+    # Kéo thả OLE (src/keo_tha.rs): IDropTarget / IDropSource, DoDragDrop, STGMEDIUM, hình kéo.
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_System_Memory",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_Graphics_Gdi",
+] }
+# Macro `implement` cho IDropTarget / IDropSource (cùng bản đã có trong workspace qua `quy_tac`).
+windows-core = "0.61"
+
+# Bỏ các tính năng mặc định không dùng (khay hệ thống, trợ năng) cho nhẹ.
+# `unstable-winit-030`: hiện cửa sổ không kích hoạt khi tự chụp, tự đo; kéo
+# và đổi kích thước cửa sổ không khung (drag_window, drag_resize_window).
+[dependencies.slint]
+version = "~1.19.1"
+default-features = false
+features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "unstable-winit-030",
+]
+
+[dependencies.windows-sys]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    # PrintWindow: kịch bản chụp bảng chọn chuột phải.
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_IO",
+    # Bảng chọn chuột phải theo chế độ sáng / tối (uxtheme, src/menu_phai.rs).
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+slint-build = "~1.19.1"

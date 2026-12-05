@@ -1,0 +1,4 @@
+# Liên kết tĩnh thư viện C (CRT) của MSVC: tệp quanlytep.exe chạy được trên
+# máy chưa cài Visual C++ Redistributable, chỉ cần các DLL có sẵn của Windows.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

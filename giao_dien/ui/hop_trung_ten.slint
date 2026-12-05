@@ -1,0 +1,369 @@
+// Hộp "trùng tên" khi dán, thả, chuyển / chép sang ngăn kia (src/trung_ten.rs), như Explorer:
+// - Bước 1: ba lựa chọn lớn "Thay các tệp ở đích" / "Bỏ qua các tệp này" / "Để tôi chọn từng
+//   tệp", ô "Làm tương tự cho N xung đột còn lại", nút Huỷ.
+// - Bước 2 ("Để tôi chọn từng tệp"): danh sách hai cột (tệp mang tới / tệp ở đích: ngày sửa,
+//   kích thước), mỗi bên một ô đánh dấu, đầu cột có ô chọn cả cột; đánh dấu cả hai là giữ cả hai.
+// Và bảng "Chi tiết" của việc đang chạy (mở từ thanh trạng thái).
+// Kích thước, màu đều theo token (rộng `rong_hop`, phủ `phu_nen`, bo `bo_tam`).
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutVien, VachNgang } from "co_ban.slint";
+import { GD, TrungTenGD } from "trang_thai.slint";
+
+// Ô đánh dấu nhỏ (ký tự o_chon / o_da_chon như ô chọn ổ).
+component ODanh inherits Rectangle {
+    in property <bool> bat;
+    in property <string> nhan;
+    callback bam();
+    width: Token.rong_o_danh_dau;
+    accessible-role: checkbox;
+    accessible-checked: bat;
+    accessible-label: nhan;
+    BieuTuong {
+        ky_hieu: root.bat ? KyHieu.o_da_chon : KyHieu.o_chon;
+        color: root.bat ? Token.nhan : vung.has-hover ? Token.chu_2 : Token.chu_3;
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// Một lựa chọn lớn của bước 1: biểu tượng, câu chính, câu phụ.
+component LuaChon inherits Rectangle {
+    in property <string> ky_hieu;
+    in property <string> chu;
+    in property <string> phu;
+    callback bam();
+    height: noi_dung.preferred-height;
+    border-radius: Token.bo_the;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: chu;
+    noi_dung := HorizontalLayout {
+        padding: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: root.ky_hieu;
+            color: Token.nhan;
+        }
+
+        VerticalLayout {
+            spacing: Token.khe;
+            Text {
+                text: root.chu;
+                font-size: Token.co_than;
+                font-weight: Token.dam;
+                color: Token.chu;
+            }
+
+            if root.phu != "": Text {
+                text: root.phu;
+                font-size: Token.co_nut;
+                color: Token.chu_2;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// Một hàng của danh sách bước 2.
+component HangTrung inherits VerticalLayout {
+    in property <TrungTenGD> d;
+    in property <int> vi_tri;
+    padding-top: Token.k2;
+    padding-bottom: Token.k2;
+    spacing: Token.khe;
+    HorizontalLayout {
+        spacing: Token.k2;
+        alignment: start;
+        Text {
+            text: root.d.ten;
+            font-size: Token.co_than;
+            font-weight: Token.dam;
+            color: Token.chu;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.d.thu_muc;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Token.k3;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: Token.k2;
+            ODanh {
+                bat: root.d.giu_nguon;
+                nhan: @tr("Keep the incoming file");
+                bam => {
+                    GD.doi_giu_trung_ten(root.vi_tri, true, !root.d.giu_nguon);
+                }
+            }
+
+            VerticalLayout {
+                Text {
+                    text: root.d.ngay_nguon;
+                    font-size: Token.co_nut;
+                    color: Token.chu_2;
+                }
+
+                Text {
+                    text: root.d.co_nguon;
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: Token.k2;
+            ODanh {
+                bat: root.d.giu_dich;
+                nhan: @tr("Keep the file in the destination");
+                bam => {
+                    GD.doi_giu_trung_ten(root.vi_tri, false, !root.d.giu_dich);
+                }
+            }
+
+            VerticalLayout {
+                Text {
+                    text: root.d.ngay_dich;
+                    font-size: Token.co_nut;
+                    color: Token.chu_2;
+                }
+
+                Text {
+                    text: root.d.co_dich;
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                }
+            }
+        }
+    }
+}
+
+export component HopTrungTen inherits Rectangle {
+    property <bool> danh_sach: GD.hien_trung_ten == 2;
+    property <bool> het_nguon: true;
+    property <bool> het_dich: true;
+    background: Token.phu_nen;
+    // Nuốt mọi cú bấm ngoài hộp.
+    TouchArea { }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.danh_sach ? min(Token.rong_hop * 1.5, root.width - 2 * Token.k8) : Token.rong_hop;
+        height: hop.preferred-height;
+        border-radius: Token.bo_tam;
+        background: Token.mat;
+        drop-shadow-color: Token.bong;
+        drop-shadow-offset-y: Token.bong_y;
+        drop-shadow-blur: Token.bong_mo;
+        TouchArea { }
+        hop := VerticalLayout {
+            padding: Token.k5;
+            spacing: Token.k3;
+            Text {
+                text: GD.trung_ten_tieu_de;
+                font-family: Token.phong_tieu_de;
+                font-size: Token.co_lon;
+                font-weight: Token.dam;
+                color: Token.chu;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: GD.trung_ten_cau;
+                font-size: Token.co_than;
+                color: Token.chu_2;
+                wrap: word-wrap;
+            }
+
+            if !root.danh_sach: VerticalLayout {
+                spacing: Token.khe;
+                LuaChon {
+                    ky_hieu: KyHieu.dau_chon;
+                    chu: @tr("Replace the files in the destination");
+                    phu: @tr("The copies in the destination go to the Recycle Bin first (can be undone).");
+                    bam => {
+                        GD.giai_trung_ten(0);
+                    }
+                }
+
+                LuaChon {
+                    ky_hieu: KyHieu.huy;
+                    chu: @tr("Skip these files");
+                    phu: @tr("Keep the destination files as they are; don't bring the duplicates over.");
+                    bam => {
+                        GD.giai_trung_ten(1);
+                    }
+                }
+
+                LuaChon {
+                    ky_hieu: KyHieu.chon_nhieu;
+                    chu: @tr("Let me decide for each file");
+                    phu: @tr("Compare dates and sizes on both sides, then choose; keeping both adds a number to the incoming file's name.");
+                    bam => {
+                        GD.giai_trung_ten(2);
+                    }
+                }
+
+                if GD.trung_ten_con_lai > 0: HorizontalLayout {
+                    padding-top: Token.k2;
+                    spacing: Token.k2;
+                    ODanh {
+                        bat: GD.trung_ten_tuong_tu;
+                        nhan: @tr("Do this for all remaining conflicts");
+                        bam => {
+                            GD.trung_ten_tuong_tu = !GD.trung_ten_tuong_tu;
+                        }
+                    }
+
+                    Text {
+                        text: @tr("Do this for the {n} remaining conflict" | "Do this for the {n} remaining conflicts" % GD.trung_ten_con_lai);
+                        font-size: Token.co_nut;
+                        color: Token.chu;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            if root.danh_sach: VerticalLayout {
+                spacing: Token.khe;
+                // Đầu hai cột: ô chọn cả cột.
+                HorizontalLayout {
+                    spacing: Token.k3;
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Token.k2;
+                        ODanh {
+                            bat: root.het_nguon;
+                            nhan: @tr("Select all incoming files");
+                            bam => {
+                                root.het_nguon = !root.het_nguon;
+                                GD.doi_giu_trung_ten(-1, true, root.het_nguon);
+                            }
+                        }
+
+                        Text {
+                            text: GD.trung_ten_tu;
+                            font-size: Token.co_nut;
+                            font-weight: Token.dam;
+                            color: Token.chu;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Token.k2;
+                        ODanh {
+                            bat: root.het_dich;
+                            nhan: @tr("Select all destination files");
+                            bam => {
+                                root.het_dich = !root.het_dich;
+                                GD.doi_giu_trung_ten(-1, false, root.het_dich);
+                            }
+                        }
+
+                        Text {
+                            text: GD.trung_ten_vao;
+                            font-size: Token.co_nut;
+                            font-weight: Token.dam;
+                            color: Token.chu;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                VachNgang { }
+                Flickable {
+                    height: min(ds.preferred-height, Token.cao_hang * 9);
+                    content-height: ds.preferred-height;
+                    ds := VerticalLayout {
+                        width: parent.width;
+                        for d[i] in GD.trung_ten_ds: HangTrung {
+                            d: d;
+                            vi_tri: i;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Token.k2;
+                alignment: end;
+                padding-top: Token.k2;
+                NutVien {
+                    chu: @tr("Cancel");
+                    kieu: 1;
+                    goi_y: @tr("Don't copy or move anything");
+                    bam => {
+                        GD.huy_trung_ten();
+                    }
+                }
+
+                if root.danh_sach: NutVien {
+                    chu: @tr("Continue");
+                    kieu: 0;
+                    goi_y: @tr("Incoming only: replace; destination only: skip; both: keep both");
+                    bam => {
+                        GD.xong_trung_ten();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Bảng "Chi tiết" của việc đang chạy: mỗi dòng một ý (mục, dung lượng, tốc độ, còn lại).
+export component BangChiTietViec inherits Rectangle {
+    width: Token.rong_bang_chon;
+    height: noi_dung.preferred-height;
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    drop-shadow-color: Token.bong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    TouchArea { }
+    noi_dung := VerticalLayout {
+        padding: Token.k3;
+        spacing: Token.k1;
+        Text {
+            text: GD.viec_dang_chay;
+            font-size: Token.co_nut;
+            font-weight: Token.dam;
+            color: Token.chu;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: GD.chi_tiet_viec;
+            font-size: Token.co_nut;
+            color: Token.chu_2;
+            wrap: word-wrap;
+        }
+    }
+}

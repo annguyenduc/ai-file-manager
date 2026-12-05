@@ -1,0 +1,35 @@
+# Thư viện tạo và lưu hình thu nhỏ cho trình quản lý tệp (Windows 11).
+# Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
+[package]
+name = "xem_truoc"
+description = "Kho hình thu nhỏ SQLite WAL, tự tạo hình ở nền bằng WIC, Windows.Data.Pdf và IShellItemImageFactory."
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+loi = { path = "../loi" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+zune-jpeg = "0.5"
+fast_image_resize = "6"
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+png = "0.18"
+windows-future = "0.2"
+
+[dependencies.windows]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Imaging",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Data_Pdf",
+    "Storage",
+    "Storage_Streams",
+    "Foundation",
+]
+

@@ -1,0 +1,36 @@
+# Khung Agent = cửa sổ dòng lệnh đã định dạng, nối thẳng với CLI thật (Claude Code `claude`
+# hoặc Antigravity `agy`) qua MỘT tiến trình stream-json giữ mở, trong thư mục đang xem.
+# Quyền của CLI đặt bằng cờ theo ba mức (Chỉ đọc / Cho sửa tệp / Toàn quyền).
+[package]
+name = "agent_lon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Phiên CLI giữ mở (Claude Code, Antigravity), stream-json, bản ghi kiểu terminal, mức quyền."
+
+[dependencies]
+# Đọc / ghi JSON của hai giao thức stream-json. Không phải crate mới: serde_json 1.x đã
+# có trong Cargo.lock của workspace, dùng `Value` không cần derive.
+serde_json = "1"
+# UI language of Agent panel texts (English / Vietnamese).
+# Ngôn ngữ giao diện cho chữ của khung Agent (tiếng Anh / tiếng Việt).
+loi = { path = "../loi" }
+
+[dependencies.windows-sys]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+]
+
+# CLI giả nói đúng hai thể thức stream-json (kiểu claude, kiểu agy; dòng ghi theo tài liệu
+# và theo agy thật) để kiểm thử mà không tốn lượt dùng thật. Không đóng gói.
+[[bin]]
+name = "agent_gia"
+path = "src/bin/agent_gia.rs"
+test = false
+doc = false

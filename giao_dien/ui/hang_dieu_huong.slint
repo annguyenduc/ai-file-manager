@@ -1,0 +1,394 @@
+// Hàng điều hướng cao 48: lùi, tới, lên, tải lại; ô địa chỉ dạng viên thuốc
+// như File Explorer (mảnh bấm để nhảy lên, chuột giữa mở tab nền; mũi tên sau
+// mỗi mảnh mở bảng thư mục con, mũi tên đầu mở các gốc, mảnh "…" mở các mảnh
+// bị ẩn; bấm chỗ trống, Alt+D, Ctrl+L, F4 thì thành ô gõ có gợi ý); ô tìm dạng
+// viên thuốc rộng 340 (lọc thư mục đang mở hoặc tìm cả máy) kèm nút "Bộ lọc".
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong } from "co_ban.slint";
+import { ONhap } from "o_nhap.slint";
+import { GD } from "trang_thai.slint";
+import { GoiY } from "goi_y.slint";
+import { DH } from "dieu_huong_tt.slint";
+
+// Vỏ viên thuốc cao 36 của ô nhập: nền mặt, viền mảnh, viền nhấn khi đang gõ.
+component VoONhap inherits Rectangle {
+    in property <bool> dang_go;
+    height: Token.cao_o;
+    border-radius: self.height / 2;
+    background: Token.mat;
+    border-width: dang_go ? Token.vien_chon : Token.net;
+    border-color: dang_go ? Token.nhan : Token.vien;
+    @children
+}
+
+component ManhDuongDan inherits Rectangle {
+    in property <string> ten;
+    in property <bool> cuoi;
+    callback bam();
+    callback bam_giua();
+    height: Token.cao_chip;
+    width: chu_manh.preferred-width + 2 * Token.k2;
+    border-radius: Token.bo_28;
+    background: !cuoi && vung.pressed ? Token.nhan_xuong : !cuoi && vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: ten;
+    chu_manh := Text {
+        text: root.ten;
+        font-size: Token.co_than;
+        font-weight: root.cuoi ? Token.dam : Token.thuong;
+        color: root.cuoi ? Token.chu : Token.chu_2;
+        vertical-alignment: center;
+    }
+
+    vung := TouchArea {
+        enabled: !root.cuoi || root.ten == "…";
+        clicked => {
+            root.bam();
+        }
+        // Chuột giữa: mở thư mục của mảnh này trong tab nền.
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+                root.bam_giua();
+            }
+        }
+    }
+}
+
+// Mũi tên sau một mảnh (hoặc ở đầu): bấm thì mở bảng thả xuống ngay dưới nó.
+component MuiTen inherits Rectangle {
+    in property <string> goi_y;
+    callback bam();
+    width: Token.rong_mui_ten;
+    height: Token.cao_chip;
+    border-radius: Token.bo_goi_y;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: root.goi_y;
+    BieuTuong {
+        y: (parent.height - self.height) / 2 + (vung.pressed ? Token.lun : 0px);
+        ky_hieu: KyHieu.phai_nho;
+        font-size: Token.co_bt_nho;
+        color: Token.chu_3;
+    }
+
+    vung := TouchArea {
+        clicked => {
+            DH.x_ds = root.absolute-position.x;
+            DH.y_ds = root.absolute-position.y + root.height + Token.k1;
+            root.bam();
+        }
+    }
+}
+
+// Viên đổi chế độ tìm trong ô tìm: "Thư mục" (lọc) hoặc "Cả máy".
+component NutCheDo inherits Rectangle {
+    // Cách mép ô tìm 4 ở trên và dưới (ô 36 thì viên 28, gọn cả ứng dụng thì 24).
+    height: Token.cao_o - Token.k2;
+    width: noi_dung.preferred-width;
+    border-radius: self.height / 2;
+    background: GD.tim_ca_may ? Token.nhan_nhat : vung.has-hover ? Token.nhan_xuong : Token.ro;
+    accessible-role: button;
+    accessible-label: GD.tim_ca_may ? @tr("Searching the whole PC; click to filter the open folder") : @tr("Filtering the folder; click to search the whole PC");
+    noi_dung := HorizontalLayout {
+        y: vung.pressed ? Token.lun : 0px;
+        height: root.height;
+        padding-left: Token.k2;
+        padding-right: Token.k2;
+        spacing: Token.k1;
+        BieuTuong {
+            ky_hieu: GD.tim_ca_may ? KyHieu.o_dia : KyHieu.thu_muc;
+            font-size: Token.co_bt_nho;
+            color: GD.tim_ca_may ? Token.nhan : Token.chu_2;
+        }
+
+        Text {
+            text: GD.tim_ca_may ? @tr("Whole PC") : @tr("Folder");
+            font-size: Token.co_nhan;
+            color: GD.tim_ca_may ? Token.nhan : Token.chu_2;
+            vertical-alignment: center;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            GD.doi_che_do_tim();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.accessible-label, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.accessible-label);
+            }
+        }
+    }
+}
+
+export component HangDieuHuong inherits HorizontalLayout {
+    // Đang gõ ở ô địa chỉ hoặc ô tìm.
+    out property <bool> dang_go: dia_chi.dang_go || tim.dang_go;
+    // Gõ xong (Enter ở ô địa chỉ): cửa sổ trả tiêu điểm về danh sách.
+    callback xong_nhap();
+    public function vao_dia_chi() {
+        dia_chi.lay_tieu_diem();
+    }
+    public function vao_tim() {
+        tim.lay_tieu_diem();
+    }
+    // Vị trí ô địa chỉ, ô tìm (cho gợi ý và bảng "Bộ lọc" ở lớp nổi).
+    out property <length> x_dia_chi: vo_dia_chi.absolute-position.x;
+    out property <length> y_duoi: vo_dia_chi.absolute-position.y + vo_dia_chi.height + Token.k1;
+    out property <length> rong_dia_chi: vo_dia_chi.width;
+    out property <length> x_tim: vo_tim.absolute-position.x;
+    // Alt+D, Ctrl+E, F3, F4 (DH tăng số đếm), nhận gợi ý (con trỏ về cuối).
+    property <int> dem_dia_chi: DH.dem_dia_chi;
+    changed dem_dia_chi => {
+        dia_chi.lay_tieu_diem();
+    }
+    property <int> dem_tim: DH.dem_tim;
+    changed dem_tim => {
+        tim.lay_tieu_diem();
+    }
+    property <int> dem_cuoi: DH.dem_cuoi;
+    changed dem_cuoi => {
+        dia_chi.ve_cuoi();
+    }
+    // Vừa bấm một ô của bảng Bộ lọc: con trỏ về cuối ô tìm để gõ tiếp.
+    property <int> dem_cuoi_tim: DH.dem_cuoi_tim;
+    changed dem_cuoi_tim => {
+        tim.vao_cuoi();
+    }
+    property <bool> go_dia_chi: dia_chi.dang_go;
+    changed go_dia_chi => {
+        DH.dang_go_dia_chi = self.go_dia_chi;
+        if (!self.go_dia_chi) {
+            DH.hien_goi_y = false;
+        }
+    }
+    height: Token.cao_dieu_huong;
+    padding-left: Token.k2;
+    padding-right: Token.k2;
+    spacing: Token.k2;
+
+    // Cụm nút điều hướng.
+    HorizontalLayout {
+        spacing: Token.khe;
+        horizontal-stretch: 0;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            NutBieuTuong {
+                ky_hieu: KyHieu.lui;
+                goi_y: @tr("Back (Alt+←)");
+                mo: !GD.co_lui;
+                bam => {
+                    GD.lui();
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            NutBieuTuong {
+                ky_hieu: KyHieu.toi;
+                goi_y: @tr("Forward (Alt+→)");
+                mo: !GD.co_toi;
+                bam => {
+                    GD.toi();
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            NutBieuTuong {
+                ky_hieu: KyHieu.len;
+                goi_y: @tr("Up to parent folder (Alt+↑)");
+                mo: !GD.co_len;
+                bam => {
+                    GD.len();
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            NutBieuTuong {
+                ky_hieu: KyHieu.tai_lai;
+                goi_y: @tr("Refresh (F5)");
+                bam => {
+                    GD.lam_moi();
+                }
+            }
+        }
+    }
+
+    // Ô địa chỉ: khi không gõ thì hiện các mảnh cuối của đường dẫn; bấm vào
+    // chỗ trống (hoặc Ctrl+L) thì hiện cả đường dẫn để sửa.
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        min-width: Token.rong_dia_chi_min;
+        vo_dia_chi := VoONhap {
+            dang_go: dia_chi.dang_go;
+            HorizontalLayout {
+                padding-left: Token.k3;
+                padding-right: Token.k3;
+                spacing: Token.k1;
+                BieuTuong {
+                    ky_hieu: KyHieu.thu_muc;
+                    color: Token.chu_2;
+                }
+
+                // Mũi tên đầu: Trang chủ, Máy này, ổ đĩa, thư mục quen thuộc.
+                if !dia_chi.dang_go: VerticalLayout {
+                    alignment: center;
+                    MuiTen {
+                        goi_y: @tr("Top-level locations");
+                        bam => {
+                            DH.mo_ds("", 1);
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    dia_chi := ONhap {
+                        chu <=> GD.dia_chi;
+                        goi_y: @tr("Type a path, %VARIABLE%, shell:name or a command (cmd, powershell), then press Enter");
+                        chon_het_khi_vao: true;
+                        opacity: self.dang_go ? 1 : 0;
+                        sua(van_ban) => {
+                            DH.sua_dia_chi(van_ban);
+                        }
+                        xong(van_ban) => {
+                            DH.hien_goi_y = false;
+                            GD.di_toi(van_ban);
+                            root.xong_nhap();
+                        }
+                    }
+
+                    if !dia_chi.dang_go: HorizontalLayout {
+                        alignment: start;
+                        spacing: 0;
+                        for manh[i] in GD.manh_dia_chi: HorizontalLayout {
+                            spacing: 0;
+                            VerticalLayout {
+                                alignment: center;
+                                ManhDuongDan {
+                                    ten: manh.ten;
+                                    cuoi: i == GD.manh_dia_chi.length - 1;
+                                    bam => {
+                                        // "…": bảng các mảnh bị ẩn, ngay dưới nó.
+                                        if (manh.ten == "…") {
+                                            DH.x_ds = self.absolute-position.x;
+                                            DH.y_ds = self.absolute-position.y + self.height + Token.k1;
+                                            DH.mo_ds(manh.duong_dan, 2);
+                                        } else {
+                                            GD.mo_loi_tat(manh.duong_dan);
+                                        }
+                                    }
+                                    bam_giua => {
+                                        if (manh.ten != "…") {
+                                            DH.mo_tab_nen(manh.duong_dan);
+                                        }
+                                    }
+                                }
+                            }
+                            if manh.ten != "…": VerticalLayout {
+                                alignment: center;
+                                MuiTen {
+                                    goi_y: @tr("Subfolders of {}", manh.ten);
+                                    bam => {
+                                        DH.mo_ds(manh.duong_dan, 0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Ô tìm, hai chế độ: tìm trong thư mục đang mở và mọi thư mục con (Trang
+    // chủ, Máy này: lọc mục đang hiện), hoặc tìm theo tên trên cả máy (chỉ mục của bộ `tim`). Viên nhỏ bên trái đổi chế độ.
+    VerticalLayout {
+        alignment: center;
+        width: Token.rong_tim;
+        vo_tim := VoONhap {
+            dang_go: tim.dang_go;
+            HorizontalLayout {
+                padding-left: Token.k1;
+                padding-right: Token.k2;
+                spacing: Token.k2;
+                VerticalLayout {
+                    alignment: center;
+                    NutCheDo { }
+                }
+
+                tim := ONhap {
+                    horizontal-stretch: 1;
+                    chu <=> GD.loc;
+                    goi_y: GD.tim_ca_may ? @tr("Search by name on the whole PC") : (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao : GD.ngan_trai.ao) != 0 ? @tr("Filter by name") : @tr("Search this folder and its subfolders");
+                    sua(van_ban) => {
+                        GD.dat_loc(van_ban);
+                    }
+                    xong(van_ban) => {
+                        root.xong_nhap();
+                    }
+                }
+
+                // Cài đặt ổ đĩa để tìm (chỉ ở chế độ Cả máy).
+                if GD.tim_ca_may: VerticalLayout {
+                    alignment: center;
+                    NutBieuTuong {
+                        width: Token.cao_nho;
+                        height: Token.cao_nho;
+                        ky_hieu: KyHieu.cai_dat;
+                        co: Token.co_bt_nho;
+                        bat: GD.hien_cai_dat_tim;
+                        goi_y: @tr("Choose drives for whole-PC search");
+                        bam => {
+                            GD.hien_cai_dat_tim = !GD.hien_cai_dat_tim;
+                        }
+                    }
+                }
+                // Bộ lọc (Loại, Ngày sửa, Cỡ) khi tìm trong thư mục.
+                if !GD.tim_ca_may && (tim.dang_go || GD.loc != "" || DH.hien_bo_loc): VerticalLayout {
+                    alignment: center;
+                    NutBieuTuong {
+                        width: Token.cao_nho;
+                        height: Token.cao_nho;
+                        ky_hieu: KyHieu.loc;
+                        co: Token.co_bt_nho;
+                        bat: DH.hien_bo_loc || DH.loc_loai >= 0 || DH.loc_ngay >= 0 || DH.loc_co >= 0;
+                        goi_y: @tr("Filters: type, date modified, size");
+                        bam => {
+                            DH.hien_bo_loc = !DH.hien_bo_loc;
+                        }
+                    }
+                }
+                // Nhãn phím tắt.
+                if GD.loc == "" && !GD.tim_ca_may && !tim.dang_go && !DH.hien_bo_loc: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: Token.cao_nhan_phim;
+                        width: chu_phim.preferred-width + Token.k2 * 2;
+                        border-radius: Token.bo_goi_y;
+                        background: Token.mat_2;
+                        chu_phim := Text {
+                            text: "Ctrl F";
+                            font-size: Token.co_nhan;
+                            color: Token.chu_3;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

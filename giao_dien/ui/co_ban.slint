@@ -1,0 +1,266 @@
+// Mảnh ghép cơ bản theo kit của Screen Master: nút chỉ biểu tượng (ô vuông
+// 32 bo 10), nút viên thuốc (chính, phụ, nguy, trong), nút nhỏ, chip, vạch
+// ngăn, nền "đang chọn". Nhấn nút thì nội dung lún 1px; nút chưa dùng được
+// mờ 0.45 và vẫn có tooltip ghi lý do.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { GoiY } from "goi_y.slint";
+
+// Nền "đang chọn": viền 1.5px chuyển màu từ nhấn sang hổ phách (hoặc một màu
+// nhấn, Cài đặt › Viền mục đang chọn: Token.cuoi_vien_chon), lòng là nền nhấn
+// nhạt. Đặt làm lớp dưới cùng của mục được chọn.
+export component NenChon inherits Rectangle {
+    in property <length> bo: Token.bo_nut;
+    border-radius: bo;
+    background: @linear-gradient(90deg, Token.nhan 0%, Token.cuoi_vien_chon 100%);
+    Rectangle {
+        x: Token.vien_chon;
+        y: Token.vien_chon;
+        width: parent.width - 2 * Token.vien_chon;
+        height: parent.height - 2 * Token.vien_chon;
+        border-radius: root.bo - Token.vien_chon;
+        background: @linear-gradient(90deg, Token.nen_chon_dau 0%, Token.nen_chon_cuoi 100%);
+    }
+}
+
+// Nút chỉ có biểu tượng: ô vuông 32, bo 10.
+export component NutBieuTuong inherits Rectangle {
+    in property <string> ky_hieu;
+    // Tooltip, kiêm nhãn cho trình đọc màn hình.
+    in property <string> goi_y;
+    // Chưa dùng được: mờ, bấm vào vẫn gọi `bam` để báo lý do.
+    in property <bool> mo: false;
+    // Đang bật (nút bật tắt).
+    in property <bool> bat: false;
+    in property <length> co: Token.co_bt;
+    callback bam();
+    width: Token.cao_nut;
+    height: Token.cao_nut;
+    horizontal-stretch: 0;
+    border-radius: Token.bo_nut;
+    background: bat ? Token.nhan_nhat : vung.pressed && !mo ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: goi_y;
+    accessible-enabled: !mo;
+    BieuTuong {
+        y: (parent.height - self.height) / 2 + (vung.pressed && !root.mo ? Token.lun : 0px);
+        ky_hieu: root.ky_hieu;
+        font-size: root.co;
+        color: root.bat ? Token.nhan : Token.chu;
+        opacity: root.mo ? Token.mo_tat : 1;
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.goi_y);
+            }
+        }
+    }
+}
+
+// Nút viên thuốc. kieu: 0 chính (nền nhấn, chữ trắng), 1 phụ (nền chữ 6%),
+// 2 nguy (tông đỏ trầm), 3 trong (chỉ hiện nền khi rê).
+export component NutVien inherits Rectangle {
+    in property <string> chu;
+    in property <string> ky_hieu;
+    // Mũi tên xuống sau chữ (nút mở bảng chọn).
+    in property <bool> mui_ten;
+    in property <int> kieu: 1;
+    in property <bool> mo: false;
+    in property <string> goi_y;
+    in property <length> le: Token.k3;
+    callback bam();
+    property <bool> nhan_xuong: vung.pressed && !mo;
+    property <color> mau_chu: kieu == 0 ? Token.chu_tren_nhan : kieu == 2 ? Token.nguy : Token.chu;
+    height: Token.cao_nut;
+    width: noi_dung_vien.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: kieu == 0 ? (nhan_xuong || (vung.has-hover && !mo) ? Token.nhan_dam : Token.nhan)
+        : kieu == 2 ? Token.nguy_nhat
+        : kieu == 1 ? (nhan_xuong ? Token.nhan_xuong : vung.has-hover && !mo ? Token.nhan_xuong : Token.ro)
+        : (nhan_xuong ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong);
+    opacity: mo ? Token.mo_tat : 1;
+    accessible-role: button;
+    accessible-label: chu;
+    accessible-description: goi_y;
+    accessible-enabled: !mo;
+    noi_dung_vien := HorizontalLayout {
+        y: root.nhan_xuong ? Token.lun : 0px;
+        height: root.height;
+        padding-left: root.le;
+        padding-right: root.le;
+        spacing: Token.k2;
+        alignment: center;
+        if root.ky_hieu != "": BieuTuong {
+            ky_hieu: root.ky_hieu;
+            color: root.mau_chu;
+        }
+        Text {
+            text: root.chu;
+            color: root.mau_chu;
+            font-size: Token.co_nut;
+            font-weight: root.kieu == 0 ? Token.dam : Token.thuong;
+            vertical-alignment: center;
+        }
+
+        if root.mui_ten: BieuTuong {
+            ky_hieu: KyHieu.xuong_nho;
+            font-size: Token.co_bt_nho;
+            color: root.mau_chu;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.goi_y);
+            }
+        }
+    }
+}
+
+// Nút nhỏ cao 24 ở thanh trạng thái: biểu tượng, có thể kèm chữ.
+export component NutNho inherits Rectangle {
+    in property <string> ky_hieu;
+    in property <string> chu;
+    in property <string> goi_y;
+    in property <bool> bat: false;
+    callback bam();
+    height: Token.cao_nho;
+    width: noi_dung_nho.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: Token.bo_28;
+    background: bat ? Token.nhan_nhat : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: chu != "" ? chu : goi_y;
+    noi_dung_nho := HorizontalLayout {
+        y: vung.pressed ? Token.lun : 0px;
+        height: root.height;
+        padding-left: Token.k2;
+        padding-right: Token.k2;
+        spacing: Token.k1 + Token.khe;
+        alignment: center;
+        BieuTuong {
+            ky_hieu: root.ky_hieu;
+            font-size: Token.co_bt_nho;
+            color: root.bat ? Token.nhan : Token.chu_3;
+        }
+
+        if root.chu != "": Text {
+            text: root.chu;
+            font-size: Token.co_nhan;
+            color: root.bat ? Token.nhan : Token.chu_3;
+            vertical-alignment: center;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.goi_y);
+            }
+        }
+    }
+}
+
+// Chip cao 28: viên thuốc viền mảnh, dùng cho việc nhẹ.
+export component Chip inherits Rectangle {
+    in property <string> chu;
+    in property <string> goi_y;
+    callback bam();
+    height: Token.cao_chip;
+    width: chu_chip.preferred-width + 2 * Token.k3;
+    border-radius: self.height / 2;
+    border-width: Token.net;
+    border-color: Token.vien_dam;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.mat;
+    accessible-role: button;
+    accessible-label: chu;
+    chu_chip := Text {
+        y: (parent.height - self.height) / 2 + (vung.pressed ? Token.lun : 0px);
+        text: root.chu;
+        font-size: Token.co_nut;
+        color: Token.chu;
+        vertical-alignment: center;
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.goi_y);
+            }
+        }
+    }
+}
+
+// Viên thuốc nhỏ chỉ để báo (không bấm được): chấm màu và chữ 12.
+export component VienBao inherits Rectangle {
+    in property <string> chu;
+    in property <color> mau_cham: Token.chu_3;
+    in property <brush> nen: Token.mat_2;
+    in property <color> mau_chu: Token.chu_2;
+    height: Token.cao_nho - Token.k1;
+    width: chu_vb.preferred-width + Token.k2 + Token.cham + Token.k1 + Token.khe + Token.k2;
+    border-radius: self.height / 2;
+    background: nen;
+    Rectangle {
+        x: Token.k2;
+        width: Token.cham;
+        height: Token.cham;
+        border-radius: Token.cham / 2;
+        background: root.mau_cham;
+    }
+
+    chu_vb := Text {
+        x: Token.k2 + Token.cham + Token.k1 + Token.khe;
+        text: root.chu;
+        font-size: Token.co_nhan;
+        color: root.mau_chu;
+        vertical-alignment: center;
+    }
+}
+
+// Vạch ngăn dọc.
+export component VachNgan inherits Rectangle {
+    in property <length> cao: Token.cao_vach;
+    width: Token.k3 + Token.net;
+    Rectangle {
+        width: Token.net;
+        height: root.cao;
+        background: Token.vien_dam;
+    }
+}
+
+// Vạch ngăn ngang.
+export component VachNgang inherits Rectangle {
+    height: Token.k3;
+    Rectangle {
+        x: Token.k3;
+        width: parent.width - 2 * Token.k3;
+        height: Token.net;
+        background: Token.vien;
+    }
+}

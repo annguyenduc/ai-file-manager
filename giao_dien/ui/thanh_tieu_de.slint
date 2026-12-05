@@ -1,0 +1,230 @@
+// Thanh tiêu đề tự vẽ, cao 40, chung một hàng với tab: tab dạng viên bo 10
+// bên trái (rê chuột hiện đường dẫn đủ, chuột giữa đóng, kéo để đổi chỗ), nút
+// + sau tab cuối; vùng trống kéo được để di chuyển cửa sổ, nháy đúp để phóng
+// to / khôi phục; ba nút cửa sổ ở góc phải.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong } from "co_ban.slint";
+import { GoiY } from "goi_y.slint";
+import { GD } from "trang_thai.slint";
+import { NutCuaSoNhom } from "nut_cua_so.slint";
+import { DH } from "dieu_huong_tt.slint";
+
+component TheTab inherits Rectangle {
+    in property <string> tieu_de;
+    in property <bool> dang_hien;
+    // Gợi ý khi rê chuột: đường dẫn đủ.
+    in property <string> goi_y;
+    // Vị trí của tab, số tab (để tính chỗ thả khi kéo).
+    in property <int> vi_tri;
+    in property <int> so_tab;
+    callback chon();
+    callback dong();
+    // Nhả chuột phải: bảng chọn của tab (Tab mới, Nhân đôi, Đóng, Đóng các tab bên phải, Đóng các tab khác).
+    callback menu();
+    // Đang kéo tab này; vạch chèn bên trái (-1) / phải (1) khi tab khác được kéo tới đây.
+    property <bool> dang_keo: DH.keo_tab == root.vi_tri;
+    property <int> chen: DH.keo_tab >= 0 && DH.keo_toi == root.vi_tri && DH.keo_toi != DH.keo_tab ? (DH.keo_toi < DH.keo_tab ? -1 : 1) : 0;
+    opacity: dang_keo ? 0.6 : 1;
+    height: Token.cao_nut;
+    min-width: Token.rong_tab_min;
+    max-width: Token.rong_tab_toi_da;
+    preferred-width: Token.rong_tab_toi_da;
+    horizontal-stretch: 0;
+    border-radius: Token.bo_nut;
+    // Tab chưa mở: lót nền `nen_tab` (đủ tương phản trên mọi backdrop), chữ màu
+    // `chu`; rê chuột phủ thêm `ro` như mọi nút. Tab đang mở: mặt đục, bóng nhẹ.
+    background: dang_hien ? Token.mat : Token.nen_tab;
+    drop-shadow-color: dang_hien ? Token.bong_nhe : Token.trong;
+    drop-shadow-offset-y: Token.bong_nhe_y;
+    drop-shadow-blur: Token.bong_nhe_mo;
+    accessible-role: tab;
+    accessible-label: tieu_de;
+    if !root.dang_hien: Rectangle {
+        border-radius: root.border-radius;
+        background: vung.has-hover ? Token.ro : Token.trong;
+    }
+    vung := TouchArea {
+        clicked => {
+            if (DH.keo_tab < 0) {
+                root.chon();
+            }
+        }
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                root.menu();
+            }
+            // Chuột giữa: đóng tab như File Explorer.
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+                root.dong();
+            }
+            if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                DH.keo_tab = -1;
+                DH.keo_toi = -1;
+            }
+            // Thả: đổi chỗ (Rust giữ tab đang xem), rồi chọn tab vừa kéo.
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.left && DH.keo_tab >= 0) {
+                if (DH.keo_toi >= 0 && DH.keo_toi != DH.keo_tab) {
+                    DH.doi_cho_tab(DH.keo_tab, DH.keo_toi);
+                } else {
+                    root.chon();
+                }
+                DH.keo_tab = -1;
+                DH.keo_toi = -1;
+            }
+        }
+        // Kéo quá ngưỡng thì thành kéo tab: chỗ thả tính theo bề rộng tab.
+        moved => {
+            if (self.pressed && (DH.keo_tab >= 0 || abs(self.mouse-x - self.pressed-x) > Token.nguong_keo * 2)) {
+                DH.keo_tab = root.vi_tri;
+                DH.keo_toi = clamp(root.vi_tri + round((self.mouse-x - self.pressed-x) / (root.width + Token.k1)), 0, root.so_tab - 1);
+                GoiY.tat(root.goi_y);
+            }
+        }
+        changed has-hover => {
+            if (self.has-hover && DH.keo_tab < 0) {
+                GoiY.bat(root.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.goi_y);
+            }
+        }
+    }
+
+    // Vạch chỗ chèn.
+    if root.chen != 0: Rectangle {
+        x: root.chen < 0 ? -Token.k1 / 2 - Token.rong_vach_chen / 2 : root.width + Token.k1 / 2 - Token.rong_vach_chen / 2;
+        width: Token.rong_vach_chen;
+        height: root.height;
+        border-radius: Token.rong_vach_chen / 2;
+        background: Token.nhan;
+    }
+
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k1 + Token.khe;
+        spacing: Token.k2;
+        BieuTuong {
+            ky_hieu: KyHieu.thu_muc;
+            color: root.dang_hien ? Token.nhan : Token.chu;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.tieu_de;
+            font-size: Token.co_nut;
+            font-weight: root.dang_hien ? Token.dam : Token.thuong;
+            color: Token.chu;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Nút đóng tab: luôn chiếm chỗ để tên tab không nhảy khi rê chuột.
+        Rectangle {
+            width: Token.cao_nho;
+            Rectangle {
+                width: Token.cao_nho;
+                height: Token.cao_nho;
+                border-radius: Token.bo_goi_y;
+                background: vung_dong.pressed ? Token.nhan_xuong : vung_dong.has-hover ? Token.ro : Token.trong;
+                visible: root.dang_hien || vung.has-hover || vung_dong.has-hover;
+                accessible-role: button;
+                accessible-label: @tr("Close tab {}", root.tieu_de);
+                BieuTuong {
+                    ky_hieu: KyHieu.huy;
+                    font-size: Token.co_bt_cua_so;
+                    color: Token.chu;
+                }
+
+                vung_dong := TouchArea {
+                    clicked => {
+                        root.dong();
+                    }
+                }
+            }
+        }
+    }
+
+    // Kéo tệp (src/keo_tha.rs): rê lên tab một lúc thì chuyển sang tab đó; chỉ bật lúc Rust dò.
+    TouchArea {
+        enabled: GD.keo_do == 1;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.move) {
+                GD.keo_qua(2, root.vi_tri, -1, "");
+            }
+        }
+    }
+}
+
+export component ThanhTieuDe inherits Rectangle {
+    height: Token.cao_tieu_de;
+    // Lớp dưới cùng: vùng kéo cửa sổ. Chỉ bắt đầu kéo khi chuột đã nhích
+    // khỏi chỗ nhấn, để nháy đúp vẫn tới được Slint.
+    vung_keo := TouchArea {
+        property <bool> da_keo;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down) {
+                self.da_keo = false;
+            }
+        }
+        moved => {
+            if (self.pressed && !self.da_keo && (abs(self.mouse-x - self.pressed-x) > Token.nguong_keo || abs(self.mouse-y - self.pressed-y) > Token.nguong_keo)) {
+                self.da_keo = true;
+                GD.keo_cua_so();
+            }
+        }
+        double-clicked => {
+            GD.phong_to_khoi_phuc();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Token.k2;
+        spacing: Token.k1;
+        for the[i] in GD.tab: VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            TheTab {
+                tieu_de: the.tieu_de;
+                goi_y: DH.duong_tab[i] != "" ? DH.duong_tab[i] : the.tieu_de;
+                vi_tri: i;
+                so_tab: GD.tab.length;
+                dang_hien: i == GD.tab_hien;
+                chon => {
+                    GD.chon_tab(i);
+                }
+                dong => {
+                    GD.dong_tab(i);
+                }
+                menu => {
+                    GD.menu_tab(i);
+                }
+            }
+        }
+        // Nút +: cùng lớp lót `nen_tab` với tab chưa mở để luôn đủ tương phản.
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Token.cao_nut;
+                height: Token.cao_nut;
+                border-radius: Token.bo_nut;
+                background: Token.nen_tab;
+                NutBieuTuong {
+                    ky_hieu: KyHieu.them;
+                    goi_y: @tr("Open new tab (Ctrl+T)");
+                    bam => {
+                        GD.them_tab();
+                    }
+                }
+            }
+        }
+
+        // Khoảng trống: để lộ vùng kéo bên dưới.
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: Token.rong_khoang_keo_min;
+        }
+
+        NutCuaSoNhom { }
+    }
+}

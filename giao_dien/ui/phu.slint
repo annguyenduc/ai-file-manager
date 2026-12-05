@@ -1,0 +1,648 @@
+// Các mảnh phụ: cột nút giữa hai ngăn khi chia đôi, thanh trạng thái, thông
+// báo viên thuốc ở đáy.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong, NutNho, NutVien, VachNgang, VienBao } from "co_ban.slint";
+import { GD } from "trang_thai.slint";
+
+// Ba nút biểu tượng xếp dọc giữa hai ngăn. Mũi tên chỉ từ ngăn đang hoạt
+// động sang ngăn bên kia.
+export component CotChuyen inherits VerticalLayout {
+    property <bool> tu_phai: GD.ngan_hoat_dong == 1;
+    width: Token.cao_nut;
+    alignment: center;
+    spacing: Token.k1;
+    NutBieuTuong {
+        ky_hieu: root.tu_phai ? KyHieu.lui : KyHieu.toi;
+        mo: !GD.co_chon;
+        goi_y: GD.co_chon ? (root.tu_phai ? @tr("Move to left pane") : @tr("Move to right pane")) : (root.tu_phai ? @tr("Move to left pane: no items selected") : @tr("Move to right pane: no items selected"));
+        bam => {
+            if (GD.co_chon) {
+                GD.sang_ben_kia(false);
+            }
+        }
+    }
+
+    NutBieuTuong {
+        ky_hieu: KyHieu.chep;
+        mo: !GD.co_chon;
+        goi_y: GD.co_chon ? (root.tu_phai ? @tr("Copy to left pane") : @tr("Copy to right pane")) : (root.tu_phai ? @tr("Copy to left pane: no items selected") : @tr("Copy to right pane: no items selected"));
+        bam => {
+            if (GD.co_chon) {
+                GD.sang_ben_kia(true);
+            }
+        }
+    }
+
+    NutBieuTuong {
+        ky_hieu: KyHieu.doi_cho;
+        goi_y: @tr("Swap panes");
+        bam => {
+            GD.doi_cho_hai_ngan();
+        }
+    }
+}
+
+// Thanh trạng thái cao 28, chữ 12 màu chữ 3: số mục, số mục đang chọn, việc
+// đang chạy; dồn phải là chế độ màu và kiểu xem.
+export component ThanhTrangThai inherits HorizontalLayout {
+    height: Token.cao_trang_thai;
+    padding-left: Token.k4;
+    padding-right: Token.k2;
+    spacing: Token.k4;
+    for doan in GD.trang_thai: Text {
+        text: doan;
+        font-size: Token.co_nhan;
+        color: Token.chu_3;
+        vertical-alignment: center;
+    }
+    if GD.viec_dang_chay != "": VerticalLayout {
+        alignment: center;
+        VienBao {
+            chu: GD.viec_dang_chay;
+            mau_cham: Token.nhan;
+            nen: Token.nhan_nhat;
+            mau_chu: Token.nhan;
+        }
+    }
+    // Thanh tiến độ của việc chép/chuyển đang chạy, kèm nút Huỷ.
+    if GD.tien_do >= 0: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: Token.rong_thanh_tien_do;
+            height: Token.thanh_dung_luong;
+            border-radius: self.height / 2;
+            background: Token.mat_3;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(GD.tien_do, 0, 1);
+                border-radius: parent.border-radius;
+                background: Token.nhan;
+            }
+        }
+    }
+    if GD.co_the_huy: VerticalLayout {
+        alignment: center;
+        NutNho {
+            ky_hieu: KyHieu.huy;
+            chu: @tr("Cancel");
+            goi_y: @tr("Stop the running job; partly copied files are removed, finished parts can still be undone");
+            bam => {
+                GD.huy_viec();
+            }
+        }
+    }
+    // Tạm dừng / Tiếp tục (bước chép dừng ngay trong lúc chép) và bảng Chi tiết (src/quy_tac_gd.rs).
+    if GD.co_the_huy: VerticalLayout {
+        alignment: center;
+        NutNho {
+            ky_hieu: GD.dang_tam_dung ? KyHieu.tiep_tuc : KyHieu.tam_dung;
+            chu: GD.dang_tam_dung ? @tr("Resume") : @tr("Pause");
+            goi_y: GD.dang_tam_dung ? @tr("Continue the paused job") : @tr("Pause without canceling; finished parts are kept");
+            bat: GD.dang_tam_dung;
+            bam => {
+                GD.tam_dung_viec();
+            }
+        }
+    }
+    if GD.co_the_huy: VerticalLayout {
+        alignment: center;
+        NutNho {
+            ky_hieu: KyHieu.thong_tin;
+            chu: @tr("Details");
+            goi_y: @tr("Items, size, speed, time remaining");
+            bat: GD.hien_chi_tiet_viec;
+            bam => {
+                GD.hien_chi_tiet_viec = !GD.hien_chi_tiet_viec;
+            }
+        }
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+
+    HorizontalLayout {
+        spacing: Token.khe;
+        horizontal-stretch: 0;
+        VerticalLayout {
+            alignment: center;
+            NutNho {
+                ky_hieu: Token.che_do_mau == 1 ? KyHieu.sang : Token.che_do_mau == 2 ? KyHieu.toi_mau : KyHieu.he_thong;
+                chu: Token.che_do_mau == 1 ? @tr("Light") : Token.che_do_mau == 2 ? @tr("Dark") : @tr("System");
+                goi_y: @tr("Change color mode: system → light → dark");
+                bam => {
+                    GD.doi_cai_dat("che_do_mau", Math.mod(Token.che_do_mau + 1, 3));
+                }
+            }
+        }
+
+        Rectangle {
+            width: Token.k2;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            NutNho {
+                ky_hieu: KyHieu.hinh;
+                goi_y: @tr("Large icons (96 thumbnails)");
+                bat: GD.kieu_xem == 2;
+                bam => {
+                    GD.doi_kieu_xem(2);
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            NutNho {
+                ky_hieu: KyHieu.chi_tiet;
+                goi_y: @tr("Details view (32 rows)");
+                bat: GD.kieu_xem == 0;
+                bam => {
+                    GD.doi_kieu_xem(0);
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            NutNho {
+                ky_hieu: KyHieu.gon;
+                goi_y: @tr("Compact view (28 rows)");
+                bat: GD.kieu_xem == 1;
+                bam => {
+                    GD.doi_kieu_xem(1);
+                }
+            }
+        }
+    }
+}
+
+// Bảng chọn ổ đĩa cho "Tìm cả máy" (mở từ nút bánh răng trong ô tìm). Lưu ở
+// tệp cài đặt trong thư mục dữ liệu của ứng dụng.
+export component BangCaiDatTim inherits Rectangle {
+    width: Token.rong_bang_cai_dat;
+    height: noi_dung.preferred-height;
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    drop-shadow-color: Token.bong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    // Nuốt cú bấm để không rơi xuống lớp phủ đóng bảng.
+    TouchArea { }
+    noi_dung := VerticalLayout {
+        padding: Token.k3;
+        spacing: Token.k2;
+        HorizontalLayout {
+            spacing: Token.k2;
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Drives to search on the whole PC");
+                font-size: Token.co_nut;
+                font-weight: Token.dam;
+                color: Token.chu;
+                vertical-alignment: center;
+            }
+
+            NutBieuTuong {
+                width: Token.cao_nho;
+                height: Token.cao_nho;
+                ky_hieu: KyHieu.huy;
+                co: Token.co_bt_nho;
+                goi_y: @tr("Close");
+                bam => {
+                    GD.hien_cai_dat_tim = false;
+                }
+            }
+        }
+
+        Text {
+            text: @tr("The file name index is built in the background and never sent anywhere. Only drive C: by default.");
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            wrap: word-wrap;
+        }
+
+        if GD.chi_muc_nhanh != "": Text {
+            text: GD.chi_muc_nhanh;
+            font-size: Token.co_nhan;
+            color: Token.chu_2;
+            wrap: word-wrap;
+            accessible-role: text;
+        }
+
+        for o[i] in GD.o_tim: Rectangle {
+            height: Token.cao_nut;
+            border-radius: Token.bo_28;
+            background: vung_o.pressed ? Token.nhan_xuong : vung_o.has-hover ? Token.ro : Token.trong;
+            accessible-role: checkbox;
+            accessible-checked: o.bat;
+            accessible-label: o.ten;
+            HorizontalLayout {
+                padding-left: Token.k2;
+                spacing: Token.k2;
+                Rectangle {
+                    width: Token.co_bt;
+                    BieuTuong {
+                        ky_hieu: KyHieu.o_chon;
+                        color: o.bat ? Token.nhan : Token.chu_3;
+                    }
+
+                    if o.bat: BieuTuong {
+                        ky_hieu: KyHieu.dau_chon;
+                        font-size: Token.co_bt_nho;
+                        color: Token.nhan;
+                    }
+                }
+
+                BieuTuong {
+                    width: Token.co_bt;
+                    ky_hieu: KyHieu.o_dia;
+                    color: Token.chu_2;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: o.ten;
+                    font-size: Token.co_nut;
+                    color: Token.chu;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            vung_o := TouchArea {
+                clicked => {
+                    GD.bat_tat_o_tim(i);
+                }
+            }
+        }
+    }
+}
+
+// Một mục của bảng chọn (Mới, Sắp xếp): biểu tượng, chữ, dấu chọn nếu đang dùng.
+component MucBang inherits Rectangle {
+    in property <string> ky_hieu;
+    in property <string> chu;
+    in property <string> phim;
+    in property <bool> dang_dung;
+    callback bam();
+    height: Token.cao_nut;
+    border-radius: Token.bo_28;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: chu;
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: root.ky_hieu;
+            color: root.dang_dung ? Token.nhan : Token.chu;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.chu;
+            font-size: Token.co_nut;
+            color: Token.chu;
+            vertical-alignment: center;
+        }
+
+        if root.phim != "": Text {
+            text: root.phim;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            vertical-alignment: center;
+        }
+        if root.dang_dung: BieuTuong {
+            ky_hieu: KyHieu.dau_chon;
+            font-size: Token.co_bt_nho;
+            color: Token.nhan;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// Khung chung của bảng chọn: tấm nền mặt, viền mảnh, bóng; nuốt cú bấm.
+component TamBang inherits Rectangle {
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    drop-shadow-color: Token.bong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    TouchArea { }
+    @children
+}
+
+// Bảng chọn của nút "Mới": thư mục mới hoặc tệp rỗng thông dụng, rồi các loại tệp Windows
+// đăng ký ở ShellNew (Word, Excel, Thư mục nén ZIP, Lối tắt...; src/moi_mau.rs).
+export component BangMoi inherits TamBang {
+    width: Token.rong_bang_chon * 1.4;
+    height: ds_moi.preferred-height;
+    ds_moi := VerticalLayout {
+        padding: Token.k1;
+        spacing: Token.khe;
+        MucBang {
+            ky_hieu: KyHieu.thu_muc_moi;
+            chu: @tr("Folder");
+            phim: "Ctrl+Shift+N";
+            bam => {
+                GD.tao_moi(0);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.tep_moi;
+            chu: @tr("Text document (.txt)");
+            bam => {
+                GD.tao_moi(1);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.tep_moi;
+            chu: @tr("Markdown file (.md)");
+            bam => {
+                GD.tao_moi(2);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.tep_moi;
+            chu: @tr("CSV spreadsheet (.csv)");
+            bam => {
+                GD.tao_moi(3);
+            }
+        }
+
+        if GD.loai_moi.length > 0: VachNgang { }
+        for m[i] in GD.loai_moi: MucBang {
+            ky_hieu: KyHieu.tep_moi;
+            chu: m.ten;
+            phim: m.duoi;
+            bam => {
+                GD.tao_moi_loai(i);
+            }
+        }
+    }
+}
+
+// Bảng chọn của nút "Sắp xếp": cột và chiều, nhóm theo; thư mục luôn đứng trước tệp.
+export component BangSapXep inherits TamBang {
+    // Tiêu chí của ngăn đang hoạt động.
+    in property <int> cot;
+    in property <bool> giam;
+    width: Token.rong_bang_chon;
+    height: ds_sx.preferred-height;
+    ds_sx := VerticalLayout {
+        padding: Token.k1;
+        spacing: Token.khe;
+        MucBang {
+            ky_hieu: KyHieu.tai_lieu;
+            chu: @tr("Name");
+            dang_dung: root.cot == 0;
+            bam => {
+                GD.dat_sap_xep(0, root.giam);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.sap_xep;
+            chu: @tr("ngay_sua" => "Date modified");
+            dang_dung: root.cot == 1;
+            bam => {
+                GD.dat_sap_xep(1, root.giam);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.gon;
+            chu: @tr("Type");
+            dang_dung: root.cot == 2;
+            bam => {
+                GD.dat_sap_xep(2, root.giam);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.o_dia;
+            chu: @tr("Size");
+            dang_dung: root.cot == 3;
+            bam => {
+                GD.dat_sap_xep(3, root.giam);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.lich;
+            chu: @tr("Date created");
+            dang_dung: root.cot == 4;
+            bam => {
+                GD.dat_sap_xep(4, root.giam);
+            }
+        }
+
+        VachNgang { }
+
+        MucBang {
+            ky_hieu: KyHieu.len_nho;
+            chu: @tr("Ascending");
+            dang_dung: !root.giam;
+            bam => {
+                GD.dat_sap_xep(root.cot, false);
+            }
+        }
+
+        MucBang {
+            ky_hieu: KyHieu.xuong_nho;
+            chu: @tr("Descending");
+            dang_dung: root.giam;
+            bam => {
+                GD.dat_sap_xep(root.cot, true);
+            }
+        }
+
+        VachNgang { }
+
+        // Nhóm theo (Group by) như File Explorer; tiêu đề nhóm bấm để thu gọn.
+        HorizontalLayout {
+            padding-left: Token.k3;
+            spacing: Token.k2;
+            height: Token.cao_nho;
+            BieuTuong {
+                width: Token.co_bt;
+                ky_hieu: KyHieu.nhom;
+                font-size: Token.co_bt_nho;
+                color: Token.chu_3;
+            }
+
+            Text {
+                text: @tr("Group by");
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                vertical-alignment: center;
+            }
+        }
+
+        for n[i] in [@tr("nhom" => "None"), @tr("Name"), @tr("ngay_sua" => "Date modified"), @tr("Type"), @tr("Size")]: MucBang {
+            ky_hieu: i == 0 ? KyHieu.huy : i == 1 ? KyHieu.tai_lieu : i == 2 ? KyHieu.sap_xep : i == 3 ? KyHieu.gon : KyHieu.o_dia;
+            chu: n;
+            dang_dung: GD.nhom_theo == i;
+            bam => {
+                GD.dat_nhom(i);
+            }
+        }
+
+        Text {
+            text: @tr("Folders always come before files.");
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            horizontal-alignment: center;
+            height: Token.cao_nho;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Hộp xác nhận nội bộ (vẽ bằng Slint): trước khi làm kế hoạch quy tắc, trước
+// khi xoá vĩnh viễn. Tiêu đề, chữ nút, kiểu nút (nguy) do Rust đặt.
+export component HopXacNhan inherits Rectangle {
+    background: Token.phu_nen;
+    // Nuốt mọi cú bấm ngoài hộp.
+    TouchArea { }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Token.rong_hop;
+        height: hop.preferred-height;
+        border-radius: Token.bo_tam;
+        background: Token.mat;
+        drop-shadow-color: Token.bong;
+        drop-shadow-offset-y: Token.bong_y;
+        drop-shadow-blur: Token.bong_mo;
+        TouchArea { }
+        hop := VerticalLayout {
+            padding: Token.k5;
+            spacing: Token.k3;
+            Text {
+                text: GD.tieu_de_xac_nhan;
+                font-family: Token.phong_tieu_de;
+                font-size: Token.co_lon;
+                font-weight: Token.dam;
+                color: Token.chu;
+            }
+
+            Text {
+                text: GD.cau_xac_nhan;
+                font-size: Token.co_than;
+                color: Token.chu_2;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: Token.k2;
+                alignment: end;
+                padding-top: Token.k2;
+                NutVien {
+                    chu: @tr("Cancel");
+                    kieu: 1;
+                    goi_y: @tr("Do nothing");
+                    bam => {
+                        GD.hien_xac_nhan = false;
+                    }
+                }
+
+                NutVien {
+                    chu: GD.nut_xac_nhan;
+                    kieu: GD.xac_nhan_nguy ? 2 : 0;
+                    goi_y: GD.xac_nhan_nguy ? @tr("This can't be undone") : @tr("Run the steps; you can undo them later");
+                    bam => {
+                        GD.xac_nhan_lam();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Thông báo viên thuốc ở đáy cửa sổ (tự tắt sau vài giây, do Rust xoá
+// chuỗi). Có thể kèm một nút (ví dụ "Hoàn tác") ở bên phải.
+export component ThongBao inherits Rectangle {
+    in property <length> rong_toi_da;
+    property <bool> co_nut: GD.nut_thong_bao != "";
+    property <length> rong_nut: co_nut ? do_chu_nut.preferred-width + Token.co_bt_nho + Token.k1 + 2 * Token.k3 : 0px;
+    // Chữ của nút chỉ để đo bề rộng (nút nằm trong nhánh `if` nên không đo trực tiếp được).
+    do_chu_nut := Text {
+        visible: false;
+        width: 0px;
+        text: GD.nut_thong_bao;
+        font-size: Token.co_nut;
+        font-weight: Token.dam;
+    }
+    width: min(rong_toi_da, chu_tb.preferred-width + 2 * Token.k5 + (co_nut ? rong_nut + Token.k2 : 0px));
+    height: Token.cao_o;
+    border-radius: self.height / 2;
+    background: Token.chu;
+    drop-shadow-color: Token.bong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    chu_tb := Text {
+        x: Token.k5;
+        width: parent.width - 2 * Token.k5 - (root.co_nut ? root.rong_nut + Token.k2 - Token.k5 + Token.k1 : 0px);
+        text: GD.thong_bao;
+        color: Token.mat;
+        font-size: Token.co_nut;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.co_nut: Rectangle {
+        x: parent.width - self.width - Token.k1;
+        y: Token.k1;
+        width: root.rong_nut;
+        height: parent.height - 2 * Token.k1;
+        border-radius: self.height / 2;
+        background: vung_nut.pressed ? Token.nut_tb_nhan : vung_nut.has-hover ? Token.nut_tb_ro : Token.nut_tb;
+        accessible-role: button;
+        accessible-label: GD.nut_thong_bao;
+        HorizontalLayout {
+            y: vung_nut.pressed ? Token.lun : 0px;
+            height: parent.height;
+            padding-left: Token.k3;
+            padding-right: Token.k3;
+            spacing: Token.k1;
+            alignment: center;
+            BieuTuong {
+                ky_hieu: KyHieu.hoan_tac;
+                font-size: Token.co_bt_nho;
+                color: Token.nhan_nhat;
+            }
+
+            Text {
+                text: GD.nut_thong_bao;
+                font-size: Token.co_nut;
+                font-weight: Token.dam;
+                color: Token.nhan_nhat;
+                vertical-alignment: center;
+            }
+        }
+
+        vung_nut := TouchArea {
+            clicked => {
+                GD.bam_nut_thong_bao();
+            }
+        }
+    }
+}

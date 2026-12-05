@@ -1,0 +1,1161 @@
+// Mục "Agent" của khung bên phải: một cửa sổ dòng lệnh đã định dạng, nối thẳng với CLI thật
+// (Claude Code `claude` hoặc Antigravity `agy`, src/agent_gd.rs, crate agent_lon).
+//
+// Từ trên xuống: đầu khung (CLI, mức quyền, mô hình, thư mục làm việc); việc làm ngay trong máy
+// (bộ quy tắc: Chuẩn hoá tên, Đồng bộ tên, Dọn rác; có xem trước và hoàn tác); bản ghi cuộn
+// (lời gửi "❯", chữ trả lời chạy dần có định dạng, khối công cụ "▶ Bash: lệnh" với kết quả thu
+// gọn, bị từ chối, lỗi, chân lượt); ô nhập kiểu dòng lệnh (Enter gửi, Shift+Enter xuống dòng,
+// ↑/↓ câu cũ, Esc / Ctrl+C dừng).
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { Chip, NutBieuTuong, NutVien, VienBao } from "co_ban.slint";
+import { GoiY } from "goi_y.slint";
+import { BuocGD, GD } from "trang_thai.slint";
+import { AG, KhoiGD, DoanGD } from "agent_tt.slint";
+
+component ChipViec inherits Chip {
+    in property <int> viec;
+    goi_y: @tr("Applies to the selected items, or to the whole open folder if nothing is selected. With preview and undo.");
+    bam => {
+        GD.chay_quy_tac(self.viec);
+    }
+}
+
+// Một bước của kế hoạch: tên cũ, tên mới (hoặc nơi đến), lý do. Bước chưa
+// chắc tô vàng, bước xung đột tô đỏ; nút x để bỏ bước.
+component DongBuoc inherits Rectangle {
+    in property <BuocGD> buoc;
+    callback bo();
+    property <bool> xung_dot: buoc.xung_dot != "";
+    property <color> mau_nhan: xung_dot ? Token.nguy : buoc.khong_chac ? Token.luu_y : Token.chu_2;
+    height: Token.cao_buoc;
+    border-radius: Token.bo_28;
+    background: xung_dot ? Token.nguy_nhat : buoc.khong_chac ? Token.luu_y_nhat : Token.mat;
+    HorizontalLayout {
+        padding-left: Token.k2;
+        padding-right: Token.k1;
+        padding-top: Token.k1;
+        padding-bottom: Token.k1;
+        spacing: Token.k2;
+        VerticalLayout {
+            alignment: center;
+            BieuTuong {
+                width: Token.k5;
+                ky_hieu: root.buoc.kieu == 0 ? KyHieu.doi_ten : root.buoc.kieu == 1 ? KyHieu.chuyen : root.buoc.kieu == 2 ? KyHieu.thu_muc : root.buoc.kieu == 4 ? KyHieu.chep : root.buoc.kieu == 5 ? KyHieu.tai_lieu : KyHieu.xoa;
+                font-size: Token.co_bt_nho;
+                color: root.mau_nhan;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.buoc.truoc;
+                font-size: Token.co_nut;
+                color: Token.chu;
+                overflow: elide;
+            }
+
+            if root.buoc.sau != "": Text {
+                text: "→ " + root.buoc.sau;
+                font-size: Token.co_nut;
+                font-weight: Token.dam;
+                color: root.xung_dot ? Token.nguy : Token.nhan;
+                overflow: elide;
+            }
+            Text {
+                text: root.xung_dot ? @tr("Conflict: {}", root.buoc.xung_dot) : root.buoc.khong_chac ? @tr("Uncertain: {}", root.buoc.ly_do) : root.buoc.ly_do;
+                font-size: Token.co_nhan;
+                color: root.xung_dot || root.buoc.khong_chac ? root.mau_nhan : Token.chu_3;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            NutBieuTuong {
+                width: Token.cao_nho;
+                height: Token.cao_nho;
+                ky_hieu: KyHieu.huy;
+                co: Token.co_bt_nho;
+                goi_y: @tr("Remove this step from the plan");
+                bam => {
+                    root.bo();
+                }
+            }
+        }
+    }
+}
+
+// Kế hoạch của bộ quy tắc (xem trước từng bước rồi mới làm). Chỉ hiện khi có kế hoạch.
+component TheKeHoach inherits Rectangle {
+    border-radius: Token.bo_the;
+    background: Token.mat_2;
+    VerticalLayout {
+        padding: Token.k3;
+        spacing: Token.k2;
+        HorizontalLayout {
+            spacing: Token.k2;
+            Text {
+                horizontal-stretch: 1;
+                text: GD.ten_ke_hoach;
+                font-size: Token.co_nut;
+                font-weight: Token.dam;
+                color: Token.chu;
+                overflow: elide;
+            }
+
+            Text {
+                text: @tr("{n} step" | "{n} steps" % GD.buoc_ke_hoach.length);
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+            }
+        }
+
+        if GD.so_khong_chac > 0 || GD.so_xung_dot > 0: HorizontalLayout {
+            spacing: Token.k2;
+            alignment: start;
+            if GD.so_xung_dot > 0: VienBao {
+                chu: @tr("{n} conflict" | "{n} conflicts" % GD.so_xung_dot);
+                mau_cham: Token.nguy;
+                nen: Token.nguy_nhat;
+                mau_chu: Token.nguy;
+            }
+            if GD.so_khong_chac > 0: VienBao {
+                chu: @tr("{} uncertain", GD.so_khong_chac);
+                mau_cham: Token.luu_y;
+                nen: Token.luu_y_nhat;
+                mau_chu: Token.luu_y;
+            }
+        }
+
+        if GD.buoc_ke_hoach.length > 0: ListView {
+            preferred-height: min(Token.cao_ds_buoc, GD.buoc_ke_hoach.length * (Token.cao_buoc + Token.khe));
+            max-height: self.preferred-height;
+            min-height: Token.cao_buoc + Token.khe;
+            for buoc[i] in GD.buoc_ke_hoach: VerticalLayout {
+                padding-bottom: Token.khe;
+                DongBuoc {
+                    buoc: buoc;
+                    bo => {
+                        GD.bo_buoc(i);
+                    }
+                }
+            }
+        }
+
+        if GD.ghi_chu_ke_hoach != "": Text {
+            text: GD.ghi_chu_ke_hoach;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: Token.k2;
+            alignment: end;
+            NutVien {
+                chu: @tr("Cancel");
+                kieu: 3;
+                goi_y: @tr("Discard this plan and do nothing");
+                bam => {
+                    GD.huy_ke_hoach();
+                }
+            }
+
+            NutVien {
+                chu: @tr("Run");
+                kieu: 0;
+                mo: GD.buoc_ke_hoach.length == 0 || GD.so_xung_dot > 0 || GD.viec_quy_tac != "";
+                goi_y: GD.so_xung_dot > 0 ? @tr("Some steps conflict: remove them before running") : @tr("Run the steps above (asks again before running)");
+                bam => {
+                    GD.lam_ke_hoach();
+                }
+            }
+        }
+    }
+}
+
+// Chữ đơn cách chọn và chép được (khối mã, kết quả công cụ).
+component ChuMa inherits TextInput {
+    read-only: true;
+    single-line: false;
+    wrap: word-wrap;
+    font-family: Token.phong_ma;
+    font-size: Token.co_nhan;
+    selection-background-color: Token.boi_den;
+    selection-foreground-color: Token.chu;
+}
+
+// Nút chữ nhỏ (liên kết) trong bản ghi: "Hiện thêm", "Cho phép"...
+component LienKetNho inherits Rectangle {
+    in property <string> chu;
+    in property <color> mau: Token.nhan;
+    callback bam();
+    height: chu_lk.preferred-height + Token.k1;
+    width: chu_lk.preferred-width;
+    accessible-role: button;
+    accessible-label: chu;
+    chu_lk := Text {
+        text: root.chu;
+        font-size: Token.co_nhan;
+        color: vung.has-hover ? Token.nhan_dam : root.mau;
+        vertical-alignment: center;
+    }
+
+    vung := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// Các đoạn của một khối chữ: chữ có định dạng (chọn được, Ctrl+C) hoặc mã trên nền riêng.
+component CacDoan inherits VerticalLayout {
+    in property <[DoanGD]> doan;
+    in property <color> mau: Token.chu;
+    spacing: Token.k2;
+    for d in root.doan: VerticalLayout {
+        if !d.ma: StyledText {
+            text: d.chu;
+            default-color: root.mau;
+            default-font-size: Token.co_nut;
+            default-font-family: Token.phong_chu;
+            link-color: Token.nhan;
+            selectable: true;
+            selection-background-color: Token.boi_den;
+            selection-foreground-color: Token.chu;
+        }
+        if d.ma: Rectangle {
+            border-radius: Token.bo_28;
+            background: Token.mat_3;
+            VerticalLayout {
+                padding: Token.k2;
+                spacing: Token.khe;
+                if d.ngon_ngu != "": Text {
+                    text: d.ngon_ngu;
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                }
+                ChuMa {
+                    text: d.tho;
+                    color: Token.chu;
+                }
+            }
+        }
+    }
+}
+
+// Một khối của bản ghi.
+component KhoiAgent inherits VerticalLayout {
+    in property <KhoiGD> k;
+    in property <int> i;
+    property <color> mau_cong_cu: k.loi ? Token.nguy : k.dang_chay ? Token.nhan : Token.chu_2;
+    spacing: Token.k1;
+
+    // Lời người dùng: "❯ câu đã gửi".
+    if k.kieu == 0: HorizontalLayout {
+        spacing: Token.k2;
+        padding-top: Token.k2;
+        Text {
+            text: "❯";
+            font-family: Token.phong_ma;
+            font-size: Token.co_nut;
+            font-weight: Token.dam;
+            color: Token.nhan;
+        }
+
+        ChuMa {
+            horizontal-stretch: 1;
+            text: root.k.tieu_de;
+            font-size: Token.co_nut;
+            font-weight: Token.dam;
+            color: Token.chu;
+        }
+    }
+
+    // Trả lời: các đoạn, nút chép.
+    if k.kieu == 1: HorizontalLayout {
+        spacing: Token.k1;
+        CacDoan {
+            horizontal-stretch: 1;
+            doan: root.k.doan;
+        }
+
+        VerticalLayout {
+            alignment: start;
+            NutBieuTuong {
+                width: Token.cao_nho;
+                height: Token.cao_nho;
+                ky_hieu: KyHieu.chep;
+                co: Token.co_bt_nho;
+                goi_y: @tr("Copy answer");
+                bam => {
+                    AG.sao_chep(root.i);
+                }
+            }
+        }
+    }
+
+    // Công cụ: "▶ Bash: lệnh", kết quả thu gọn, mở rộng được.
+    if k.kieu == 2: VerticalLayout {
+        spacing: Token.khe;
+        HorizontalLayout {
+            spacing: Token.k1;
+            Text {
+                text: root.k.dang_chay ? "◌" : "▶";
+                font-family: Token.phong_ma;
+                font-size: Token.co_nhan;
+                color: root.mau_cong_cu;
+            }
+
+            ChuMa {
+                horizontal-stretch: 1;
+                text: root.k.tom_tat == "" ? root.k.tieu_de : root.k.tieu_de + ": " + root.k.tom_tat;
+                color: root.mau_cong_cu;
+            }
+
+            NutBieuTuong {
+                width: Token.cao_nho;
+                height: Token.cao_nho;
+                ky_hieu: KyHieu.chep;
+                co: Token.co_bt_nho;
+                goi_y: @tr("Copy command and output");
+                bam => {
+                    AG.sao_chep(root.i);
+                }
+            }
+        }
+
+        if root.k.ket_qua != "": Rectangle {
+            border-radius: Token.bo_28;
+            background: Token.mat_2;
+            VerticalLayout {
+                padding-left: Token.k2;
+                padding-right: Token.k2;
+                padding-top: Token.k1;
+                padding-bottom: Token.k1;
+                ChuMa {
+                    text: root.k.ket_qua;
+                    color: root.k.loi ? Token.nguy : Token.chu_3;
+                }
+            }
+        }
+        if root.k.con_an > 0 || root.k.mo_rong: HorizontalLayout {
+            alignment: start;
+            LienKetNho {
+                chu: root.k.mo_rong ? @tr("Show less") : @tr("Show {n} more line" | "Show {n} more lines" % root.k.con_an);
+                bam => {
+                    AG.dao_mo_rong(root.i);
+                }
+            }
+        }
+    }
+
+    // Bị từ chối vì mức quyền: nói mức nào cho phép, bấm để đổi.
+    if k.kieu == 3: Rectangle {
+        border-radius: Token.bo_28;
+        background: Token.luu_y_nhat;
+        VerticalLayout {
+            padding: Token.k2;
+            spacing: Token.k1;
+            HorizontalLayout {
+                spacing: Token.k2;
+                BieuTuong {
+                    width: Token.k4;
+                    ky_hieu: KyHieu.chan;
+                    font-size: Token.co_bt_nho;
+                    color: Token.luu_y;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Blocked: {}", root.k.tom_tat == "" ? root.k.tieu_de : root.k.tieu_de + ": " + root.k.tom_tat);
+                    font-size: Token.co_nut;
+                    font-weight: Token.dam;
+                    color: Token.luu_y;
+                    wrap: word-wrap;
+                }
+            }
+
+            Text {
+                text: @tr("The current level doesn't allow this. Requires “{}”.", root.k.ten_muc_can);
+                font-size: Token.co_nhan;
+                color: Token.chu_2;
+                wrap: word-wrap;
+            }
+            if root.k.muc_can > AG.quyen: HorizontalLayout {
+                alignment: start;
+                LienKetNho {
+                    chu: @tr("Switch to “{}” (then resend the prompt)", root.k.ten_muc_can);
+                    bam => {
+                        AG.dat_quyen(root.k.muc_can);
+                    }
+                }
+            }
+        }
+    }
+
+    // CLI xin phép dùng công cụ (như terminal hỏi "Cho phép…?"): chờ người dùng bấm.
+    if k.kieu == 7: Rectangle {
+        border-radius: Token.bo_28;
+        background: root.k.dang_chay ? Token.luu_y_nhat : transparent;
+        border-width: root.k.dang_chay ? 0 : 1px;
+        border-color: Token.vien;
+        VerticalLayout {
+            padding: Token.k2;
+            spacing: Token.k1;
+            HorizontalLayout {
+                spacing: Token.k2;
+                BieuTuong {
+                    width: Token.k4;
+                    ky_hieu: KyHieu.hoi;
+                    font-size: Token.co_bt_nho;
+                    color: root.k.dang_chay ? Token.luu_y : Token.chu_2;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: (root.k.dang_chay ? @tr("Allow {}?", root.k.tieu_de) : @tr("Permission request: {}", root.k.tieu_de)) + (root.k.tra_loi == "" ? "" : "  ·  " + root.k.tra_loi);
+                    font-size: Token.co_nut;
+                    font-weight: Token.dam;
+                    color: root.k.dang_chay ? Token.luu_y : Token.chu_2;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.k.tom_tat != "": ChuMa {
+                text: root.k.tom_tat;
+                color: Token.chu;
+            }
+            if root.k.ket_qua != "" && root.k.dang_chay: Text {
+                text: root.k.ket_qua;
+                font-size: Token.co_nhan;
+                color: Token.chu_2;
+                wrap: word-wrap;
+            }
+            if root.k.dang_chay: HorizontalLayout {
+                spacing: Token.k2;
+                alignment: start;
+                NutVien {
+                    chu: @tr("Allow");
+                    kieu: 0;
+                    bam => {
+                        AG.tra_loi_quyen(root.i, 1);
+                    }
+                }
+
+                if root.k.mo_rong: NutVien {
+                    chu: @tr("Allow for this session");
+                    goi_y: @tr("Don't ask again for similar actions until the session closes (not saved to Claude Code's settings)");
+                    bam => {
+                        AG.tra_loi_quyen(root.i, 2);
+                    }
+                }
+                NutVien {
+                    chu: @tr("Deny");
+                    bam => {
+                        AG.tra_loi_quyen(root.i, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    // Lỗi.
+    if k.kieu == 4: Rectangle {
+        border-radius: Token.bo_28;
+        background: Token.nguy_nhat;
+        VerticalLayout {
+            padding: Token.k2;
+            spacing: Token.k1;
+            HorizontalLayout {
+                spacing: Token.k2;
+                BieuTuong {
+                    width: Token.k4;
+                    ky_hieu: KyHieu.canh_bao;
+                    font-size: Token.co_bt_nho;
+                    color: Token.nguy;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.k.tieu_de;
+                    font-size: Token.co_nut;
+                    font-weight: Token.dam;
+                    color: Token.nguy;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.k.ket_qua != "": ChuMa {
+                text: root.k.ket_qua;
+                color: Token.nguy;
+            }
+        }
+    }
+
+    // Thông báo của ứng dụng.
+    if k.kieu == 5: Rectangle {
+        border-radius: Token.bo_28;
+        border-width: Token.net;
+        border-color: Token.vien;
+        VerticalLayout {
+            padding: Token.k2;
+            spacing: Token.k1;
+            if root.k.tieu_de != "": HorizontalLayout {
+                spacing: Token.k2;
+                BieuTuong {
+                    width: Token.k4;
+                    ky_hieu: KyHieu.thong_tin;
+                    font-size: Token.co_bt_nho;
+                    color: Token.chu_3;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.k.tieu_de;
+                    font-size: Token.co_nut;
+                    font-weight: Token.dam;
+                    color: Token.chu_2;
+                    wrap: word-wrap;
+                }
+            }
+            CacDoan {
+                doan: root.k.doan;
+                mau: Token.chu_2;
+            }
+        }
+    }
+
+    // Chân lượt: giờ, thời gian, token, chi phí.
+    if k.kieu == 6: HorizontalLayout {
+        padding-bottom: Token.k1;
+        spacing: Token.k2;
+        Rectangle {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: Token.net;
+                    background: Token.vien;
+                }
+            }
+        }
+
+        Text {
+            text: root.k.tieu_de;
+            font-size: Token.co_nhan;
+            color: root.k.loi ? Token.nguy : Token.chu_3;
+        }
+    }
+}
+
+// Một mục của bảng chọn nhỏ (CLI, mức quyền).
+component MucChon inherits Rectangle {
+    in property <string> chu;
+    in property <string> mo_ta;
+    in property <bool> chon;
+    in property <color> mau: Token.chu;
+    callback bam();
+    height: noi.preferred-height;
+    border-radius: Token.bo_28;
+    background: vung.has-hover ? Token.ro : transparent;
+    noi := HorizontalLayout {
+        padding: Token.k2;
+        spacing: Token.k2;
+        BieuTuong {
+            width: Token.k4;
+            ky_hieu: root.chon ? KyHieu.dau_chon : "";
+            font-size: Token.co_bt_nho;
+            color: Token.nhan;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text {
+                text: root.chu;
+                font-size: Token.co_nut;
+                font-weight: root.chon ? Token.dam : Token.thuong;
+                color: root.mau;
+            }
+
+            if root.mo_ta != "": Text {
+                text: root.mo_ta;
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// Viên bấm được ở đầu khung (CLI, mức quyền): chữ + mũi tên xuống.
+component VienChon inherits Rectangle {
+    in property <string> chu;
+    in property <string> goi_y;
+    in property <color> mau_chu: Token.chu;
+    in property <brush> nen: Token.mat;
+    callback bam();
+    height: Token.cao_nho;
+    width: noi.preferred-width;
+    border-radius: self.height / 2;
+    border-width: Token.net;
+    border-color: Token.vien_dam;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : root.nen;
+    accessible-role: button;
+    accessible-label: chu;
+    noi := HorizontalLayout {
+        padding-left: Token.k2;
+        padding-right: Token.k1 + Token.khe;
+        spacing: Token.k1;
+        Text {
+            text: root.chu;
+            font-size: Token.co_nhan;
+            color: root.mau_chu;
+            vertical-alignment: center;
+        }
+
+        BieuTuong {
+            ky_hieu: KyHieu.xuong_nho;
+            font-size: Token.co_bt_nho;
+            color: root.mau_chu;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.goi_y);
+            }
+        }
+    }
+}
+
+export component KhungAgent inherits VerticalLayout {
+    // Màu của mức quyền: chỉ đọc tốt, sửa tệp lưu ý, toàn quyền nguy.
+    property <color> mau_quyen: AG.quyen == 0 ? Token.tot : AG.quyen == 1 ? Token.luu_y : Token.nguy;
+    property <brush> nen_quyen: AG.quyen == 0 ? Token.tot_nhat : AG.quyen == 1 ? Token.luu_y_nhat : Token.nguy_nhat;
+    property <string> ten_quyen: AG.quyen == 0 ? @tr("Read-only") : AG.quyen == 1 ? @tr("Edit files") : @tr("Full access");
+    property <bool> dang_chay: AG.pha == 2 || AG.pha == 4;
+    spacing: Token.k2;
+
+    // ----- Đầu khung -----
+    HorizontalLayout {
+        height: Token.cao_chip;
+        spacing: Token.k2;
+        BieuTuong {
+            ky_hieu: KyHieu.dong_lenh;
+            color: Token.nhan;
+            width: Token.co_bt;
+        }
+
+        Text {
+            text: "Agent";
+            font-family: Token.phong_tieu_de;
+            font-size: Token.co_khoi;
+            font-weight: Token.dam;
+            color: Token.chu;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            VienBao {
+                chu: AG.trang_thai;
+                mau_cham: AG.pha == 3 ? Token.tot : AG.pha == 5 ? Token.nguy : root.dang_chay ? Token.nhan : Token.chu_3;
+                mau_chu: AG.pha == 5 ? Token.nguy : Token.chu_2;
+            }
+        }
+    }
+
+    // CLI, mức quyền, mô hình.
+    HorizontalLayout {
+        spacing: Token.k2;
+        alignment: start;
+        nut_noi := VienChon {
+            chu: AG.ten != "" ? AG.ten : @tr("No CLI selected");
+            goi_y: @tr("Change CLI (/claude, /anti)");
+            bam => {
+                bang_noi.show();
+            }
+        }
+
+        nut_quyen := VienChon {
+            chu: root.ten_quyen;
+            mau_chu: root.mau_quyen;
+            nen: root.nen_quyen;
+            goi_y: @tr("Session permission level (/quyen)");
+            bam => {
+                bang_quyen.show();
+            }
+        }
+
+        bang_noi := PopupWindow {
+            x: nut_noi.x;
+            y: nut_noi.y + nut_noi.height + Token.k1;
+            width: Token.rong_bang_chon;
+            Rectangle {
+                border-radius: Token.bo_the;
+                background: Token.mat;
+                border-width: Token.net;
+                border-color: Token.vien;
+                drop-shadow-color: Token.bong;
+                drop-shadow-offset-y: Token.bong_y;
+                drop-shadow-blur: Token.bong_mo;
+                VerticalLayout {
+                    padding: Token.k1;
+                    MucChon {
+                        chu: "Claude Code";
+                        mo_ta: AG.co_claude ? "claude" : @tr("Not found on this PC");
+                        chon: AG.chon == 0;
+                        bam => {
+                            AG.doi_noi(0);
+                        }
+                    }
+
+                    MucChon {
+                        chu: "Antigravity";
+                        mo_ta: AG.co_agy ? "agy" : @tr("Not found on this PC");
+                        chon: AG.chon == 1;
+                        bam => {
+                            AG.doi_noi(1);
+                        }
+                    }
+                }
+            }
+        }
+
+        bang_quyen := PopupWindow {
+            x: nut_quyen.x;
+            y: nut_quyen.y + nut_quyen.height + Token.k1;
+            width: Token.rong_bang_chon;
+            Rectangle {
+                border-radius: Token.bo_the;
+                background: Token.mat;
+                border-width: Token.net;
+                border-color: Token.vien;
+                drop-shadow-color: Token.bong;
+                drop-shadow-offset-y: Token.bong_y;
+                drop-shadow-blur: Token.bong_mo;
+                VerticalLayout {
+                    padding: Token.k1;
+                    MucChon {
+                        chu: @tr("Read-only");
+                        mo_ta: @tr("Read and search. No edits, no commands.");
+                        chon: AG.quyen == 0;
+                        mau: Token.tot;
+                        bam => {
+                            AG.dat_quyen(0);
+                        }
+                    }
+
+                    MucChon {
+                        chu: @tr("Edit files");
+                        mo_ta: @tr("Edit files in the working folder; no commands.");
+                        chon: AG.quyen == 1;
+                        mau: Token.luu_y;
+                        bam => {
+                            AG.dat_quyen(1);
+                        }
+                    }
+
+                    MucChon {
+                        chu: @tr("Full access");
+                        mo_ta: @tr("All tools, including running commands. Asks for confirmation.");
+                        chon: AG.quyen == 2;
+                        mau: Token.nguy;
+                        bam => {
+                            AG.dat_quyen(2);
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: AG.mo_hinh != "" ? AG.mo_hinh : @tr("default model");
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Thư mục làm việc của phiên.
+    HorizontalLayout {
+        spacing: Token.k1;
+        BieuTuong {
+            width: Token.k4;
+            ky_hieu: KyHieu.thu_muc;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_3;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: chu_tm.preferred-height;
+            chu_tm := Text {
+                width: parent.width;
+                text: AG.thu_muc;
+                font-size: Token.co_nhan;
+                color: Token.chu_2;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                changed has-hover => {
+                    if (self.has-hover) {
+                        GoiY.bat(AG.thu_muc_day_du, parent.absolute-position.x + parent.width / 2, parent.absolute-position.y + parent.height);
+                    } else {
+                        GoiY.tat(AG.thu_muc_day_du);
+                    }
+                }
+            }
+        }
+    }
+
+    // Đang xem thư mục khác thư mục của phiên.
+    if AG.thu_muc_xem != "": Rectangle {
+        border-radius: Token.bo_28;
+        background: Token.nhan_nhat;
+        HorizontalLayout {
+            padding: Token.k2;
+            spacing: Token.k2;
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Viewing: {}. The session stays in the folder above.", AG.thu_muc_xem);
+                font-size: Token.co_nhan;
+                color: Token.chu;
+                wrap: word-wrap;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                LienKetNho {
+                    chu: @tr("Switch (/cd)");
+                    bam => {
+                        AG.chuyen_thu_muc();
+                    }
+                }
+            }
+        }
+    }
+
+    // ----- Việc làm ngay trong máy (bộ quy tắc: xem trước, hoàn tác) -----
+    if GD.co_ke_hoach: TheKeHoach { }
+    if !GD.co_ke_hoach: HorizontalLayout {
+        spacing: Token.k2;
+        alignment: start;
+        ChipViec {
+            chu: @tr("Normalize names");
+            viec: 0;
+        }
+
+        ChipViec {
+            chu: @tr("Sync names");
+            viec: 1;
+        }
+
+        ChipViec {
+            chu: @tr("Clean up");
+            viec: 2;
+        }
+
+        if GD.lan_lam_truoc != "": NutBieuTuong {
+            width: Token.cao_chip;
+            height: Token.cao_chip;
+            ky_hieu: KyHieu.hoan_tac;
+            co: Token.co_bt_nho;
+            goi_y: @tr("Undo: {}", GD.lan_lam_truoc);
+            mo: GD.viec_quy_tac != "";
+            bam => {
+                GD.hoan_tac();
+            }
+        }
+    }
+
+    // ----- Bản ghi -----
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: Token.cao_buoc;
+        border-radius: Token.bo_the;
+        background: Token.mat;
+        border-width: Token.net;
+        border-color: Token.vien;
+        clip: true;
+        cuon := ScrollView {
+            // Đang bám đáy: chữ mới thì tự cuộn xuống; người dùng cuộn lên thì thôi.
+            property <bool> bam_day: true;
+            content-height: ban_ghi.preferred-height;
+            content-width: self.visible-width;
+            changed content-height => {
+                if (self.bam_day) {
+                    self.content-y = min(0px, self.visible-height - self.content-height);
+                }
+            }
+            changed content-y => {
+                self.bam_day = self.content-y <= self.visible-height - self.content-height + Token.k6;
+            }
+            ban_ghi := VerticalLayout {
+                width: cuon.visible-width;
+                padding: Token.k2;
+                spacing: Token.k2;
+                if AG.khoi.length == 0: Text {
+                    text: AG.pha == 0 ? @tr("The agent is off. Turn it on in Settings › Agent, or type /claude or /anti.") : @tr("Type a prompt for {} below. /giup shows local commands and permission levels.", AG.ten != "" ? AG.ten : "agent");
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                    wrap: word-wrap;
+                }
+                for k[i] in AG.khoi: KhoiAgent {
+                    k: k;
+                    i: i;
+                }
+            }
+        }
+
+        // Đã cuộn lên: nút về cuối.
+        if !cuon.bam_day: Rectangle {
+            x: parent.width - self.width - Token.k2;
+            y: parent.height - self.height - Token.k2;
+            width: Token.cao_nut;
+            height: Token.cao_nut;
+            border-radius: self.width / 2;
+            background: Token.nhan;
+            BieuTuong {
+                ky_hieu: KyHieu.xuong_nho;
+                font-size: Token.co_bt_nho;
+                color: Token.chu_tren_nhan;
+            }
+
+            TouchArea {
+                clicked => {
+                    cuon.content-y = min(0px, cuon.visible-height - cuon.content-height);
+                    cuon.bam_day = true;
+                }
+            }
+        }
+    }
+
+    // ----- Xác nhận bật Toàn quyền -----
+    if AG.hoi_toan_quyen: Rectangle {
+        border-radius: Token.bo_the;
+        background: Token.mat;
+        border-width: Token.net;
+        border-color: Token.nguy;
+        vertical-stretch: 0;
+        VerticalLayout {
+            alignment: start;
+            padding: Token.k3;
+            spacing: Token.k2;
+            // Biểu tượng cảnh báo cùng dòng với tiêu đề; dòng cao đúng một hàng chữ
+            // (không để phông biểu tượng kéo cao dòng, tạo khoảng trống dưới tiêu đề).
+            HorizontalLayout {
+                spacing: Token.k2;
+                vertical-stretch: 0;
+                height: Token.cao_nho;
+                BieuTuong {
+                    width: Token.k4;
+                    height: Token.cao_nho;
+                    ky_hieu: KyHieu.canh_bao;
+                    font-size: Token.co_bt_nho;
+                    color: Token.nguy;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    height: Token.cao_nho;
+                    vertical-alignment: center;
+                    text: @tr("Turn on Full access for this session?");
+                    font-size: Token.co_nut;
+                    font-weight: Token.dam;
+                    color: Token.nguy;
+                }
+            }
+
+            Text {
+                text: @tr("The CLI will run any command and edit or delete files without asking, even outside the folder you're viewing. There is no undo. Only turn this on if you trust the task you're about to give. This level isn't remembered: reopening the app returns to the default level.");
+                font-size: Token.co_nhan;
+                color: Token.chu;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: Token.k2;
+                alignment: end;
+                NutVien {
+                    chu: @tr("Not now");
+                    kieu: 1;
+                    bam => {
+                        AG.xac_nhan_toan_quyen(false);
+                    }
+                }
+
+                NutVien {
+                    chu: @tr("Turn on Full access");
+                    kieu: 2;
+                    bam => {
+                        AG.xac_nhan_toan_quyen(true);
+                    }
+                }
+            }
+        }
+    }
+
+    // ----- Ô nhập kiểu dòng lệnh -----
+    phim := FocusScope {
+        capture-key-pressed(su_kien) => {
+            if (su_kien.text == Key.Return && !su_kien.modifiers.shift && !su_kien.modifiers.control && !su_kien.modifiers.alt) {
+                if (nhap.preedit-text != "") {
+                    return reject;
+                }
+                AG.gui(AG.nhap);
+                return accept;
+            }
+            if (su_kien.text == Key.Escape && root.dang_chay) {
+                AG.dung();
+                return accept;
+            }
+            if (su_kien.modifiers.control && !su_kien.modifiers.shift && (su_kien.text == "c" || su_kien.text == "C") && root.dang_chay && !nhap.co_chon) {
+                AG.dung();
+                return accept;
+            }
+            if (!su_kien.modifiers.shift && !su_kien.modifiers.control && (su_kien.text == Key.UpArrow || su_kien.text == Key.DownArrow)) {
+                // Rust trả "\u{1}" khi không đổi (ô nhiều dòng: để mũi tên di con trỏ).
+                let moi = AG.lich_su(su_kien.text == Key.UpArrow ? -1 : 1, AG.nhap);
+                if (moi == "\u{1}") {
+                    return reject;
+                }
+                AG.nhap = moi;
+                nhap.set-selection-offsets(999999999, 999999999);
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            border-radius: Token.bo_nut;
+            border-width: nhap.has-focus ? Token.vien_chon : Token.net;
+            border-color: nhap.has-focus ? Token.nhan : Token.vien;
+            background: Token.mat;
+            HorizontalLayout {
+                padding-left: Token.k3;
+                padding-right: Token.k1;
+                padding-top: Token.k1;
+                padding-bottom: Token.k1;
+                spacing: Token.k2;
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: Token.k1 + Token.khe;
+                    Text {
+                        text: "❯";
+                        font-family: Token.phong_ma;
+                        font-size: Token.co_than;
+                        font-weight: Token.dam;
+                        color: AG.pha == 0 ? Token.chu_3 : Token.nhan;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-height: Token.cao_o - 2 * Token.k1;
+                    max-height: Token.cao_nhap_toi_da;
+                    preferred-height: nhap.preferred-height + 2 * Token.k1;
+                    clip: true;
+                    if AG.nhap == "" && nhap.preedit-text == "": Text {
+                        x: 0;
+                        y: Token.k1 + Token.khe;
+                        width: parent.width;
+                        text: AG.pha == 0 ? @tr("The agent is off") : @tr("Type a prompt, or /giup");
+                        color: Token.chu_3;
+                        font-size: Token.co_than;
+                        overflow: elide;
+                    }
+                    nhap := TextInput {
+                        property <bool> co_chon: self.anchor-position-byte-offset != self.cursor-position-byte-offset;
+                        x: 0;
+                        y: Token.k1 + Token.khe;
+                        width: parent.width;
+                        text <=> AG.nhap;
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-size: Token.co_than;
+                        color: Token.chu;
+                        selection-background-color: Token.boi_den;
+                        selection-foreground-color: Token.chu;
+                        accessible-label: @tr("Prompt for the agent");
+                        changed has-focus => {
+                            if (self.has-focus) {
+                                AG.mo_san_phien();
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: end;
+                    // Đang chạy: nút Dừng; không thì nút Gửi.
+                    Rectangle {
+                        width: Token.cao_chip;
+                        height: Token.cao_chip;
+                        border-radius: self.width / 2;
+                        background: root.dang_chay ? (vung_gui.pressed ? Token.nguy.darker(0.2) : Token.nguy) : (vung_gui.pressed ? Token.nhan_dam : Token.nhan);
+                        accessible-role: button;
+                        accessible-label: root.dang_chay ? @tr("Stop") : @tr("Send");
+                        BieuTuong {
+                            y: (parent.height - self.height) / 2 + (vung_gui.pressed ? Token.lun : 0px);
+                            ky_hieu: root.dang_chay ? KyHieu.dung : KyHieu.gui;
+                            font-size: Token.co_bt_nho;
+                            color: Token.chu_tren_nhan;
+                        }
+
+                        vung_gui := TouchArea {
+                            clicked => {
+                                if (root.dang_chay) {
+                                    AG.dung();
+                                } else {
+                                    AG.gui(AG.nhap);
+                                }
+                            }
+                            changed has-hover => {
+                                if (self.has-hover) {
+                                    GoiY.bat(root.dang_chay ? @tr("Stop the running turn (Esc)") : @tr("Send (Enter)"), parent.absolute-position.x + parent.width / 2, parent.absolute-position.y + parent.height);
+                                } else {
+                                    GoiY.tat(root.dang_chay ? @tr("Stop the running turn (Esc)") : @tr("Send (Enter)"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        text: @tr("Enter to send · Shift+Enter for a new line · ↑↓ history · Esc to stop · /giup");
+        font-size: Token.co_nhan;
+        color: Token.chu_3;
+        overflow: elide;
+    }
+}

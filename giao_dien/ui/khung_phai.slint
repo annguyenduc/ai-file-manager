@@ -1,0 +1,60 @@
+// Khung bên phải rộng 320 (440 khi ở mục Agent): gộp "Xem trước" và "Agent" làm một, đổi bằng
+// phân đoạn ở đầu khung.
+//
+// Khung không bao giờ đòi cao hơn chỗ có: nội dung nằm trong một Flickable cao
+// đúng bằng khung; cửa sổ thấp (thẻ xác nhận Toàn quyền đang mở…) thì nội dung
+// giữ chiều cao tối thiểu của nó và cuộn bằng con lăn, thanh trạng thái luôn còn.
+// Khi phải cuộn, khung bám đáy (ô nhập, thẻ xác nhận ở dưới cùng) mỗi lần cỡ đổi.
+
+import { Token } from "token.slint";
+import { PhanDoan } from "phan_doan.slint";
+import { GD } from "trang_thai.slint";
+import { AG } from "agent_tt.slint";
+import { KhungXemTruoc } from "khung_xem_truoc.slint";
+import { KhungAgent } from "khung_agent.slint";
+
+export component KhungPhai inherits Rectangle {
+    width: GD.muc_khung_phai == 1 ? Token.rong_khung_agent : Token.rong_khung_phai;
+    // Thẻ xác nhận Toàn quyền vừa mở mà khung đang phải cuộn: cuộn xuống đáy để thấy thẻ.
+    property <bool> hoi_toan_quyen: AG.hoi_toan_quyen;
+    changed hoi_toan_quyen => {
+        cuon.ve_day();
+    }
+    cuon := Flickable {
+        function ve_day() {
+            self.content-y = min(0px, self.height - self.content-height);
+        }
+        // Chỉ con lăn (không kéo bằng chuột, để kéo bôi chữ trong khung vẫn chạy).
+        interactive: false;
+        content-width: self.width;
+        content-height: max(self.height, noi.min-height);
+        changed content-height => {
+            self.ve_day();
+        }
+        changed height => {
+            self.ve_day();
+        }
+        noi := VerticalLayout {
+            width: cuon.width;
+            height: cuon.content-height;
+            padding: Token.k3;
+            padding-top: Token.k2;
+            spacing: Token.k4;
+            PhanDoan {
+                muc: [@tr("Preview"), "Agent"];
+                chon: GD.muc_khung_phai;
+                deu: true;
+                doi(i) => {
+                    GD.muc_khung_phai = i;
+                }
+            }
+
+            if GD.muc_khung_phai == 0: KhungXemTruoc {
+                vertical-stretch: 1;
+            }
+            if GD.muc_khung_phai == 1: KhungAgent {
+                vertical-stretch: 1;
+            }
+        }
+    }
+}

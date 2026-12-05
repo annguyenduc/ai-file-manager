@@ -1,0 +1,25 @@
+# Tiến trình chỉ mục nền quyền cao (chỉ mục nhanh) cho tính năng "tìm cả máy".
+# Bộ cài (bo_cai) chép vào %ProgramFiles%\QuanLyTep và đăng ký tác vụ Task
+# Scheduler chạy nó lúc người dùng đăng nhập (trước đó: thu_nghiem\dang_ky_chi_muc.ps1).
+# Đọc thô MFT hoặc bắt kịp nhật ký USN, theo nhật ký liên tục, trả lời ứng
+# dụng quyền thường qua ống có tên CHỈ ĐỌC.
+[package]
+name = "chi_muc_nen"
+description = "Chỉ mục tên tệp quyền cao: đọc MFT, theo nhật ký USN, trả lời qua ống có tên chỉ đọc."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "quanlytep_chimuc"
+path = "src/main.rs"
+
+[[bin]]
+name = "quanlytep_chimuc_kiem"
+path = "src/bin/kiem.rs"
+
+[dependencies]
+loi = { path = "../loi" }
+tim = { path = "../tim" }
+memchr = "2"

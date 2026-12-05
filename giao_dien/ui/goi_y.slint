@@ -1,0 +1,63 @@
+// Tooltip dùng chung: nút nào được rê chuột thì ghi câu gợi ý và vị trí vào
+// global GoiY; lớp phủ ở cửa sổ hiện tooltip sau một nhịp chờ ngắn.
+
+import { Token } from "token.slint";
+
+export global GoiY {
+    in-out property <string> chu;
+    // Toạ độ trong cửa sổ: giữa mép dưới của nút đang rê.
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <bool> cho;
+    in-out property <bool> hien;
+
+    public function bat(cau: string, giua_x: length, duoi_y: length) {
+        if (cau == "") {
+            return;
+        }
+        self.chu = cau;
+        self.x = giua_x;
+        self.y = duoi_y;
+        self.hien = false;
+        self.cho = true;
+    }
+    public function tat(cau: string) {
+        if (self.chu == cau) {
+            self.cho = false;
+            self.hien = false;
+        }
+    }
+}
+
+// Lớp phủ tooltip, đặt cuối cùng trong cửa sổ để nằm trên mọi thứ.
+export component LopGoiY inherits Rectangle {
+    Timer {
+        interval: 550ms;
+        running: GoiY.cho;
+        triggered => {
+            GoiY.cho = false;
+            GoiY.hien = true;
+        }
+    }
+
+    if GoiY.hien: Rectangle {
+        property <length> rong: chu_gy.preferred-width + 2 * Token.k2;
+        width: rong;
+        height: Token.cao_nho;
+        x: max(Token.k1, min(root.width - rong - Token.k1, GoiY.x - rong / 2));
+        y: GoiY.y + Token.k2 + self.height > root.height ? GoiY.y - 3 * self.height : GoiY.y + Token.k1;
+        border-radius: Token.bo_goi_y;
+        background: Token.mat;
+        border-width: Token.net;
+        border-color: Token.vien_dam;
+        drop-shadow-color: Token.bong;
+        drop-shadow-offset-y: Token.bong_y / 2;
+        drop-shadow-blur: Token.bong_mo / 2;
+        chu_gy := Text {
+            text: GoiY.chu;
+            font-size: Token.co_nhan;
+            color: Token.chu;
+            vertical-alignment: center;
+        }
+    }
+}

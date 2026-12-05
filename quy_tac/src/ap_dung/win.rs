@@ -1,0 +1,562 @@
+//! Lời gọi Windows cho bước ghi đĩa: đổi tên/chuyển không ghi đè, kể cả sang ổ khác.
+//! Tất cả chạy bằng quyền thường.
+//!
+//! Mọi lời gọi Win32 trực tiếp ở đây dùng đường dẫn dạng `\\?\` (tuyệt đối, đã gọn; UNC thành
+//! `\\?\UNC\...`) để không vướng giới hạn 260 ký tự. Phần đọc/ghi qua `std::fs` thì thư viện
+//! chuẩn đã tự đổi sang dạng này khi cần.
+use std::fs;
+use std::io::{self, Read};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+
+use super::TienDo;
+use windows_sys::Win32::Storage::FileSystem::{CopyFileExW, GetVolumePathNameW, MoveFileExW};
+
+/// Cờ của CopyFileExW: đích đã có thì báo lỗi, không ghi đè (COPY_FILE_FAIL_IF_EXISTS).
+const COPY_FILE_FAIL_IF_EXISTS: u32 = 0x1;
+/// Mã lỗi Win32: khác ổ đĩa (MoveFileExW không chép qua ổ khác khi thiếu cờ COPY_ALLOWED).
+const ERROR_NOT_SAME_DEVICE: i32 = 17;
+const ERROR_FILE_EXISTS: i32 = 80;
+const ERROR_ALREADY_EXISTS: i32 = 183;
+/// Cỡ khối khi so nội dung bản chép với nguồn.
+const KHOI_SO: usize = 1 << 20;
+
+fn bat_dau(w: &[u16], tien_to: &str) -> bool {
+    let t: Vec<u16> = tien_to.encode_utf16().collect();
+    w.len() >= t.len() && w[..t.len()] == t[..]
+}
+
+/// Đường dẫn dạng `\\?\` cho lời gọi Win32: tuyệt đối, đã gọn ("." và ".." bỏ, `/` thành `\`),
+/// UNC `\\máy\chia_sẻ\...` thành `\\?\UNC\máy\chia_sẻ\...`. Đường dẫn đã có `\\?\` hay `\\.\` giữ nguyên.
+pub fn dang_dai(p: &Path) -> io::Result<PathBuf> {
+    let w: Vec<u16> = p.as_os_str().encode_wide().collect();
+    if bat_dau(&w, r"\\?\") || bat_dau(&w, r"\\.\") {
+        return Ok(p.to_path_buf());
+    }
+    // std::path::absolute gọi GetFullPathNameW: gọn đường dẫn, nhận được cả đường dẫn dài.
+    let tuyet_doi = std::path::absolute(p)?;
+    let w: Vec<u16> = tuyet_doi.as_os_str().encode_wide().collect();
+    let ra: Vec<u16> = if bat_dau(&w, r"\\?\") || bat_dau(&w, r"\\.\") {
+        w
+    } else if bat_dau(&w, r"\\") {
+        r"\\?\UNC\".encode_utf16().chain(w[2..].iter().copied()).collect()
+    } else {
+        r"\\?\".encode_utf16().chain(w.iter().copied()).collect()
+    };
+    Ok(PathBuf::from(std::ffi::OsString::from_wide(&ra)))
+}
+
+/// Chuỗi UTF-16 kết thúc bằng một ký tự 0.
+fn chuoi_rong(p: &Path) -> Vec<u16> {
+    p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+}
+
+/// Khoá so gốc ổ đĩa: bỏ tiền tố `\\?\` (UNC về `\\`), chữ thường, bỏ `\` ở cuối.
+pub fn khoa_goc_o(s: &str) -> String {
+    let s = if let Some(r) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{}", r)
+    } else {
+        s.strip_prefix(r"\\?\").unwrap_or(s).to_string()
+    };
+    s.trim_end_matches('\\').to_lowercase()
+}
+
+/// Điểm gắn ổ (volume mount point) chứa đường dẫn, theo GetVolumePathNameW.
+/// Đường dẫn chưa có trên đĩa (đích của bước chuyển) thì lùi dần lên thư mục cha.
+pub fn goc_o(p: &Path) -> io::Result<String> {
+    let dai = dang_dai(p)?;
+    let mut thu: Option<&Path> = Some(dai.as_path());
+    let mut loi = None;
+    while let Some(q) = thu {
+        let vao = chuoi_rong(q);
+        let mut ra = vec![0u16; vao.len() + 64];
+        // SAFETY: chuỗi vào kết thúc bằng 0; vùng ra đủ dài (gốc ổ không dài hơn đường dẫn) và sống tới hết lời gọi.
+        let ok = unsafe { GetVolumePathNameW(vao.as_ptr(), ra.as_mut_ptr(), ra.len() as u32) };
+        if ok != 0 {
+            let n = ra.iter().position(|&c| c == 0).unwrap_or(ra.len());
+            return Ok(String::from_utf16_lossy(&ra[..n]));
+        }
+        loi = Some(io::Error::last_os_error());
+        thu = q.parent();
+    }
+    Err(loi.unwrap_or_else(|| io::Error::other(loi::ngon_ngu::tr("couldn't determine the drive", "không xác định được ổ đĩa"))))
+}
+
+/// Hai đường dẫn có cùng một ổ (cùng điểm gắn) không.
+pub fn cung_o(a: &Path, b: &Path) -> io::Result<bool> {
+    Ok(khoa_goc_o(&goc_o(a)?) == khoa_goc_o(&goc_o(b)?))
+}
+
+/// MoveFileExW cờ 0: không ghi đè, không chép qua ổ khác.
+fn doi_ten_cung_o(tu: &Path, den: &Path) -> io::Result<()> {
+    let (a, b) = (chuoi_rong(&dang_dai(tu)?), chuoi_rong(&dang_dai(den)?));
+    // SAFETY: hai chuỗi kết thúc bằng 0 và sống tới hết lời gọi.
+    let ok = unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), 0) };
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// Đổi tên hoặc chuyển. KHÔNG ghi đè: đích đã có thì báo lỗi.
+/// (`std::fs::rename` trên Windows ghi đè đích nên không dùng.)
+/// - Cùng ổ (so bằng GetVolumePathNameW): MoveFileExW như cũ.
+/// - Khác ổ: tệp thì "chép rồi xoá có kiểm" ([`chep_roi_xoa`]); thư mục thì báo chưa hỗ trợ.
+///
+/// Hoàn tác dùng chính hàm này nên cũng chạy được khi khác ổ.
+pub fn doi_ten_khong_de(tu: &Path, den: &Path) -> io::Result<()> {
+    doi_ten_khong_de_td(tu, den, &TienDo::default())
+}
+
+/// Như [`doi_ten_khong_de`], báo tiến độ (khi phải chép sang ổ khác) và huỷ được qua `td`.
+pub fn doi_ten_khong_de_td(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
+    // Không xác định được ổ thì cứ thử MoveFileExW: khác ổ thật thì nó báo ERROR_NOT_SAME_DEVICE.
+    if cung_o(tu, den).unwrap_or(true) {
+        match doi_ten_cung_o(tu, den) {
+            Err(e) if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) => {}
+            r => return r,
+        }
+    }
+    chep_roi_xoa_td(tu, den, &|_| {}, td)
+}
+
+/// Mã lỗi Win32: thao tác bị huỷ (CopyFileExW khi hàm tiến độ trả PROGRESS_CANCEL).
+const ERROR_REQUEST_ABORTED: i32 = 1235;
+const PROGRESS_CONTINUE: u32 = 0;
+const PROGRESS_CANCEL: u32 = 1;
+
+struct NguCanhChep<'a> {
+    td: &'a TienDo,
+    nen: u64,
+}
+
+unsafe extern "system" fn bao_tien_do(
+    _tong: i64,
+    da_chep: i64,
+    _luong: i64,
+    _luong_da_chep: i64,
+    _so_luong: u32,
+    _ly_do: u32,
+    _nguon: windows_sys::Win32::Foundation::HANDLE,
+    _dich: windows_sys::Win32::Foundation::HANDLE,
+    du_lieu: *const core::ffi::c_void,
+) -> u32 {
+    // SAFETY: `du_lieu` là con trỏ tới NguCanhChep sống suốt lời gọi CopyFileExW.
+    let nc = unsafe { &*(du_lieu as *const NguCanhChep) };
+    nc.td.xong.store(nc.nen + da_chep.max(0) as u64, Ordering::Relaxed);
+    // Tạm dừng: đứng chờ ngay trong hàm tiến độ (CopyFileExW đợi theo), tới khi tiếp tục hay huỷ.
+    if nc.td.cho_neu_tam_dung() {
+        PROGRESS_CANCEL
+    } else {
+        PROGRESS_CONTINUE
+    }
+}
+
+fn loi_huy() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, loi::ngon_ngu::tr("canceled as requested", "đã huỷ theo yêu cầu"))
+}
+
+/// Chép một tệp, KHÔNG ghi đè (đích đã có thì báo lỗi), báo tiến độ vào `td` và huỷ được.
+/// Huỷ giữa chừng thì Windows tự xoá bản chép dở.
+pub fn chep_tep(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
+    if td.huy.load(Ordering::Relaxed) {
+        return Err(loi_huy());
+    }
+    let (a, b) = (chuoi_rong(&dang_dai(tu)?), chuoi_rong(&dang_dai(den)?));
+    let nc = NguCanhChep { td, nen: td.xong.load(Ordering::Relaxed) };
+    // SAFETY: hai chuỗi kết thúc bằng 0, `nc` sống tới hết lời gọi; hàm tiến độ chỉ đọc `nc`.
+    let ok = unsafe {
+        CopyFileExW(
+            a.as_ptr(),
+            b.as_ptr(),
+            Some(bao_tien_do),
+            &nc as *const NguCanhChep as *const core::ffi::c_void,
+            std::ptr::null_mut(),
+            COPY_FILE_FAIL_IF_EXISTS,
+        )
+    };
+    if ok == 0 {
+        let e = io::Error::last_os_error();
+        td.xong.store(nc.nen, Ordering::Relaxed);
+        return Err(match e.raw_os_error() {
+            Some(ERROR_REQUEST_ABORTED) => loi_huy(),
+            Some(ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS) => {
+                io::Error::new(io::ErrorKind::AlreadyExists, loi::trf!("\"{}\" already exists; not overwritten", "đã có \"{}\"; không ghi đè", den.display()))
+            }
+            _ => io::Error::new(e.kind(), loi::trf!("couldn't copy to \"{}\": {}", "không chép được sang \"{}\": {}", den.display(), e)),
+        });
+    }
+    let co = fs::metadata(tu).map(|m| m.len()).unwrap_or(0);
+    td.xong.store(nc.nen + co, Ordering::Relaxed);
+    td.them_muc(1);
+    Ok(())
+}
+
+/// (Tổng số byte, số tệp) của tệp hoặc cả cây thư mục (không đi theo liên kết thư mục).
+pub fn dem_cay(p: &Path) -> (u64, u64) {
+    let Ok(md) = fs::symlink_metadata(p) else { return (0, 0) };
+    if !md.is_dir() {
+        return (md.len(), 1);
+    }
+    fs::read_dir(p)
+        .map(|ds| {
+            ds.flatten()
+                .map(|m| if m.file_type().is_ok_and(|t| t.is_symlink() && m.path().is_dir()) { (0, 0) } else { dem_cay(&m.path()) })
+                .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+        })
+        .unwrap_or((0, 0))
+}
+
+/// Cây thư mục có liên kết thư mục (junction, symlink) bên trong không.
+fn co_lien_ket_thu_muc(p: &Path) -> bool {
+    fs::read_dir(p).map(|ds| {
+        ds.flatten().any(|m| match m.file_type() {
+            Ok(t) if t.is_symlink() => m.path().is_dir(),
+            Ok(t) if t.is_dir() => co_lien_ket_thu_muc(&m.path()),
+            _ => false,
+        })
+    })
+    .unwrap_or(false)
+}
+
+/// Danh sách (đường dẫn tương đối viết thường, kích thước, là thư mục) của cả cây, đã sắp.
+fn liet_ke_cay(goc: &Path) -> io::Result<Vec<(String, u64, bool)>> {
+    let mut ra = Vec::new();
+    let mut cho = vec![goc.to_path_buf()];
+    while let Some(tm) = cho.pop() {
+        for m in fs::read_dir(&tm)? {
+            let m = m?;
+            let md = m.metadata()?;
+            let p = m.path();
+            let tuong_doi = p.strip_prefix(goc).map(|r| r.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if md.is_dir() {
+                ra.push((tuong_doi, 0, true));
+                cho.push(p);
+            } else {
+                ra.push((tuong_doi, md.len(), false));
+            }
+        }
+    }
+    ra.sort();
+    Ok(ra)
+}
+
+/// Chuyển cả thư mục sang ổ khác: chép cả cây (không ghi đè), so danh sách tệp và kích thước
+/// hai bên, đúng hết mới xoá cây nguồn. Sai ở bước so thì xoá bản chép, nguồn giữ nguyên.
+fn chuyen_thu_muc_khac_o(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
+    if co_lien_ket_thu_muc(tu) {
+        return Err(io::Error::other(loi::trf!(
+            "folder \"{}\" contains folder links: moving it to another drive isn't supported yet; nothing was done",
+            "thư mục \"{}\" có liên kết thư mục bên trong: chưa hỗ trợ chuyển sang ổ khác; chưa làm gì",
+            tu.display()
+        )));
+    }
+    chep_cay(tu, den, td)?;
+    let khop = match (liet_ke_cay(tu), liet_ke_cay(den)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if !khop {
+        let _ = fs::remove_dir_all(den);
+        return Err(io::Error::other(loi::ngon_ngu::tr("the folder copy differs from the source; the copy was deleted and the source is untouched", "bản chép của thư mục khác nguồn; đã xoá bản chép, nguồn giữ nguyên")));
+    }
+    xoa_vinh_vien(tu).map_err(|e| {
+        io::Error::other(loi::trf!(
+            "copied the folder to \"{}\" but couldn't fully delete the source folder ({}); both copies remain, please check them yourself",
+            "đã chép thư mục sang \"{}\" nhưng chưa xoá hết thư mục nguồn ({}); cả hai bản đều còn, hãy tự kiểm tra",
+            den.display(),
+            e
+        ))
+    })
+}
+
+fn chep_cay_trong(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
+    fs::create_dir(den)?;
+    for m in fs::read_dir(tu)? {
+        let m = m?;
+        let loai = m.file_type()?;
+        let (nguon, dich) = (m.path(), den.join(m.file_name()));
+        if loai.is_dir() {
+            chep_cay_trong(&nguon, &dich, td)?;
+        } else if loai.is_symlink() && nguon.is_dir() {
+            // Liên kết thư mục (junction, symlink): không đi theo, không chép.
+            continue;
+        } else {
+            chep_tep(&nguon, &dich, td)?;
+        }
+    }
+    Ok(())
+}
+
+/// Chép tệp hoặc cả thư mục (đệ quy), không ghi đè. Hỏng hay bị huỷ giữa chừng thì xoá phần đã
+/// chép dở (toàn bộ là của chính mình vì lúc bắt đầu đích chưa có), nguồn giữ nguyên.
+pub fn chep_cay(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
+    let md = fs::symlink_metadata(tu)?;
+    if !md.is_dir() {
+        return chep_tep(tu, den, td);
+    }
+    if fs::symlink_metadata(den).is_ok() {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, loi::trf!("\"{}\" already exists; not overwritten", "đã có \"{}\"; không ghi đè", den.display())));
+    }
+    let r = chep_cay_trong(tu, den, td);
+    if r.is_err() {
+        let _ = fs::remove_dir_all(den);
+    }
+    r
+}
+
+/// Xoá vĩnh viễn tệp hoặc cả thư mục (bỏ cờ chỉ đọc nếu cần).
+pub fn xoa_vinh_vien(p: &Path) -> io::Result<()> {
+    let md = fs::symlink_metadata(p)?;
+    if md.is_dir() && !md.file_type().is_symlink() {
+        fs::remove_dir_all(p)
+    } else if md.is_dir() {
+        fs::remove_dir(p)
+    } else {
+        xoa_tep(p)
+    }
+}
+
+/// Bỏ thuộc tính chỉ đọc (nếu có) rồi xoá tệp.
+fn xoa_tep(p: &Path) -> io::Result<()> {
+    match fs::remove_file(p) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            let mut quyen = fs::symlink_metadata(p)?.permissions();
+            if !quyen.readonly() {
+                return Err(e);
+            }
+            #[allow(clippy::permissions_set_readonly_false)] // Windows: chỉ là bỏ cờ chỉ đọc
+            quyen.set_readonly(false);
+            fs::set_permissions(p, quyen)?;
+            fs::remove_file(p)
+        }
+        r => r,
+    }
+}
+
+/// Đọc đầy khối (hoặc tới hết tệp). Trả số byte đọc được.
+fn doc_day(f: &mut fs::File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+/// Hai tệp giống hệt: cùng kích thước và cùng nội dung (so từng khối).
+pub fn giong_het(a: &Path, b: &Path) -> io::Result<bool> {
+    if fs::metadata(a)?.len() != fs::metadata(b)?.len() {
+        return Ok(false);
+    }
+    let (mut fa, mut fb) = (fs::File::open(a)?, fs::File::open(b)?);
+    let (mut ka, mut kb) = (vec![0u8; KHOI_SO], vec![0u8; KHOI_SO]);
+    loop {
+        let na = doc_day(&mut fa, &mut ka)?;
+        let nb = doc_day(&mut fb, &mut kb)?;
+        if na != nb || ka[..na] != kb[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Chuyển một tệp sang chỗ khác bằng cách chép rồi xoá có kiểm (dùng khi khác ổ đĩa).
+#[cfg(test)]
+pub fn chep_roi_xoa(tu: &Path, den: &Path) -> io::Result<()> {
+    chep_roi_xoa_voi(tu, den, &|_| {})
+}
+
+/// Như [`chep_roi_xoa`]; `sau_khi_chep` được gọi với bản chép ngay trước khi so (để kiểm thử
+/// nhánh bản chép lệch nguồn).
+///
+/// 1. CopyFileExW với COPY_FILE_FAIL_IF_EXISTS: đích đã có thì báo lỗi, không ghi đè.
+/// 2. So kích thước và nội dung từng khối giữa nguồn và bản chép.
+/// 3. Đúng hết mới xoá nguồn. Sai ở bước nào thì xoá bản chép (của chính mình), nguồn giữ nguyên.
+#[cfg(test)]
+pub fn chep_roi_xoa_voi(tu: &Path, den: &Path, sau_khi_chep: &dyn Fn(&Path)) -> io::Result<()> {
+    chep_roi_xoa_td(tu, den, sau_khi_chep, &TienDo::default())
+}
+
+fn chep_roi_xoa_td(tu: &Path, den: &Path, sau_khi_chep: &dyn Fn(&Path), td: &TienDo) -> io::Result<()> {
+    let md = fs::symlink_metadata(tu)?;
+    if md.is_dir() && !md.file_type().is_symlink() {
+        return chuyen_thu_muc_khac_o(tu, den, td);
+    }
+    if md.file_type().is_symlink() {
+        return Err(io::Error::other(format!(
+            "chưa hỗ trợ chuyển liên kết (symlink) sang ổ khác (\"{}\"); chưa làm gì",
+            tu.display()
+        )));
+    }
+    if let Err(e) = chep_tep(tu, den, td) {
+        // Chép hỏng giữa chừng: CopyFileExW thường tự dọn bản dở. Còn sót thì đó là bản của chính
+        // mình (cờ FAIL_IF_EXISTS bảo đảm lúc bắt đầu đích chưa có), xoá đi.
+        if e.kind() != io::ErrorKind::AlreadyExists && fs::symlink_metadata(den).is_ok_and(|m| m.is_file()) {
+            let _ = xoa_tep(den);
+        }
+        return Err(e);
+    }
+    sau_khi_chep(den);
+    let loi_kiem = match giong_het(tu, den) {
+        Ok(true) => None,
+        Ok(false) => Some("bản chép khác nguồn (kích thước hoặc nội dung)".to_string()),
+        Err(e) => Some(format!("không so được bản chép với nguồn: {}", e)),
+    };
+    if let Some(l) = loi_kiem {
+        let don = match xoa_tep(den) {
+            Ok(()) => "đã xoá bản chép".to_string(),
+            Err(e) => format!("KHÔNG xoá được bản chép \"{}\" ({})", den.display(), e),
+        };
+        return Err(io::Error::other(format!("{}; {}, nguồn giữ nguyên", l, don)));
+    }
+    if let Err(e) = xoa_tep(tu) {
+        let don = match xoa_tep(den) {
+            Ok(()) => "đã xoá bản chép".to_string(),
+            Err(e2) => format!("KHÔNG xoá được bản chép \"{}\" ({})", den.display(), e2),
+        };
+        return Err(io::Error::other(format!("đã chép nhưng không xoá được nguồn ({}); {}, nguồn giữ nguyên", e, don)));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod kiem_thu {
+    use super::*;
+    use crate::thu_tam::ThuMucTam;
+
+    #[test]
+    fn dang_dai_tuyet_doi_va_unc() {
+        assert_eq!(dang_dai(Path::new(r"C:\a\.\b\..\c.txt")).unwrap(), PathBuf::from(r"\\?\C:\a\c.txt"));
+        assert_eq!(dang_dai(Path::new(r"C:/a/b.txt")).unwrap(), PathBuf::from(r"\\?\C:\a\b.txt"));
+        assert_eq!(dang_dai(Path::new(r"\\may\chia\x.txt")).unwrap(), PathBuf::from(r"\\?\UNC\may\chia\x.txt"));
+        assert_eq!(dang_dai(Path::new(r"\\?\C:\x")).unwrap(), PathBuf::from(r"\\?\C:\x"));
+        // Đường dẫn tương đối thành tuyệt đối.
+        let tuong_doi = dang_dai(Path::new("x.txt")).unwrap();
+        assert!(tuong_doi.to_string_lossy().starts_with(r"\\?\") && tuong_doi.ends_with("x.txt"));
+    }
+
+    #[test]
+    fn so_o_dia() {
+        assert_eq!(khoa_goc_o(r"\\?\C:\"), "c:");
+        assert_eq!(khoa_goc_o(r"C:\"), khoa_goc_o(r"\\?\c:\"));
+        assert_ne!(khoa_goc_o(r"C:\"), khoa_goc_o(r"D:\"));
+        assert_eq!(khoa_goc_o(r"\\?\UNC\may\chia\"), r"\\may\chia");
+        // Hai đường dẫn cùng ổ C: (một cái chưa có trên đĩa) là cùng ổ.
+        let tam = ThuMucTam::moi("so_o_dia");
+        fs::write(tam.p("a.txt"), b"a").unwrap();
+        assert!(cung_o(&tam.p("a.txt"), &tam.p("chua_co").join("b.txt")).unwrap());
+        // Expected key comes from the temp folder's own drive (the workspace may not be on C:).
+        // Khoá mong đợi lấy từ chính ổ của thư mục tạm (workspace có thể không nằm ở ổ C:).
+        let tuyet_doi = std::path::absolute(tam.p("a.txt")).unwrap();
+        let o_tam = tuyet_doi.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap();
+        assert_eq!(khoa_goc_o(&goc_o(&tam.p("a.txt")).unwrap()), khoa_goc_o(&format!("{o_tam}\\")));
+    }
+
+    #[test]
+    fn chep_roi_xoa_dung() {
+        let tam = ThuMucTam::moi("chep_xoa_dung");
+        let noi_dung: Vec<u8> = (0..(KHOI_SO * 2 + 123)).map(|i| (i % 251) as u8).collect();
+        fs::write(tam.p("nguon.bin"), &noi_dung).unwrap();
+        chep_roi_xoa(&tam.p("nguon.bin"), &tam.p("dich.bin")).unwrap();
+        assert!(!tam.p("nguon.bin").exists());
+        assert_eq!(fs::read(tam.p("dich.bin")).unwrap(), noi_dung);
+    }
+
+    #[test]
+    fn chep_roi_xoa_khong_ghi_de() {
+        loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
+        let tam = ThuMucTam::moi("chep_xoa_khong_de");
+        fs::write(tam.p("nguon.txt"), b"nguon").unwrap();
+        fs::write(tam.p("dich.txt"), b"dich cu").unwrap();
+        let e = chep_roi_xoa(&tam.p("nguon.txt"), &tam.p("dich.txt")).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists, "{e}");
+        assert!(e.to_string().contains("không ghi đè"));
+        assert_eq!(fs::read(tam.p("nguon.txt")).unwrap(), b"nguon");
+        assert_eq!(fs::read(tam.p("dich.txt")).unwrap(), b"dich cu");
+    }
+
+    #[test]
+    fn chep_roi_xoa_noi_dung_lech() {
+        loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
+        let tam = ThuMucTam::moi("chep_xoa_lech");
+        fs::write(tam.p("nguon.txt"), b"noi dung goc").unwrap();
+        // Cùng kích thước, khác một byte: phải phát hiện qua so nội dung.
+        let lam_hong = |p: &Path| fs::write(p, b"noi dung gOc").unwrap();
+        let e = chep_roi_xoa_voi(&tam.p("nguon.txt"), &tam.p("dich.txt"), &lam_hong).unwrap_err();
+        assert!(e.to_string().contains("bản chép khác nguồn"), "{e}");
+        assert!(!tam.p("dich.txt").exists(), "bản chép lệch phải bị xoá");
+        assert_eq!(fs::read(tam.p("nguon.txt")).unwrap(), b"noi dung goc");
+        // Khác kích thước.
+        let lam_ngan = |p: &Path| fs::write(p, b"ngan").unwrap();
+        assert!(chep_roi_xoa_voi(&tam.p("nguon.txt"), &tam.p("dich.txt"), &lam_ngan).is_err());
+        assert!(!tam.p("dich.txt").exists());
+        assert_eq!(fs::read(tam.p("nguon.txt")).unwrap(), b"noi dung goc");
+    }
+
+    #[test]
+    fn chep_roi_xoa_tep_chi_doc() {
+        let tam = ThuMucTam::moi("chep_xoa_chi_doc");
+        fs::write(tam.p("nguon.txt"), b"chi doc").unwrap();
+        let mut q = fs::metadata(tam.p("nguon.txt")).unwrap().permissions();
+        q.set_readonly(true);
+        fs::set_permissions(tam.p("nguon.txt"), q).unwrap();
+        chep_roi_xoa(&tam.p("nguon.txt"), &tam.p("dich.txt")).unwrap();
+        assert!(!tam.p("nguon.txt").exists());
+        assert_eq!(fs::read(tam.p("dich.txt")).unwrap(), b"chi doc");
+        // Dọn: bỏ chỉ đọc để Drop xoá được thư mục giả.
+        xoa_tep(&tam.p("dich.txt")).unwrap();
+    }
+
+    #[test]
+    fn chuyen_thu_muc_bang_chep_roi_xoa() {
+        // Đường chuyển thư mục sang ổ khác (chép cả cây, so, xoá nguồn) thử ngay trên một ổ.
+        let tam = ThuMucTam::moi("chep_xoa_thu_muc");
+        fs::create_dir_all(tam.p("tm\\con\\chau")).unwrap();
+        fs::write(tam.p("tm\\a.txt"), b"aaa").unwrap();
+        fs::write(tam.p("tm\\con\\chau\\b.bin"), vec![7u8; 5000]).unwrap();
+        let td = TienDo::default();
+        chep_roi_xoa_td(&tam.p("tm"), &tam.p("tm2"), &|_| {}, &td).unwrap();
+        assert!(!tam.p("tm").exists());
+        assert_eq!(fs::read(tam.p("tm2\\a.txt")).unwrap(), b"aaa");
+        assert_eq!(fs::read(tam.p("tm2\\con\\chau\\b.bin")).unwrap().len(), 5000);
+        assert_eq!(td.muc_xong.load(Ordering::Relaxed), 2);
+        // Đích đã có: không ghi đè, nguồn giữ nguyên.
+        fs::create_dir(tam.p("tm3")).unwrap();
+        assert!(chep_roi_xoa_td(&tam.p("tm2"), &tam.p("tm3"), &|_| {}, &TienDo::default()).is_err());
+        assert!(tam.p("tm2\\a.txt").exists());
+    }
+
+    #[test]
+    fn tam_dung_roi_tiep_tuc_khi_chep() {
+        use std::sync::Arc;
+        let tam = ThuMucTam::moi("chep_tam_dung");
+        fs::write(tam.p("lon.bin"), vec![1u8; 8 << 20]).unwrap();
+        let td = Arc::new(TienDo::default());
+        td.tam_dung.store(true, Ordering::Relaxed);
+        let (td2, tu, den) = (td.clone(), tam.p("lon.bin"), tam.p("ban.bin"));
+        let luong = std::thread::spawn(move || chep_tep(&tu, &den, &td2));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        // Đang tạm dừng: chưa xong.
+        assert!(!luong.is_finished());
+        td.tam_dung.store(false, Ordering::Relaxed);
+        luong.join().unwrap().unwrap();
+        assert_eq!(fs::metadata(tam.p("ban.bin")).unwrap().len(), 8 << 20);
+        // Tạm dừng rồi huỷ: không để lại bản dở.
+        td.tam_dung.store(true, Ordering::Relaxed);
+        let (td3, tu, den) = (td.clone(), tam.p("lon.bin"), tam.p("ban2.bin"));
+        let luong = std::thread::spawn(move || chep_tep(&tu, &den, &td3));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        td.huy.store(true, Ordering::Relaxed);
+        assert!(luong.join().unwrap().is_err());
+        assert!(!tam.p("ban2.bin").exists());
+    }
+}

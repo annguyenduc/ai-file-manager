@@ -1,0 +1,189 @@
+// Trạng thái và phím của phần điều hướng giống File Explorer: tab (Ctrl+Tab,
+// Ctrl+số, kéo đổi chỗ, chuột giữa), ô địa chỉ (bảng thả xuống, gợi ý khi
+// gõ, Alt+D, F4), ô tìm (Ctrl+E, F3, Bộ lọc), bảng phím tắt (F1), F11,
+// Alt+Enter, Ctrl+Shift+C. Rust: src/dieu_huong.rs, src/dia_chi.rs.
+
+import { GD } from "trang_thai.slint";
+
+// Một mục của bảng thả xuống hay gợi ý: tên hiện, đường dẫn, ký hiệu
+// (KyHieu.theo_so), tô đậm (thư mục đang đứng trong).
+export struct MucDs {
+    ten: string,
+    duong: string,
+    bieu_tuong: int,
+    dam: bool,
+}
+
+// Một dòng của bảng phím tắt (src/phim_tat.rs).
+export struct PhimTatGD {
+    nhom: string,
+    phim: string,
+    mo_ta: string,
+}
+
+export global DH {
+    // ----- Tab -----
+    // Đường dẫn đủ của từng tab (gợi ý khi rê chuột).
+    in property <[string]> duong_tab;
+    // Đang kéo tab `keo_tab` tới chỗ `keo_toi` (-1: không kéo).
+    in-out property <int> keo_tab: -1;
+    in-out property <int> keo_toi: -1;
+    callback doi_cho_tab(int, int);
+    callback ke_tab(int);
+    callback chon_tab_so(int);
+    // Chuột giữa: thư mục theo đường dẫn (ngăn điều hướng, mảnh địa chỉ) hay
+    // theo tên và vị trí của hàng (danh sách, lưới, Trang chủ, Máy này).
+    callback mo_tab_nen(string);
+    callback mo_muc_tab_nen(string, string);
+
+    // ----- Ô địa chỉ -----
+    in-out property <bool> dang_go_dia_chi;
+    // Tăng để ô địa chỉ / ô tìm lấy tiêu điểm, để con trỏ về cuối ô địa chỉ.
+    in-out property <int> dem_dia_chi;
+    in-out property <int> dem_tim;
+    in-out property <int> dem_cuoi;
+    // Bảng thả xuống của mũi tên, của mảnh "…".
+    in-out property <bool> hien_ds;
+    in property <[MucDs]> ds;
+    in property <bool> ds_dang_tai;
+    in-out property <length> x_ds;
+    in-out property <length> y_ds;
+    // Kiểu: 0 thư mục con của đường dẫn, 1 các gốc (Trang chủ, Máy này, ổ đĩa), 2 các mảnh ẩn.
+    callback mo_ds(string, int);
+    callback chon_ds(string, bool);
+    // Gợi ý khi gõ.
+    in property <[MucDs]> goi_y;
+    in-out property <int> goi_y_chon: -1;
+    in-out property <bool> hien_goi_y;
+    callback sua_dia_chi(string);
+    callback doi_goi_y(int);
+    callback nhan_goi_y() -> bool;
+    callback mo_goi_y();
+    callback di_toi_goi_y(string);
+
+    // ----- Bộ lọc của ô tìm -----
+    in-out property <bool> hien_bo_loc;
+    in property <[string]> ten_loai;
+    in property <[string]> ten_ngay;
+    in property <[string]> ten_co;
+    in property <int> loc_loai: -1;
+    in property <int> loc_ngay: -1;
+    in property <int> loc_co: -1;
+    // Nhóm 0 Loại, 1 Ngày sửa, 2 Cỡ, 3 xoá cả ba; giá trị là vị trí trong nhóm.
+    callback chon_bo_loc(int, int);
+    // Tăng sau mỗi lần bấm một ô của bảng Bộ lọc: ô tìm lấy tiêu điểm, con trỏ về cuối chữ.
+    in-out property <int> dem_cuoi_tim;
+    // Bấm một ô của bảng Bộ lọc: ghi vào câu tìm (Rust), rồi đưa con trỏ về cuối ô tìm.
+    public function bam_bo_loc(nhom: int, gia_tri: int) {
+        chon_bo_loc(nhom, gia_tri);
+        dem_cuoi_tim += 1;
+    }
+
+    // ----- Phím tắt, toàn màn hình, thuộc tính, cài đặt -----
+    in-out property <bool> hien_phim_tat;
+    in property <[PhimTatGD]> phim_tat;
+    callback toan_man_hinh();
+    callback thuoc_tinh();
+    // Cài đặt "Khi mở lại": true mở lại các tab lần trước, false Trang chủ.
+    in-out property <bool> mo_lai_tab: true;
+
+    // Phím dùng ở mọi nơi (kể cả khi đang gõ): 0 không dùng, 1 đã dùng,
+    // 2 đã dùng và trả tiêu điểm về danh sách.
+    public function phim_toan_cuc(p: KeyEvent) -> int {
+        // Gợi ý của ô địa chỉ đang mở: ↑ ↓ chọn, Tab nhận để gõ tiếp, Esc đóng.
+        if (dang_go_dia_chi && hien_goi_y && !p.modifiers.control && !p.modifiers.alt) {
+            if (p.text == Key.DownArrow) {
+                doi_goi_y(1);
+                return 1;
+            }
+            if (p.text == Key.UpArrow) {
+                doi_goi_y(-1);
+                return 1;
+            }
+            if (p.text == Key.Tab && !p.modifiers.shift) {
+                if (nhan_goi_y()) {
+                    return 1;
+                }
+            }
+            if (p.text == Key.Escape) {
+                hien_goi_y = false;
+                return 1;
+            }
+        }
+        if (dang_go_dia_chi && !hien_goi_y && p.text == Key.DownArrow && !p.modifiers.control && !p.modifiers.alt) {
+            mo_goi_y();
+            return 1;
+        }
+        if (p.text == Key.Escape) {
+            if (hien_phim_tat) {
+                hien_phim_tat = false;
+                return 2;
+            }
+            if (hien_ds) {
+                hien_ds = false;
+                return 1;
+            }
+            if (hien_bo_loc) {
+                hien_bo_loc = false;
+                return 1;
+            }
+        }
+        if (p.modifiers.control && !p.modifiers.alt) {
+            if (p.text == Key.Tab) {
+                ke_tab(p.modifiers.shift ? -1 : 1);
+                return 1;
+            }
+            if (p.text == Key.Backtab) {
+                ke_tab(-1);
+                return 1;
+            }
+            if (!p.modifiers.shift) {
+                if (p.text == "e" || p.text == "E") {
+                    dem_tim += 1;
+                    return 1;
+                }
+                if (p.text == "1" || p.text == "2" || p.text == "3" || p.text == "4" || p.text == "5" || p.text == "6" || p.text == "7" || p.text == "8" || p.text == "9") {
+                    chon_tab_so(p.text.to-float());
+                    return 1;
+                }
+            }
+        }
+        if (p.modifiers.alt && !p.modifiers.control && (p.text == "d" || p.text == "D")) {
+            dem_dia_chi += 1;
+            return 1;
+        }
+        if (!p.modifiers.control && !p.modifiers.alt && !p.modifiers.shift) {
+            if (p.text == Key.F1) {
+                hien_phim_tat = !hien_phim_tat;
+                return hien_phim_tat ? 1 : 2;
+            }
+            if (p.text == Key.F3) {
+                dem_tim += 1;
+                return 1;
+            }
+            if (p.text == Key.F4) {
+                dem_dia_chi += 1;
+                mo_goi_y();
+                return 1;
+            }
+            if (p.text == Key.F11) {
+                toan_man_hinh();
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    // Phím chỉ dùng khi tiêu điểm ở danh sách (ô nhập tự xử lý các phím này).
+    public function phim_danh_sach(p: KeyEvent) -> bool {
+        if (p.modifiers.control && p.modifiers.shift && !p.modifiers.alt && (p.text == "c" || p.text == "C")) {
+            GD.lenh("duong_dan");
+            return true;
+        }
+        if (p.modifiers.alt && !p.modifiers.control && p.text == Key.Return) {
+            thuoc_tinh();
+            return true;
+        }
+        return false;
+    }
+}

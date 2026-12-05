@@ -1,0 +1,131 @@
+// Bộ biểu tượng DUY NHẤT của giao diện: phông hệ thống Segoe Fluent Icons
+// của Windows 11 (dự phòng Segoe MDL2 Assets), vẽ bằng ký tự Unicode. Mã ký
+// tự tra trong tài liệu "Segoe Fluent Icons font" của Microsoft và đã kiểm
+// có trong tệp phông của máy. Biểu tượng của tệp và thư mục trong danh sách
+// là biểu tượng thật của Windows (Rust lấy bằng SHGetFileInfoW).
+
+import { Token } from "token.slint";
+
+export global KyHieu {
+    // Điều hướng
+    out property <string> lui: "\u{E72B}";          // Back
+    out property <string> toi: "\u{E72A}";          // Forward
+    out property <string> len: "\u{E74A}";          // Up
+    out property <string> tai_lai: "\u{E72C}";      // Refresh
+    out property <string> tim: "\u{E721}";          // Search
+    // Lệnh
+    out property <string> them: "\u{E710}";         // Add
+    out property <string> cat: "\u{E8C6}";          // Cut
+    out property <string> chep: "\u{E8C8}";         // Copy
+    out property <string> dan: "\u{E77F}";          // Paste
+    out property <string> doi_ten: "\u{E8AC}";      // Rename
+    out property <string> chia_se: "\u{E72D}";      // Share
+    out property <string> xoa: "\u{E74D}";          // Delete
+    out property <string> sap_xep: "\u{E8CB}";      // Sort
+    out property <string> xem: "\u{E8A9}";          // ViewAll
+    out property <string> khung_phai: "\u{E90D}";   // DockRight
+    out property <string> chuyen: "\u{E8DE}";       // MoveToFolder
+    out property <string> doi_cho: "\u{E8AB}";      // Switch
+    // Ngăn trái
+    out property <string> nha: "\u{E80F}";          // Home
+    out property <string> man_hinh: "\u{E7F4}";     // TVMonitor (tài liệu không có ký tự "Desktop")
+    out property <string> tai_ve: "\u{E896}";       // Download
+    out property <string> tai_lieu: "\u{E8A5}";     // Document
+    out property <string> anh: "\u{EB9F}";          // Photo2
+    out property <string> o_dia: "\u{EDA2}";        // HardDrive
+    out property <string> thu_muc: "\u{E8B7}";      // Folder
+    // Trang chủ, Máy này (đã kiểm có trong SegoeIcons.ttf và segmdl2.ttf)
+    out property <string> nhac: "\u{E8D6}";         // Audio
+    out property <string> video: "\u{E714}";        // Video
+    out property <string> may_nay: "\u{E977}";      // PC1
+    out property <string> ghim: "\u{E718}";         // Pin
+    out property <string> bo_ghim: "\u{E77A}";      // Unpin
+    out property <string> gan_day: "\u{E823}";      // Recent
+    out property <string> mo_vi_tri: "\u{E838}";    // FolderOpen
+
+    // Ký hiệu theo số của LoiTatGD.bieu_tuong / HangTep.ky_hieu (loi::he_thong::BieuTuongLoiTat).
+    public pure function theo_so(n: int) -> string {
+        return n == 0 ? self.nha
+            : n == 1 ? self.man_hinh
+            : n == 2 ? self.tai_ve
+            : n == 3 ? self.tai_lieu
+            : n == 4 ? self.anh
+            : n == 5 ? self.o_dia
+            : n == 6 ? self.nhac
+            : n == 7 ? self.video
+            : n == 9 ? self.may_nay
+            : n == 10 ? self.tai_lieu
+            : self.thu_muc;
+    }
+    // Mũi tên nhỏ
+    out property <string> xuong_nho: "\u{E96E}";    // ChevronDownSmall
+    out property <string> len_nho: "\u{E96D}";      // ChevronUpSmall
+    out property <string> phai_nho: "\u{E970}";     // ChevronRightSmall
+    // Cửa sổ
+    out property <string> thu_nho: "\u{E921}";      // ChromeMinimize
+    out property <string> phong_to: "\u{E922}";     // ChromeMaximize
+    out property <string> khoi_phuc: "\u{E923}";    // ChromeRestore
+    out property <string> dong: "\u{E8BB}";         // ChromeClose
+    out property <string> huy: "\u{E711}";          // Cancel (đóng tab)
+    // Agent, xem trước, trạng thái
+    out property <string> agent: "\u{EAB7}";        // ChatSparkle
+    out property <string> gui: "\u{E724}";          // Send
+    out property <string> hinh: "\u{E8B9}";         // Picture
+    out property <string> thong_tin: "\u{E946}";    // Info
+    out property <string> canh_bao: "\u{E7BA}";     // Warning
+    out property <string> sang: "\u{E706}";         // Brightness
+    out property <string> toi_mau: "\u{E708}";      // QuietHours (trăng)
+    out property <string> he_thong: "\u{E770}";     // System
+    out property <string> chi_tiet: "\u{E8FD}";     // BulletedList
+    out property <string> gon: "\u{EA37}";          // List
+    // Quy tắc, tìm cả máy (đã kiểm có trong SegoeIcons.ttf và segmdl2.ttf)
+    out property <string> hoan_tac: "\u{E7A7}";     // Undo
+    out property <string> cai_dat: "\u{E713}";      // Setting
+    out property <string> o_chon: "\u{E739}";       // Checkbox
+    out property <string> dau_chon: "\u{E73E}";     // CheckMark
+    // Lệnh tệp (đã kiểm có trong SegoeIcons.ttf và segmdl2.ttf)
+    out property <string> thu_muc_moi: "\u{E8F4}";  // NewFolder
+    out property <string> lien_ket: "\u{E71B}";     // Link (sao chép đường dẫn)
+    out property <string> tep_moi: "\u{E8E5}";      // OpenFile (tệp mới)
+    // Chọn nhiều mục (đã kiểm có trong SegoeIcons.ttf và segmdl2.ttf)
+    out property <string> chon_nhieu: "\u{E762}";   // MultiSelect
+    // Khung Agent
+    out property <string> dong_lenh: "\u{E756}";    // CommandPrompt
+    out property <string> dung: "\u{E71A}";         // Stop
+    out property <string> chan: "\u{E733}";         // Blocked
+    // Lệnh tệp: làm lại, tạm dừng / tiếp tục, nén ZIP (đã kiểm có trong SegoeIcons.ttf và segmdl2.ttf)
+    out property <string> lam_lai: "\u{E7A6}";      // Redo
+    out property <string> tam_dung: "\u{E769}";     // Pause
+    out property <string> tiep_tuc: "\u{E768}";     // Play
+    out property <string> nen_zip: "\u{F012}";      // ZipFolder
+    // Kiểu xem, nhóm, chọn (đã kiểm có trong SegoeIcons.ttf và segmdl2.ttf)
+    out property <string> xem_them: "\u{E712}";     // More (nút "…")
+    out property <string> luoi_vua: "\u{F0E2}";     // GridView (biểu tượng vừa)
+    out property <string> luoi_nho: "\u{E71D}";     // AllApps (biểu tượng nhỏ)
+    out property <string> o_tile: "\u{ECA5}";       // Tiles
+    out property <string> nhom: "\u{F168}";         // GroupList
+    out property <string> chon_het: "\u{E8B3}";     // SelectAll
+    out property <string> bo_chon: "\u{E8E6}";      // ClearSelection
+    out property <string> o_da_chon: "\u{E73A}";    // CheckboxComposite
+    out property <string> an_muc: "\u{ED1A}";       // Hide (mục ẩn)
+    out property <string> lich: "\u{E787}";         // Calendar (ngày tạo)
+    out property <string> xuong_vua: "\u{E972}";    // ChevronDownMed (nhóm đang mở)
+    out property <string> phai_vua: "\u{E974}";     // ChevronRightMed (nhóm thu gọn)
+    // Điều hướng: bộ lọc của ô tìm, bảng phím tắt (trợ giúp)
+    out property <string> loc: "\u{E71C}";          // Filter
+    out property <string> ban_phim: "\u{E765}";     // KeyboardClassic
+    out property <string> hoi: "\u{E897}";          // Help
+}
+
+// Một ký tự biểu tượng, canh giữa trong ô của nó.
+export component BieuTuong inherits Text {
+    in property <string> ky_hieu;
+    text: ky_hieu;
+    font-family: Token.phong_bieu_tuong;
+    font-size: Token.co_bt;
+    font-weight: Token.thuong;
+    color: Token.chu;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    accessible-role: none;
+}

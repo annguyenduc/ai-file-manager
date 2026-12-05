@@ -1,0 +1,46 @@
+# Tầng quy tắc của trình quản lý tệp: việc nhẹ làm bằng quy tắc, không AI.
+# Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
+[package]
+name = "quy_tac"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Lập kế hoạch đổi tên, gom tệp, dọn rác bằng quy tắc; áp dụng có nhật ký và hoàn tác."
+
+[dependencies]
+loi = { path = "../loi" }
+regex = "1"
+unicode-normalization = "0.1"
+# Đã có sẵn trong workspace qua crate `xem_truoc` (không thêm crate mới):
+# dùng cho Thùng rác qua COM của shell (IFileOperation, thư mục Recycle Bin, động từ "undelete").
+windows-core = "0.61"
+
+# Nén / giải nén ZIP ("Nén thành tệp ZIP", "Giải nén tất cả"): chỉ phần deflate qua flate2
+# (giấy phép zip: MIT; typed-path: MIT OR Apache-2.0; flate2, crc32fast, miniz_oxide đã có sẵn
+# trong workspace qua png/resvg). Bật rust_backend để flate2 có bộ nén khi dựng riêng crate này.
+zip = { version = "9.3", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+
+[dependencies.windows]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dependencies.windows-sys]
+version = "0.59"
+features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    # Giờ của mục trong tệp ZIP (giờ địa phương kiểu DOS <-> FILETIME).
+    "Win32_System_Time",
+]
+
+[dev-dependencies]
+serde_json = "1"

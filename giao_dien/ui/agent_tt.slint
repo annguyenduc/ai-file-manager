@@ -1,0 +1,100 @@
+// Cầu nối của khung Agent (cửa sổ dòng lệnh đã định dạng, nối với CLI thật: Claude Code
+// `claude` hoặc Antigravity `agy`) với Rust (src/agent_gd.rs, crate agent_lon). Giao diện chỉ
+// vẽ; mọi việc gọi về Rust.
+
+// Một đoạn của khối chữ: chữ có định dạng (markdown đã sửa cho StyledText) hoặc mã / bảng.
+export struct DoanGD {
+    ma: bool,
+    // Đoạn chữ.
+    chu: styled-text,
+    // Đoạn mã: chữ nguyên văn; ngôn ngữ ghi sau ``` (nếu có).
+    tho: string,
+    ngon_ngu: string,
+}
+
+// Một khối của bản ghi.
+export struct KhoiGD {
+    // 0 lời người dùng, 1 trả lời, 2 công cụ, 3 bị từ chối, 4 lỗi, 5 thông báo, 6 chân lượt,
+    // 7 CLI xin phép (chờ bấm, như terminal hỏi "Cho phép…?").
+    kieu: int,
+    // Người: câu đã gửi; công cụ / từ chối: tên (Bash, Edit, Read...); chân: dòng chân;
+    // lỗi / thông báo: tiêu đề.
+    tieu_de: string,
+    // Công cụ / từ chối: lệnh, tệp, mẫu tìm.
+    tom_tat: string,
+    // Trả lời / thông báo: các đoạn.
+    doan: [DoanGD],
+    // Công cụ: phần kết quả đang hiện; lỗi / từ chối: chi tiết.
+    ket_qua: string,
+    // Số dòng kết quả đang ẩn (thu gọn).
+    con_an: int,
+    loi: bool,
+    dang_chay: bool,
+    mo_rong: bool,
+    cat_bot: bool,
+    // Từ chối: mức cho phép công cụ này (0..2) và tên mức.
+    muc_can: int,
+    ten_muc_can: string,
+    // Xin phép: câu trả lời đã chọn; trống là còn chờ.
+    tra_loi: string,
+}
+
+export global AG {
+    // ----- Do Rust đặt -----
+    in property <[KhoiGD]> khoi;
+    // 0 tắt, 1 chưa mở, 2 đang mở tiến trình, 3 sẵn sàng, 4 đang chạy lượt, 5 lỗi.
+    in property <int> pha;
+    // "Claude Code" / "Antigravity" (trống khi tắt).
+    in property <string> ten;
+    // Dòng trạng thái ngắn ("đang chạy… 3 giây", "sẵn sàng").
+    in property <string> trang_thai;
+    // Mức quyền của phiên: 0 chỉ đọc, 1 cho sửa tệp, 2 toàn quyền.
+    in property <int> quyen;
+    // Mô hình đang dùng (chữ hiện), trống là mặc định của CLI.
+    in property <string> mo_hinh;
+    // Thư mục làm việc của phiên (rút gọn) và đầy đủ (gợi ý khi rê chuột).
+    in property <string> thu_muc;
+    in property <string> thu_muc_day_du;
+    // Thư mục đang xem khi khác thư mục của phiên (rút gọn); trống là trùng.
+    in property <string> thu_muc_xem;
+    // Đang chờ xác nhận bật Toàn quyền.
+    in property <bool> hoi_toan_quyen;
+    // Tăng mỗi khi có khối mới / chữ mới (để tự cuộn xuống cuối).
+    in property <int> nhip;
+
+    // ----- Cài đặt › Agent -----
+    // 0 Claude Code, 1 Antigravity, 2 Tắt.
+    in property <int> chon: 2;
+    // Mức quyền mặc định khi mở ứng dụng: 0 chỉ đọc, 1 cho sửa tệp.
+    in property <int> quyen_mac_dinh;
+    // Mô hình: 0 mặc định của CLI, 1 nhanh, 2 kỹ.
+    in property <int> muc;
+    in property <bool> mo_san;
+    in property <bool> co_claude;
+    in property <bool> co_agy;
+
+    // ----- Ô nhập -----
+    in-out property <string> nhap;
+
+    // ----- Lời gọi về Rust -----
+    // Gửi câu gõ (lệnh tại chỗ "/..." hoặc lời nhắn cho CLI).
+    callback gui(string);
+    // Dừng lượt đang chạy (nút Dừng, Esc, Ctrl+C).
+    callback dung();
+    // Lịch sử câu đã gửi: -1 câu trước, 1 câu sau; trả chữ để đặt vào ô (chữ đang gõ dở).
+    callback lich_su(int, string) -> string;
+    // Chép khối thứ i ra bảng tạm.
+    callback sao_chep(int);
+    // Mở rộng / thu gọn kết quả công cụ của khối thứ i.
+    callback dao_mo_rong(int);
+    // Trả lời câu hỏi xin phép ở khối thứ i: 0 từ chối, 1 cho phép, 2 cho phép cả phiên.
+    callback tra_loi_quyen(int, int);
+    // Đổi CLI (0 Claude Code, 1 Antigravity), đổi mức quyền (0..2; mức 2 hỏi xác nhận).
+    callback doi_noi(int);
+    callback dat_quyen(int);
+    callback xac_nhan_toan_quyen(bool);
+    // Chuyển phiên sang thư mục đang xem.
+    callback chuyen_thu_muc();
+    // Mở sẵn tiến trình (bấm vào ô nhập) để lượt đầu nhanh hơn.
+    callback mo_san_phien();
+}

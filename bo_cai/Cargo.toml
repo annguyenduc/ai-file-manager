@@ -1,0 +1,67 @@
+[package]
+name = "bo_cai"
+description = "Bộ cài đặt và gỡ của Quản lý tệp (cho cả máy, vào Program Files, kèm chỉ mục nhanh quyền cao). Gói tệp nén nối sau tệp chạy."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+# bo_cai.exe: bộ cài (có gói nối sau) và cũng là bộ gỡ (bản không có gói,
+# chép vào thư mục cài thành go_cai_dat.exe).
+[[bin]]
+name = "bo_cai"
+path = "src/main.rs"
+# Tệp chạy có manifest requireAdministrator: bản kiểm thử của nó cũng mang
+# manifest đó và không chạy được nếu không qua UAC. Kiểm thử nằm ở thư viện.
+test = false
+
+# ghep_goi.exe: công cụ đóng gói, chỉ dùng trong dong_goi.ps1 (nối gói nén
+# vào sau bo_cai.exe để thành QuanLyTep-1.0.0-setup.exe).
+[[bin]]
+name = "ghep_goi"
+path = "src/bin/ghep_goi.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tich_hop = { path = "../tich_hop" }
+# Bilingual texts (loi::ngon_ngu).
+# Chữ song ngữ (loi::ngon_ngu).
+loi = { path = "../loi" }
+# Nén gói bằng deflate. flate2 đã có sẵn trong Cargo.lock (thư viện khác của
+# workspace đang dùng), không tải thêm crate nào.
+flate2 = "1.1"
+png = "0.18"
+
+[dependencies.slint]
+version = "~1.19.1"
+default-features = false
+features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "unstable-winit-030",
+]
+
+[dependencies.windows-sys]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+slint-build = "~1.19.1"

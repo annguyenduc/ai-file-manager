@@ -1,0 +1,313 @@
+//! Tự làm mới: theo dõi thư mục đang mở của mỗi ngăn đang hiện bằng
+//! `ReadDirectoryChangesW` (overlapped, một luồng nền mỗi thư mục). Một đợt
+//! thay đổi dồn dập (giải nén, chép nhiều tệp) gộp lại: chờ yên [`LANG_MS`]
+//! rồi mới báo, nhưng không chờ quá [`TOI_DA_MS`] kể từ thay đổi đầu, để
+//! danh sách vẫn nhích dần khi một việc ghi kéo dài. Báo về luồng giao diện
+//! bằng mã ngăn; giao diện liệt kê lại ngầm, giữ vùng chọn và chỗ cuộn.
+//!
+//! Danh sách thư mục cần theo dõi do `dieu_khien::dong_bo` tính lại mỗi lần
+//! (các ngăn thư mục thật đang hiện); [`cap_nhat`] so với lần trước, dừng
+//! luồng không còn cần (sang thư mục khác, đóng tab, tắt chia đôi) và mở luồng mới.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Yên bao lâu thì coi một đợt thay đổi đã xong.
+pub const LANG_MS: u64 = 150;
+/// Chờ lâu nhất kể từ thay đổi đầu của một đợt (việc ghi kéo dài vẫn được báo).
+pub const TOI_DA_MS: u64 = 1000;
+
+/// Gộp một đợt thay đổi (thuần, để thử không cần hệ thống tệp).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Gop {
+    dau: Option<Instant>,
+    cuoi: Option<Instant>,
+}
+
+impl Gop {
+    /// Ghi nhận một thay đổi lúc `luc`.
+    pub fn co_doi(&mut self, luc: Instant) {
+        if self.dau.is_none() {
+            self.dau = Some(luc);
+        }
+        self.cuoi = Some(luc);
+    }
+
+    /// Còn phải chờ bao lâu nữa mới báo; `None` khi không có gì đang chờ.
+    pub fn con_cho(&self, luc: Instant) -> Option<Duration> {
+        let (dau, cuoi) = (self.dau?, self.cuoi?);
+        let han = (cuoi + Duration::from_millis(LANG_MS)).min(dau + Duration::from_millis(TOI_DA_MS));
+        Some(han.saturating_duration_since(luc))
+    }
+
+    /// Tới hạn báo chưa; tới rồi thì xoá đợt (trả `true` một lần).
+    pub fn den_han(&mut self, luc: Instant) -> bool {
+        if self.con_cho(luc) == Some(Duration::ZERO) {
+            *self = Gop::default();
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Việc gọi khi thư mục của ngăn `ma` đổi (chạy ở luồng nền).
+pub type KhiDoi = Arc<dyn Fn(u64) + Send + Sync>;
+
+struct Luong {
+    duong: PathBuf,
+    /// Sự kiện dừng (HANDLE dạng số để giữ được trong thread_local); luồng tự đóng nó.
+    dung: usize,
+}
+
+thread_local! {
+    static DANG_THEO: RefCell<HashMap<u64, Luong>> = RefCell::new(HashMap::new());
+    static KHI_DOI: RefCell<Option<KhiDoi>> = const { RefCell::new(None) };
+}
+
+/// Đặt việc gọi khi có thay đổi (một lần lúc khởi động).
+pub fn dat_khi_doi(viec: KhiDoi) {
+    KHI_DOI.with(|k| *k.borrow_mut() = Some(viec));
+}
+
+/// Theo dõi đúng các thư mục `muon` (mã ngăn, đường dẫn); dừng những luồng còn lại.
+pub fn cap_nhat(muon: &[(u64, PathBuf)]) {
+    let Some(khi_doi) = KHI_DOI.with(|k| k.borrow().clone()) else { return };
+    DANG_THEO.with(|d| {
+        let mut d = d.borrow_mut();
+        d.retain(|ma, l| {
+            let giu = muon.iter().any(|(m, p)| m == ma && *p == l.duong);
+            if !giu {
+                he_thong::dung(l.dung);
+            }
+            giu
+        });
+        for (ma, duong) in muon {
+            if d.contains_key(ma) {
+                continue;
+            }
+            if let Some(dung) = he_thong::bat_dau(*ma, duong, khi_doi.clone()) {
+                d.insert(*ma, Luong { duong: duong.clone(), dung });
+            }
+        }
+    });
+}
+
+/// Số thư mục đang theo dõi (cho kịch bản tự thử).
+#[allow(dead_code)]
+pub fn so_dang_theo() -> usize {
+    DANG_THEO.with(|d| d.borrow().len())
+}
+
+#[cfg(windows)]
+mod he_thong {
+    use super::{Gop, KhiDoi};
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::time::Instant;
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_OPERATION_ABORTED, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES,
+        FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForMultipleObjects, INFINITE};
+    use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+
+    /// Mở thư mục và chạy luồng theo dõi; trả sự kiện dừng.
+    pub fn bat_dau(ma: u64, duong: &Path, khi_doi: KhiDoi) -> Option<usize> {
+        let ten: Vec<u16> = duong.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        // SAFETY: tên kết thúc bằng 0; các handle được kiểm và do luồng dưới đóng.
+        unsafe {
+            let thu_muc = CreateFileW(
+                ten.as_ptr(),
+                FILE_LIST_DIRECTORY,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+                std::ptr::null_mut(),
+            );
+            if thu_muc == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let dung = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+            let co_doi = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+            if dung.is_null() || co_doi.is_null() {
+                CloseHandle(thu_muc);
+                if !dung.is_null() {
+                    CloseHandle(dung);
+                }
+                if !co_doi.is_null() {
+                    CloseHandle(co_doi);
+                }
+                return None;
+            }
+            let (a, b, c) = (thu_muc as usize, dung as usize, co_doi as usize);
+            let tao = std::thread::Builder::new()
+                .name("theo_doi".into())
+                .spawn(move || chay(ma, a as HANDLE, b as HANDLE, c as HANDLE, khi_doi));
+            if tao.is_err() {
+                CloseHandle(thu_muc);
+                CloseHandle(dung);
+                CloseHandle(co_doi);
+                return None;
+            }
+            Some(b)
+        }
+    }
+
+    /// Báo luồng dừng (luồng tự huỷ lệnh đọc và đóng mọi handle).
+    pub fn dung(dung: usize) {
+        // SAFETY: handle còn sống tới khi luồng thấy nó được bật.
+        unsafe {
+            SetEvent(dung as HANDLE);
+        }
+    }
+
+    fn chay(ma: u64, thu_muc: HANDLE, dung: HANDLE, co_doi: HANDLE, khi_doi: KhiDoi) {
+        // Bộ đệm căn theo DWORD như hàm yêu cầu; nội dung không cần đọc (mọi thay đổi
+        // đều dẫn tới liệt kê lại), tràn bộ đệm cũng chỉ là "có thay đổi".
+        let mut dem = vec![0u32; 4096];
+        let loc = FILE_NOTIFY_CHANGE_FILE_NAME
+            | FILE_NOTIFY_CHANGE_DIR_NAME
+            | FILE_NOTIFY_CHANGE_ATTRIBUTES
+            | FILE_NOTIFY_CHANGE_SIZE
+            | FILE_NOTIFY_CHANGE_LAST_WRITE
+            | FILE_NOTIFY_CHANGE_CREATION;
+        let mut gop = Gop::default();
+        // SAFETY: OVERLAPPED và bộ đệm sống tới khi lệnh đọc xong hoặc đã huỷ và chờ xong.
+        unsafe {
+            let mut ov: OVERLAPPED = std::mem::zeroed();
+            let mut dang_doc = false;
+            loop {
+                if !dang_doc {
+                    ov = std::mem::zeroed();
+                    ov.hEvent = co_doi;
+                    ResetEvent(co_doi);
+                    let ok = ReadDirectoryChangesW(
+                        thu_muc,
+                        dem.as_mut_ptr().cast(),
+                        (dem.len() * 4) as u32,
+                        0,
+                        loc,
+                        std::ptr::null_mut(),
+                        &mut ov,
+                        None,
+                    );
+                    if ok == 0 {
+                        // Thư mục đã mất (bị xoá, ổ rút ra): báo lần cuối rồi thôi.
+                        khi_doi(ma);
+                        break;
+                    }
+                    dang_doc = true;
+                }
+                let cho = gop.con_cho(Instant::now()).map_or(INFINITE, |d| d.as_millis().min(u32::MAX as u128 - 1) as u32);
+                let cac = [co_doi, dung];
+                let kq = WaitForMultipleObjects(2, cac.as_ptr(), 0, cho);
+                if kq == WAIT_OBJECT_0 {
+                    let mut so: u32 = 0;
+                    let ok = GetOverlappedResult(thu_muc, &ov, &mut so, 0);
+                    dang_doc = false;
+                    if ok == 0 && GetLastError() == ERROR_OPERATION_ABORTED {
+                        break;
+                    }
+                    gop.co_doi(Instant::now());
+                } else if kq == WAIT_OBJECT_0 + 1 {
+                    break;
+                } else if kq == WAIT_TIMEOUT {
+                    if gop.den_han(Instant::now()) {
+                        khi_doi(ma);
+                    }
+                } else {
+                    break;
+                }
+            }
+            if dang_doc {
+                CancelIoEx(thu_muc, &ov);
+                let mut so: u32 = 0;
+                GetOverlappedResult(thu_muc, &ov, &mut so, 1);
+            }
+            CloseHandle(thu_muc);
+            CloseHandle(co_doi);
+            CloseHandle(dung);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod he_thong {
+    use super::KhiDoi;
+    use std::path::Path;
+    pub fn bat_dau(_: u64, _: &Path, _: KhiDoi) -> Option<usize> {
+        None
+    }
+    pub fn dung(_: usize) {}
+}
+
+/// Đường dẫn có theo dõi được không (thư mục thật, có trên đĩa).
+pub fn theo_duoc(duong: &Path) -> bool {
+    !duong.as_os_str().is_empty() && duong.is_dir()
+}
+
+#[cfg(test)]
+mod kiem_thu {
+    use super::*;
+
+    #[test]
+    fn gop_dot_thay_doi() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let mut g = Gop::default();
+        assert_eq!(g.con_cho(t0), None);
+        assert!(!g.den_han(ms(5000)));
+        // Một thay đổi: báo sau 150 ms yên.
+        g.co_doi(t0);
+        assert_eq!(g.con_cho(t0), Some(Duration::from_millis(LANG_MS)));
+        assert!(!g.den_han(ms(100)));
+        assert!(g.den_han(ms(150)));
+        assert_eq!(g.con_cho(ms(150)), None);
+        // Đợt dồn dập mỗi 100 ms: không báo giữa chừng, nhưng không quá 1 giây.
+        let mut g = Gop::default();
+        let mut bao = Vec::new();
+        for n in (0..1500).step_by(100) {
+            if g.den_han(ms(n)) {
+                bao.push(n);
+            }
+            g.co_doi(ms(n));
+        }
+        assert_eq!(bao, vec![1000]);
+        // Thay đổi cuối lúc 1400: báo lúc 1550.
+        assert!(!g.den_han(ms(1500)));
+        assert!(g.den_han(ms(1550)));
+    }
+
+    #[test]
+    fn theo_doi_thu_muc_that() {
+        use std::sync::mpsc;
+        let goc = std::env::temp_dir().join(format!("qlt_theo_doi_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&goc);
+        std::fs::create_dir_all(&goc).unwrap();
+        let (gui, nhan) = mpsc::channel::<u64>();
+        let gui = std::sync::Mutex::new(gui);
+        let khi_doi: KhiDoi = Arc::new(move |ma| {
+            let _ = gui.lock().unwrap().send(ma);
+        });
+        let dung = he_thong::bat_dau(7, &goc, khi_doi).expect("mở được thư mục");
+        std::thread::sleep(Duration::from_millis(50));
+        for i in 0..5 {
+            std::fs::write(goc.join(format!("tep_{i}.txt")), b"x").unwrap();
+        }
+        // Năm tệp liền nhau gộp thành một lần báo.
+        assert_eq!(nhan.recv_timeout(Duration::from_secs(3)), Ok(7));
+        assert!(nhan.recv_timeout(Duration::from_millis(400)).is_err());
+        he_thong::dung(dung);
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::write(goc.join("sau_khi_dung.txt"), b"x").unwrap();
+        assert!(nhan.recv_timeout(Duration::from_millis(400)).is_err());
+        let _ = std::fs::remove_dir_all(&goc);
+    }
+}

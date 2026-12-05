@@ -1,0 +1,3 @@
+Tệp mẫu: TXT
+Dòng chữ thứ hai 12345
+Đo hình thu nhỏ theo loại tệp

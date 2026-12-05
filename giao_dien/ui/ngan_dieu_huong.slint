@@ -1,0 +1,128 @@
+// Ngăn trái rộng 220, thứ tự như File Explorer: Trang chủ; vạch ngăn; thư mục
+// đã ghim ở Truy cập nhanh và sáu thư mục quen (Màn hình nền, Tải về, Tài liệu,
+// Ảnh, Nhạc, Video); vạch ngăn; Máy này và các ổ đĩa thụt vào dưới nó (kèm thanh
+// dung lượng mảnh dưới tên). Không có tiêu đề nhóm. Mục cao 36, bo 10.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NenChon, VachNgang } from "co_ban.slint";
+import { GoiY } from "goi_y.slint";
+import { GD, LoiTatGD } from "trang_thai.slint";
+import { DH } from "dieu_huong_tt.slint";
+
+component MucDieuHuong inherits Rectangle {
+    in property <LoiTatGD> muc;
+    // Đang đứng ở thư mục này.
+    in property <bool> dang_o;
+    callback bam();
+    height: Token.cao_o;
+    border-radius: Token.bo_nut;
+    background: !dang_o && vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: muc.ten;
+    if root.dang_o: NenChon { }
+    HorizontalLayout {
+        // Ổ đĩa (nhóm 2) thụt vào dưới "Máy này".
+        padding-left: Token.k3 + (root.muc.nhom == 2 ? Token.k5 : 0px);
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: KyHieu.theo_so(root.muc.bieu_tuong);
+            color: root.dang_o ? Token.nhan : Token.chu_2;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Token.thanh_dung_luong;
+            Text {
+                text: root.muc.ten;
+                font-size: Token.co_than;
+                font-weight: root.dang_o ? Token.dam : Token.thuong;
+                color: Token.chu;
+                overflow: elide;
+            }
+
+            // Thanh dung lượng mảnh của ổ đĩa.
+            if root.muc.da_dung >= 0: Rectangle {
+                height: Token.thanh_dung_luong;
+                border-radius: Token.thanh_dung_luong / 2;
+                background: Token.mat_3;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.muc.da_dung, 0, 1);
+                    border-radius: Token.thanh_dung_luong / 2;
+                    background: root.muc.da_dung > 0.9 ? Token.nguy : Token.nhan;
+                }
+            }
+        }
+
+        // Thư mục đã ghim ở Truy cập nhanh: ghim nhỏ bên phải, như File Explorer.
+        if root.muc.nhom == 1: BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: KyHieu.ghim;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_3;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        // Nhả chuột phải: bảng chọn của Windows cho thư mục / ổ đĩa này (src/menu_phai.rs).
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                GD.menu_loi_tat(root.muc.duong_dan);
+            }
+            // Chuột giữa: mở trong tab nền (src/dieu_huong.rs).
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+                DH.mo_tab_nen(root.muc.duong_dan);
+            }
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.muc.mo_ta, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.muc.mo_ta);
+            }
+        }
+    }
+
+    // Kéo thả (src/keo_tha.rs): thư mục / ổ đĩa này là đích; chỉ bật trong lúc Rust dò.
+    TouchArea {
+        enabled: GD.keo_do == 1;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.move) {
+                GD.keo_qua(1, -1, -1, root.muc.duong_dan);
+            }
+        }
+    }
+}
+
+export component NganDieuHuong inherits Rectangle {
+    // Thư mục của ngăn đang hoạt động, để tô mục trùng.
+    property <string> dang_o: GD.ngan_hoat_dong == 1 ? GD.ngan_phai.duong_dan : GD.ngan_trai.duong_dan;
+    width: Token.rong_ngan_trai;
+    // Cuộn được khi máy có nhiều ổ đĩa hơn chiều cao cửa sổ; nhờ vậy ngăn
+    // này không ép cửa sổ phải cao lên.
+    Flickable {
+        content-height: noi_dung.preferred-height;
+        noi_dung := VerticalLayout {
+            padding: Token.k2;
+            spacing: Token.khe;
+            alignment: start;
+            for loi_tat[i] in GD.loi_tat: VerticalLayout {
+                // Vạch ngăn sau Trang chủ và trước Máy này.
+                if i > 0 && (loi_tat.nhom == 4 || ((loi_tat.nhom == 1 || loi_tat.nhom == 3) && GD.loi_tat[i - 1].nhom == 0)): VachNgang { }
+                MucDieuHuong {
+                    muc: loi_tat;
+                    dang_o: loi_tat.duong_dan == root.dang_o;
+                    bam => {
+                        GD.mo_loi_tat(loi_tat.duong_dan);
+                    }
+                }
+            }
+        }
+    }
+}

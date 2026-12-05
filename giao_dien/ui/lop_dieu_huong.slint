@@ -1,0 +1,405 @@
+// Lớp nổi của phần điều hướng, phủ cả cửa sổ: bảng thả xuống của ô địa chỉ
+// (mũi tên giữa các mảnh, mũi tên đầu, mảnh "…"), gợi ý khi gõ địa chỉ, bảng
+// "Bộ lọc" của ô tìm, bảng phím tắt (F1). Bấm ra ngoài hoặc Esc thì đóng.
+
+import { ScrollView } from "std-widgets.slint";
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong } from "co_ban.slint";
+import { DH, MucDs, PhimTatGD } from "dieu_huong_tt.slint";
+
+// Tấm nổi: nền mặt, viền mảnh, bóng (như bảng chọn "Mới").
+component Tam inherits Rectangle {
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    drop-shadow-color: Token.bong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    clip: true;
+    TouchArea { }
+    @children
+}
+
+// Một mục của bảng thả xuống / gợi ý. Bấm trái: đi tới; nút giữa: tab nền.
+component HangDs inherits Rectangle {
+    in property <MucDs> muc;
+    in property <bool> dang_chon;
+    // Gợi ý: đi tới ngay khi nhấn (ô địa chỉ vẫn giữ tiêu điểm).
+    in property <bool> khi_nhan;
+    callback bam(bool);
+    height: Token.cao_nut;
+    border-radius: Token.bo_28;
+    background: root.dang_chon ? Token.nhan_nhat : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: list-item;
+    accessible-label: root.muc.ten;
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: KyHieu.theo_so(root.muc.bieu_tuong);
+            color: root.muc.dam ? Token.nhan : Token.chu_2;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.muc.ten;
+            font-size: Token.co_nut;
+            font-weight: root.muc.dam ? Token.dam : Token.thuong;
+            color: Token.chu;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    vung := TouchArea {
+        pointer-event(su_kien) => {
+            if (su_kien.button == PointerEventButton.left && su_kien.kind == (root.khi_nhan ? PointerEventKind.down : PointerEventKind.up) && self.has-hover) {
+                root.bam(false);
+            }
+            if (su_kien.button == PointerEventButton.middle && su_kien.kind == PointerEventKind.up) {
+                root.bam(true);
+            }
+        }
+    }
+}
+
+// Câu nhỏ trong tấm (đang đọc, trống, gợi ý cú pháp).
+component CauNho inherits Text {
+    font-size: Token.co_nhan;
+    color: Token.chu_3;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
+// Một ô của bảng "Bộ lọc": dấu chọn khi đang dùng.
+component MucLoc inherits Rectangle {
+    in property <string> chu;
+    in property <bool> dang_chon;
+    callback bam();
+    height: Token.cao_nut;
+    border-radius: Token.bo_28;
+    background: root.dang_chon ? Token.nhan_nhat : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: checkbox;
+    accessible-checked: root.dang_chon;
+    accessible-label: root.chu;
+    HorizontalLayout {
+        padding-left: Token.k2;
+        padding-right: Token.k2;
+        spacing: Token.k2;
+        Text {
+            horizontal-stretch: 1;
+            text: root.chu;
+            font-size: Token.co_nut;
+            color: root.dang_chon ? Token.nhan : Token.chu;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.dang_chon: BieuTuong {
+            ky_hieu: KyHieu.dau_chon;
+            font-size: Token.co_bt_nho;
+            color: Token.nhan;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+component CotLoc inherits VerticalLayout {
+    in property <string> tieu_de;
+    in property <[string]> ten;
+    in property <int> chon;
+    in property <int> nhom;
+    spacing: Token.khe;
+    alignment: start;
+    Text {
+        height: Token.cao_nho;
+        text: root.tieu_de;
+        font-size: Token.co_nhan;
+        font-weight: Token.dam;
+        color: Token.chu_3;
+        vertical-alignment: center;
+    }
+
+    for t[i] in root.ten: MucLoc {
+        chu: t;
+        dang_chon: i == root.chon;
+        bam => {
+            DH.bam_bo_loc(root.nhom, i);
+        }
+    }
+}
+
+// Bảng "Bộ lọc" của ô tìm: Loại, Ngày sửa, Cỡ. Bấm một ô thì ghi `kind:`,
+// `date:`, `size:` vào ô tìm (bấm lại thì bỏ); gõ tay cũng được.
+component BangBoLoc inherits Tam {
+    width: Token.rong_bo_loc;
+    height: noi.preferred-height;
+    noi := VerticalLayout {
+        padding: Token.k2;
+        spacing: Token.k2;
+        HorizontalLayout {
+            spacing: Token.k2;
+            CotLoc {
+                horizontal-stretch: 1;
+                tieu_de: @tr("Type");
+                ten: DH.ten_loai;
+                chon: DH.loc_loai;
+                nhom: 0;
+            }
+
+            CotLoc {
+                horizontal-stretch: 1;
+                tieu_de: @tr("filter" => "Date modified");
+                ten: DH.ten_ngay;
+                chon: DH.loc_ngay;
+                nhom: 1;
+            }
+
+            CotLoc {
+                horizontal-stretch: 1.3;
+                tieu_de: @tr("filter" => "Size");
+                ten: DH.ten_co;
+                chon: DH.loc_co;
+                nhom: 2;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: Token.k2;
+            padding-left: Token.k2;
+            CauNho {
+                horizontal-stretch: 1;
+                text: @tr("You can also type: ext:pdf  *.dwg  size:>10MB  date:>2026-01-01  name:\"drawing\"");
+            }
+
+            MucLoc {
+                width: Token.rong_bang_ds / 2;
+                chu: @tr("Clear filters");
+                bam => {
+                    DH.bam_bo_loc(3, -1);
+                }
+            }
+        }
+    }
+}
+
+// Bảng phím tắt: dựng từ src/phim_tat.rs, nhóm hiện tiêu đề khi đổi nhóm.
+component BangPhimTat inherits Tam {
+    callback dong();
+    width: Token.rong_phim_tat;
+    VerticalLayout {
+        padding: Token.k3;
+        spacing: Token.k2;
+        HorizontalLayout {
+            spacing: Token.k2;
+            BieuTuong {
+                ky_hieu: KyHieu.ban_phim;
+                color: Token.nhan;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Keyboard shortcuts");
+                font-size: Token.co_khoi;
+                font-weight: Token.dam;
+                color: Token.chu;
+                vertical-alignment: center;
+            }
+
+            NutBieuTuong {
+                ky_hieu: KyHieu.huy;
+                goi_y: @tr("Close (Esc, F1)");
+                bam => {
+                    root.dong();
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: ds.preferred-height;
+            ds := VerticalLayout {
+                width: parent.width;
+                spacing: 0;
+                for p[i] in DH.phim_tat: VerticalLayout {
+                    spacing: 0;
+                    if i == 0 || p.nhom != DH.phim_tat[i - 1].nhom: Text {
+                        height: Token.cao_nut;
+                        text: p.nhom;
+                        font-size: Token.co_nhan;
+                        font-weight: Token.dam;
+                        color: Token.chu_3;
+                        vertical-alignment: bottom;
+                    }
+                    HorizontalLayout {
+                        height: Token.cao_nut;
+                        spacing: Token.k3;
+                        Rectangle {
+                            width: Token.rong_cot_phim;
+                            HorizontalLayout {
+                                alignment: start;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        height: Token.cao_nhan_phim + Token.k1;
+                                        width: min(chu_phim.preferred-width + 2 * Token.k2, Token.rong_cot_phim);
+                                        border-radius: Token.bo_goi_y;
+                                        background: Token.mat_2;
+                                        chu_phim := Text {
+                                            width: parent.width - 2 * Token.k2;
+                                            text: p.phim;
+                                            font-size: Token.co_nhan;
+                                            color: Token.chu;
+                                            horizontal-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: p.mo_ta;
+                            font-size: Token.co_nut;
+                            color: Token.chu_2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LopDieuHuong inherits Rectangle {
+    // Vị trí ô địa chỉ (dưới mép của nó) cho gợi ý, vị trí ô tìm cho bảng "Bộ lọc".
+    in property <length> x_goi_y;
+    in property <length> y_goi_y;
+    in property <length> rong_goi_y;
+    in property <length> x_bo_loc;
+    in property <length> y_bo_loc;
+    // Đã đi tới / đã đóng: cửa sổ trả tiêu điểm về danh sách.
+    callback xong();
+
+    // Bảng thả xuống của ô địa chỉ.
+    if DH.hien_ds: TouchArea {
+        clicked => {
+            DH.hien_ds = false;
+        }
+    }
+    if DH.hien_ds: Tam {
+        x: max(Token.k2, min(DH.x_ds, root.width - self.width - Token.k2));
+        y: DH.y_ds;
+        width: Token.rong_bang_ds;
+        height: min(ds_noi.preferred-height + 2 * Token.k1, Token.cao_bang_ds_toi_da, root.height - self.y - Token.k2);
+        ScrollView {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            content-width: self.visible-width;
+            content-height: ds_noi.preferred-height + 2 * Token.k1;
+            ds_noi := VerticalLayout {
+                y: Token.k1;
+                padding-left: Token.k1;
+                padding-right: Token.k1;
+                width: parent.width;
+                spacing: Token.khe;
+                if DH.ds_dang_tai: CauNho {
+                    height: Token.cao_nut;
+                    text: @tr("Reading…");
+                }
+                if !DH.ds_dang_tai && DH.ds.length == 0: CauNho {
+                    height: Token.cao_nut;
+                    text: @tr("No subfolders");
+                }
+                for m in DH.ds: HangDs {
+                    muc: m;
+                    bam(tab_moi) => {
+                        DH.chon_ds(m.duong, tab_moi);
+                        if (!tab_moi) {
+                            root.xong();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Gợi ý khi gõ ở ô địa chỉ (không chặn bấm ra ngoài: ô vẫn đang gõ).
+    if DH.hien_goi_y && DH.dang_go_dia_chi && DH.goi_y.length > 0: Tam {
+        x: root.x_goi_y;
+        y: root.y_goi_y;
+        width: root.rong_goi_y;
+        height: min(gy_noi.preferred-height + 2 * Token.k1, Token.cao_bang_ds_toi_da, root.height - self.y - Token.k2);
+        ScrollView {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            content-width: self.visible-width;
+            content-height: gy_noi.preferred-height + 2 * Token.k1;
+            gy_noi := VerticalLayout {
+                y: Token.k1;
+                padding-left: Token.k1;
+                padding-right: Token.k1;
+                width: parent.width;
+                spacing: Token.khe;
+                for m[i] in DH.goi_y: HangDs {
+                    muc: m;
+                    khi_nhan: true;
+                    dang_chon: i == DH.goi_y_chon;
+                    bam(tab_moi) => {
+                        if (!tab_moi) {
+                            DH.di_toi_goi_y(m.duong);
+                            root.xong();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Bảng "Bộ lọc".
+    if DH.hien_bo_loc: TouchArea {
+        clicked => {
+            DH.hien_bo_loc = false;
+        }
+    }
+    if DH.hien_bo_loc: BangBoLoc {
+        x: max(Token.k2, min(root.x_bo_loc, root.width - self.width - Token.k2));
+        y: root.y_bo_loc;
+    }
+
+    // Bảng phím tắt: phủ mờ cả cửa sổ.
+    if DH.hien_phim_tat: Rectangle {
+        background: Token.phu_nen;
+        TouchArea {
+            clicked => {
+                DH.hien_phim_tat = false;
+                root.xong();
+            }
+        }
+    }
+    if DH.hien_phim_tat: BangPhimTat {
+        x: (root.width - self.width) / 2;
+        height: min(Token.cao_phim_tat_toi_da, root.height - 2 * Token.k8);
+        y: (root.height - self.height) / 2;
+        dong => {
+            DH.hien_phim_tat = false;
+            root.xong();
+        }
+    }
+}

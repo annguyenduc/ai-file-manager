@@ -1,0 +1,440 @@
+// Cửa sổ chính, không khung Windows (tự vẽ thanh tiêu đề). Thứ tự như File
+// Explorer của Windows 11, tinh giản: thanh tiêu đề chung hàng với tab (40),
+// hàng điều hướng (48), thanh lệnh (44), thân (khung nội dung bo 20 trên
+// nền, ba cột), thanh trạng thái (28).
+
+import { Palette } from "std-widgets.slint";
+import { Token } from "token.slint";
+import { GoiY, LopGoiY } from "goi_y.slint";
+import { GD, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD } from "trang_thai.slint";
+import { ThanhTieuDe } from "thanh_tieu_de.slint";
+import { HangDieuHuong } from "hang_dieu_huong.slint";
+import { ThanhLenh } from "thanh_lenh.slint";
+import { NganDieuHuong } from "ngan_dieu_huong.slint";
+import { NganDanhSach } from "danh_sach.slint";
+import { KhungPhai } from "khung_phai.slint";
+import { BangCaiDatTim, BangMoi, BangSapXep, CotChuyen, HopXacNhan, ThanhTrangThai, ThongBao } from "phu.slint";
+import { BangCaiDat } from "bang_cai_dat.slint";
+import { BangChiTietViec, HopTrungTen } from "hop_trung_ten.slint";
+import { VienDoiKich } from "vien_doi_kich.slint";
+import { DH } from "dieu_huong_tt.slint";
+import { LopDieuHuong } from "lop_dieu_huong.slint";
+
+export { GD, Token, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD }
+export { AG } from "agent_tt.slint";
+export { DH, MucDs, PhimTatGD } from "dieu_huong_tt.slint";
+
+// Vạch dọc mảnh giữa các cột của khung nội dung.
+component VachDoc inherits Rectangle {
+    width: Token.net;
+    background: Token.vien;
+}
+
+export component CuaSo inherits Window {
+    title: @tr("AI File Manager");
+    icon: @image-url("../res/bieu_tuong_64.png");
+    no-frame: true;
+    preferred-width: Token.rong_cua_so;
+    preferred-height: Token.cao_cua_so;
+    min-width: Token.rong_cua_so_min;
+    min-height: Token.cao_cua_so_min;
+    default-font-family: Token.phong_chu;
+    default-font-size: Token.co_than;
+    background: Token.nen_cua_so;
+    forward-focus: vung_phim;
+
+    // Thanh cuộn của std-widgets theo chế độ màu.
+    property <bool> toi: Token.toi;
+    changed toi => {
+        Palette.color-scheme = self.toi ? ColorScheme.dark : ColorScheme.light;
+        GD.doi_toi(self.toi);
+    }
+    init => {
+        Palette.color-scheme = self.toi ? ColorScheme.dark : ColorScheme.light;
+    }
+    // Đổi tên tại hàng xong (hoặc huỷ): tiêu điểm bàn phím về danh sách.
+    property <int> hang_doi_ten: GD.doi_ten_hang;
+    changed hang_doi_ten => {
+        if (self.hang_doi_ten < 0) {
+            vung_phim.focus();
+        }
+    }
+
+    // Phím tắt dùng được ở mọi nơi, kể cả khi đang gõ trong ô nhập.
+    function phim_tat(phim: KeyEvent) -> EventResult {
+        // Tab, ô địa chỉ, ô tìm, F1, F11 (ui/dieu_huong_tt.slint).
+        let kq_dh = DH.phim_toan_cuc(phim);
+        if (kq_dh > 0) {
+            if (kq_dh == 2) {
+                vung_phim.focus();
+            }
+            return EventResult.accept;
+        }
+        if (phim.modifiers.control && !phim.modifiers.alt) {
+            if (phim.text == "t" || phim.text == "T") {
+                GD.them_tab();
+                return EventResult.accept;
+            }
+            if (phim.text == "w" || phim.text == "W") {
+                GD.dong_tab_hien();
+                return EventResult.accept;
+            }
+            if (phim.text == "l" || phim.text == "L") {
+                dieu_huong.vao_dia_chi();
+                return EventResult.accept;
+            }
+            if (phim.text == "f" || phim.text == "F") {
+                dieu_huong.vao_tim();
+                return EventResult.accept;
+            }
+            if (!phim.modifiers.shift && (phim.text == "n" || phim.text == "N")) {
+                GD.cua_so_moi();
+                return EventResult.accept;
+            }
+        }
+        if (phim.modifiers.alt && !phim.modifiers.control) {
+            if (phim.text == Key.LeftArrow) {
+                GD.lui();
+                return EventResult.accept;
+            }
+            if (phim.text == Key.RightArrow) {
+                GD.toi();
+                return EventResult.accept;
+            }
+            if (phim.text == Key.UpArrow) {
+                GD.len();
+                return EventResult.accept;
+            }
+        }
+        // Esc khi đang hiện kết quả tìm trong thư mục: xoá ô tìm, về lại thư mục.
+        if (phim.text == Key.Escape && !GD.tim_ca_may && GD.loc != "" && (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.tim_tm : GD.ngan_trai.tim_tm)) {
+            GD.loc = "";
+            GD.dat_loc("");
+            vung_phim.focus();
+            return EventResult.accept;
+        }
+        if (phim.text == Key.Escape && dieu_huong.dang_go) {
+            GD.khoi_phuc_dia_chi();
+            vung_phim.focus();
+            return EventResult.accept;
+        }
+        EventResult.reject
+    }
+
+    vung_phim := FocusScope {
+        capture-key-pressed(su_kien) => {
+            root.phim_tat(su_kien)
+        }
+        // Phím cho danh sách: chỉ tới đây khi tiêu điểm không nằm trong ô nhập.
+        key-pressed(su_kien) => {
+            if (root.phim_tat(su_kien) == EventResult.accept) {
+                return accept;
+            }
+            // Ctrl+Shift+C (sao chép đường dẫn), Alt+Enter (Thuộc tính).
+            if (DH.phim_danh_sach(su_kien)) {
+                return accept;
+            }
+            // Lệnh tệp: chỉ tới đây khi tiêu điểm không nằm trong ô nhập (ô nhập tự
+            // xử lý Ctrl+C/X/V/Z của nó).
+            if (su_kien.modifiers.control && !su_kien.modifiers.alt) {
+                if (su_kien.modifiers.shift && (su_kien.text == "n" || su_kien.text == "N")) {
+                    GD.tao_moi(0);
+                    return accept;
+                }
+                if (su_kien.text == "c" || su_kien.text == "C") {
+                    GD.lenh("chep");
+                    return accept;
+                }
+                if (su_kien.text == "x" || su_kien.text == "X") {
+                    GD.lenh("cat");
+                    return accept;
+                }
+                if (su_kien.text == "v" || su_kien.text == "V") {
+                    GD.lenh("dan");
+                    return accept;
+                }
+                if (su_kien.text == "z" || su_kien.text == "Z") {
+                    GD.lenh(su_kien.modifiers.shift ? "lam_lai" : "hoan_tac");
+                    return accept;
+                }
+                if (su_kien.text == "y" || su_kien.text == "Y") {
+                    GD.lenh("lam_lai");
+                    return accept;
+                }
+                if (su_kien.text == "a" || su_kien.text == "A") {
+                    GD.chon_het();
+                    return accept;
+                }
+                // Kiểu xem, chọn (src/xem_gd.rs): Ctrl+Space thêm / bỏ mục đang trỏ,
+                // Ctrl+Shift+1…8 đổi bố cục, Ctrl + dấu cộng (bàn phím số) giãn mọi cột vừa nội dung.
+                if (su_kien.text == " ") {
+                    GD.dao_chon_tro();
+                    return accept;
+                }
+                if (su_kien.modifiers.shift && GD.phim_xem(su_kien.text)) {
+                    return accept;
+                }
+                if (su_kien.text == "+") {
+                    GD.vua_cot();
+                    return accept;
+                }
+            }
+            if (su_kien.modifiers.control || su_kien.modifiers.alt) {
+                return reject;
+            }
+            if (su_kien.text == Key.F2) {
+                GD.lenh("doi_ten");
+                return accept;
+            }
+            // Phím Menu, Shift+F10: bảng chọn chuột phải cho vùng chọn (danh_sach.slint tính toạ độ).
+            if (su_kien.text == Key.Menu || (su_kien.text == Key.F10 && su_kien.modifiers.shift)) {
+                GD.menu_phim += 1;
+                return accept;
+            }
+            if (su_kien.text == Key.Delete) {
+                GD.lenh(su_kien.modifiers.shift ? "xoa_vinh_vien" : "xoa");
+                return accept;
+            }
+            if (su_kien.text == Key.Escape && (GD.hien_moi || GD.hien_sap_xep || GD.hien_cai_dat)) {
+                GD.hien_moi = false;
+                GD.hien_sap_xep = false;
+                GD.hien_cai_dat = false;
+                return accept;
+            }
+            // Shift + phím di chuyển: mở rộng vùng chọn từ mục neo. Bước theo bố cục của
+            // ngăn (GD.buoc_doc / buoc_ngang: lưới đi theo số cột, Danh sách theo số hàng mỗi cột).
+            if (su_kien.modifiers.shift) {
+                if (su_kien.text == Key.UpArrow || (GD.buoc_ngang > 0 && su_kien.text == Key.LeftArrow)) {
+                    GD.doi_chon_mo_rong(su_kien.text == Key.UpArrow ? -GD.buoc_doc : -GD.buoc_ngang);
+                    return accept;
+                }
+                if (su_kien.text == Key.DownArrow || (GD.buoc_ngang > 0 && su_kien.text == Key.RightArrow)) {
+                    GD.doi_chon_mo_rong(su_kien.text == Key.DownArrow ? GD.buoc_doc : GD.buoc_ngang);
+                    return accept;
+                }
+                if (su_kien.text == Key.PageUp) {
+                    GD.doi_chon_mo_rong(-12);
+                    return accept;
+                }
+                if (su_kien.text == Key.PageDown) {
+                    GD.doi_chon_mo_rong(12);
+                    return accept;
+                }
+                if (su_kien.text == Key.Home) {
+                    GD.doi_chon_mo_rong(-100000000);
+                    return accept;
+                }
+                if (su_kien.text == Key.End) {
+                    GD.doi_chon_mo_rong(100000000);
+                    return accept;
+                }
+            }
+            if (su_kien.text == Key.Return) {
+                GD.mo_chon();
+                return accept;
+            }
+            // Lưới ô: lên xuống theo số cột, trái phải từng ô; Danh sách: trái phải theo cột.
+            if (su_kien.text == Key.UpArrow) {
+                GD.doi_chon(-GD.buoc_doc);
+                return accept;
+            }
+            if (su_kien.text == Key.DownArrow) {
+                GD.doi_chon(GD.buoc_doc);
+                return accept;
+            }
+            if (GD.buoc_ngang > 0 && su_kien.text == Key.LeftArrow) {
+                GD.doi_chon(-GD.buoc_ngang);
+                return accept;
+            }
+            if (GD.buoc_ngang > 0 && su_kien.text == Key.RightArrow) {
+                GD.doi_chon(GD.buoc_ngang);
+                return accept;
+            }
+            if (su_kien.text == Key.Escape && GD.hien_trung_ten > 0) {
+                GD.huy_trung_ten();
+                return accept;
+            }
+            if (su_kien.text == Key.Escape && GD.hien_chi_tiet_viec) {
+                GD.hien_chi_tiet_viec = false;
+                return accept;
+            }
+            if (su_kien.text == Key.Escape && GD.hien_xac_nhan) {
+                GD.hien_xac_nhan = false;
+                return accept;
+            }
+            if (su_kien.text == Key.PageUp) {
+                GD.doi_chon(-12);
+                return accept;
+            }
+            if (su_kien.text == Key.PageDown) {
+                GD.doi_chon(12);
+                return accept;
+            }
+            if (su_kien.text == Key.Home) {
+                GD.doi_chon(-100000000);
+                return accept;
+            }
+            if (su_kien.text == Key.End) {
+                GD.doi_chon(100000000);
+                return accept;
+            }
+            if (su_kien.text == Key.Backspace) {
+                GD.lui();
+                return accept;
+            }
+            if (su_kien.text == Key.F5) {
+                GD.lam_moi();
+                return accept;
+            }
+            if (su_kien.text == Key.Tab && GD.chia_doi) {
+                GD.kich_hoat_ngan(1 - GD.ngan_hoat_dong);
+                return accept;
+            }
+            // Gõ chữ để nhảy tới mục có tên bắt đầu bằng chữ đó (không phân biệt dấu).
+            if (GD.go_nhanh(su_kien.text)) {
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            ThanhTieuDe { }
+
+            dieu_huong := HangDieuHuong {
+                xong_nhap => {
+                    vung_phim.focus();
+                }
+            }
+
+            thanh_lenh := ThanhLenh { }
+
+            // Thân: khung nội dung màu mặt, bo 20, cách mép 8.
+            Rectangle {
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    padding-left: Token.k2;
+                    padding-right: Token.k2;
+                    Rectangle {
+                        border-radius: Token.bo_khung;
+                        background: Token.mat_khung;
+                        drop-shadow-color: Token.bong_khung;
+                        drop-shadow-offset-y: Token.bong_y;
+                        drop-shadow-blur: Token.bong_mo;
+                        HorizontalLayout {
+                            padding: Token.k2;
+                            spacing: Token.k2;
+                            NganDieuHuong { }
+
+                            VachDoc { }
+
+                            // Ngăn trái hiện kết quả tìm cả máy khi đang tìm.
+                            NganDanhSach {
+                                horizontal-stretch: 1;
+                                so: 0;
+                                ngan: GD.dang_hien_tim ? GD.ngan_tim : GD.ngan_trai;
+                                hang: GD.dang_hien_tim ? GD.hang_tim : GD.hang_trai;
+                                dong: GD.dong_trai;
+                                cot: GD.cot_trai;
+                                co_dau: GD.chia_doi;
+                                nhan_vien: GD.chia_doi && GD.ngan_hoat_dong == 0;
+                                duoc_bam => {
+                                    vung_phim.focus();
+                                }
+                            }
+
+                            if GD.chia_doi: CotChuyen { }
+                            if GD.chia_doi: NganDanhSach {
+                                horizontal-stretch: 1;
+                                so: 1;
+                                ngan: GD.ngan_phai;
+                                hang: GD.hang_phai;
+                                dong: GD.dong_phai;
+                                cot: GD.cot_phai;
+                                co_dau: true;
+                                nhan_vien: GD.ngan_hoat_dong == 1;
+                                duoc_bam => {
+                                    vung_phim.focus();
+                                }
+                            }
+                            if GD.hien_khung_phai: VachDoc { }
+                            if GD.hien_khung_phai: KhungPhai { }
+                        }
+                    }
+                }
+            }
+
+            ThanhTrangThai { }
+        }
+
+        if GD.thong_bao != "": ThongBao {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - Token.cao_trang_thai - Token.k4;
+            rong_toi_da: parent.width - 2 * Token.k8;
+        }
+
+        // Bảng chọn ổ đĩa của tìm cả máy: bấm ra ngoài thì đóng.
+        if GD.hien_cai_dat_tim: TouchArea {
+            clicked => {
+                GD.hien_cai_dat_tim = false;
+            }
+        }
+        if GD.hien_cai_dat_tim: BangCaiDatTim {
+            x: parent.width - self.width - Token.k2;
+            y: Token.cao_tieu_de + Token.cao_dieu_huong - Token.k1;
+        }
+
+        // Bảng chọn "Mới" và "Sắp xếp" ngay dưới nút: bấm ra ngoài thì đóng.
+        if GD.hien_moi || GD.hien_sap_xep: TouchArea {
+            clicked => {
+                GD.hien_moi = false;
+                GD.hien_sap_xep = false;
+            }
+        }
+        if GD.hien_moi: BangMoi {
+            x: thanh_lenh.x + thanh_lenh.x_moi;
+            y: Token.cao_tieu_de + Token.cao_dieu_huong + Token.cao_lenh - Token.k1;
+        }
+        if GD.hien_sap_xep: BangSapXep {
+            x: thanh_lenh.x + thanh_lenh.x_sap_xep;
+            y: Token.cao_tieu_de + Token.cao_dieu_huong + Token.cao_lenh - Token.k1;
+            cot: GD.ngan_hoat_dong == 1 ? GD.ngan_phai.cot : GD.ngan_trai.cot;
+            giam: GD.ngan_hoat_dong == 1 ? GD.ngan_phai.giam : GD.ngan_trai.giam;
+        }
+
+        // Bảng Cài đặt ngay dưới nút bánh răng ở góc phải thanh lệnh: bấm ra ngoài thì đóng.
+        if GD.hien_cai_dat: TouchArea {
+            clicked => {
+                GD.hien_cai_dat = false;
+            }
+        }
+        if GD.hien_cai_dat: BangCaiDat {
+            x: parent.width - self.width - Token.k2;
+            y: Token.cao_tieu_de + Token.cao_dieu_huong + Token.cao_lenh - Token.k1;
+            cao_toi_da: parent.height - self.y - Token.k2;
+        }
+
+        // Bảng thả xuống, gợi ý của ô địa chỉ, bảng "Bộ lọc", bảng phím tắt.
+        LopDieuHuong {
+            x_goi_y: dieu_huong.x_dia_chi;
+            y_goi_y: dieu_huong.y_duoi;
+            rong_goi_y: dieu_huong.rong_dia_chi;
+            x_bo_loc: dieu_huong.x_tim;
+            y_bo_loc: dieu_huong.y_duoi;
+            xong => {
+                vung_phim.focus();
+            }
+        }
+
+        if GD.hien_xac_nhan: HopXacNhan { }
+        // Bảng "Chi tiết" của việc đang chạy, ngay trên thanh trạng thái (src/quy_tac_gd.rs).
+        if GD.hien_chi_tiet_viec && GD.co_the_huy: BangChiTietViec {
+            x: Token.k4;
+            y: parent.height - self.height - Token.cao_trang_thai - Token.k1;
+        }
+        // Hộp trùng tên khi dán / thả / chuyển (src/trung_ten.rs).
+        if GD.hien_trung_ten > 0: HopTrungTen { }
+    }
+
+    if !GD.phong_to: VienDoiKich { }
+    LopGoiY { }
+}

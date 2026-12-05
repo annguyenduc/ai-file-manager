@@ -1,0 +1,427 @@
+//! Hình xem trước (crate `xem_truoc`): MỘT `KhoXemTruoc` cho cả ứng dụng.
+//!
+//! - Kho mở ở luồng nền sau khung hình đầu (không làm chậm khởi động).
+//! - Kiểu "Hình lớn": mở thư mục thì lấy ngay từ kho các hình 96 đã có
+//!   (`lay_ngay_nhieu`, đồng bộ), phần còn thiếu xin tạo ở nền (`yeu_cau`,
+//!   ưu tiên Cao cho đầu danh sách), rồi `huy_truoc` để bỏ việc của thư mục cũ.
+//! - Khung "Xem trước": hình 256 của tệp đang chọn (lấy ngay, không có thì
+//!   xin tạo ưu tiên Cao).
+//! - Kết quả về trên luồng nền của kho: đổi thành bộ đệm điểm ảnh ngay tại
+//!   đó, chuyển về luồng giao diện bằng `invoke_from_event_loop`, lọc theo lô
+//!   và theo danh sách đang chờ, gộp nhiều kết quả thành một lần vẽ lại.
+
+use loi::{MucTep, TrangThai};
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use xem_truoc::{CauHinh, HinhXong, KetQuaHinh, KhoXemTruoc, Nguon, UuTien, CO_LON, CO_NHO};
+
+/// Số hình 256 giữ trong bộ nhớ (khung xem trước).
+const GIU_LON: usize = 16;
+/// Số tệp đầu danh sách được xin ưu tiên Cao (đang thấy trên màn hình).
+const SO_UU_TIEN_CAO: usize = 64;
+/// Gộp các kết quả về gần nhau thành một lần vẽ lại.
+const GOP_VE: Duration = Duration::from_millis(40);
+
+/// Một kết quả đã chuyển về luồng giao diện.
+struct Ve {
+    lo: u64,
+    khoa: String,
+    co: u32,
+    bo_dem: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    /// Loại tệp thật sự không có hình (đã ghi nhớ trong kho).
+    khong_co: bool,
+    /// Lỗi nhất thời (tệp bị khoá...): không ghi nhớ, xin lại sau.
+    tam_loi: bool,
+}
+
+/// Số đo cho chế độ tự đo.
+#[derive(Default, Clone)]
+pub struct SoDo {
+    /// Lần nạp lưới gần nhất: số tệp, số lấy ngay từ kho, ms lấy ngay, số tạo mới, ms tới khi đủ hình.
+    pub luoi_so: usize,
+    pub luoi_tu_kho: usize,
+    pub luoi_ms_lay_ngay: f64,
+    pub luoi_tao: usize,
+    pub luoi_ms_xong: Option<f64>,
+    /// Hình 256 gần nhất: ms từ lúc chọn tới lúc có hình; có lấy ngay từ kho không.
+    pub lon_ms: Option<f64>,
+    pub lon_tu_kho: bool,
+}
+
+#[derive(Default)]
+struct TrangThaiHinh {
+    kho: Option<Arc<KhoXemTruoc>>,
+    /// Câu báo khi không có kho (tắt ở chế độ tự thử, lỗi mở kho...).
+    vi_sao_khong_kho: Option<String>,
+    nho: HashMap<String, Image>,
+    lon: HashMap<String, Image>,
+    thu_tu_lon: VecDeque<String>,
+    /// Đã biết là không có hình (theo cỡ).
+    khong: HashSet<(String, u32)>,
+    /// Lỗi nhất thời ở lần thử trước: không xin lại tới khi đổi thư mục.
+    tam_loi: HashSet<(String, u32)>,
+    /// Đang chờ kết quả.
+    dang_xin: HashSet<(String, u32)>,
+    /// Lô của lần nạp lưới gần nhất: kết quả 96 của lô cũ hơn mà không còn
+    /// trong danh sách chờ thì bỏ.
+    moc_nho: u64,
+    /// Thư mục và số mục của lần nạp lưới gần nhất.
+    khoa_nap: String,
+    nap_luc: Option<Instant>,
+    lon_xin: Option<(String, Instant)>,
+    so_do: SoDo,
+    cho_ve: bool,
+}
+
+thread_local! {
+    static TT: RefCell<TrangThaiHinh> = RefCell::new(TrangThaiHinh::default());
+    static HEN_VE: Timer = Timer::default();
+    static HEN_MO: Timer = Timer::default();
+    static LUOI: Cell<bool> = const { Cell::new(false) };
+    static KHI_DOI: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// Khoá so khớp đường dẫn, giống cách kho chuẩn hoá (`tuyet_doi` rồi chữ thường).
+fn khoa(p: &Path) -> String {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().replace('/', "\\").to_lowercase()
+}
+
+fn anh(h: &xem_truoc::Hinh) -> Image {
+    Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&h.rgba, h.rong, h.cao))
+}
+
+/// Đặt việc gọi khi có hình mới (vẽ lại danh sách và khung xem trước).
+pub fn dat_khi_doi(viec: Rc<dyn Fn()>) {
+    KHI_DOI.with(|k| *k.borrow_mut() = Some(viec));
+}
+
+/// Mở kho ở luồng nền, sau `tre` (để khung hình đầu vẽ trước). `None`: lần
+/// chạy này không dùng kho (chế độ tự thử không có thư mục dữ liệu).
+pub fn mo(tep_kho: Option<PathBuf>, tre: Duration) {
+    let Some(tep_kho) = tep_kho else {
+        TT.with(|t| t.borrow_mut().vi_sao_khong_kho = Some(loi::ngon_ngu::tr("Previews are off in this test run", "Hình xem trước tắt ở lần chạy thử này").into()));
+        return;
+    };
+    HEN_MO.with(|h| {
+        h.start(TimerMode::SingleShot, tre, move || {
+            let tep_kho = tep_kho.clone();
+            std::thread::spawn(move || {
+                let cau_hinh = CauHinh { duong_dan_kho: Some(tep_kho), ..Default::default() };
+                let kq = KhoXemTruoc::mo_voi_ham(cau_hinh, tra_ve).map(Arc::new);
+                let _ = slint::invoke_from_event_loop(move || {
+                    TT.with(|t| {
+                        let mut t = t.borrow_mut();
+                        match kq {
+                            Ok(kho) => t.kho = Some(kho),
+                            Err(e) => t.vi_sao_khong_kho = Some(loi::trf!("Couldn't open the preview store ({e})", "Không mở được kho hình xem trước ({e})")),
+                        }
+                        // Nạp lại lưới với kho vừa mở.
+                        t.khoa_nap.clear();
+                    });
+                    goi_ve(true);
+                });
+            });
+        });
+    });
+}
+
+/// Kho đã mở chưa.
+pub fn da_mo() -> bool {
+    TT.with(|t| t.borrow().kho.is_some())
+}
+
+/// Đóng kho lúc thoát: đợi việc đang làm xong và ghi nốt xuống đĩa.
+pub fn dong() {
+    let kho = TT.with(|t| t.borrow_mut().kho.take());
+    drop(kho);
+}
+
+/// Hàm gọi lại của kho, chạy trên luồng nền của kho: phải nhanh.
+fn tra_ve(h: HinhXong) {
+    let (bo_dem, khong_co) = match &h.ket_qua {
+        KetQuaHinh::Co(hinh) => (Some(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&hinh.rgba, hinh.rong, hinh.cao)), false),
+        KetQuaHinh::KhongCoHinh => (None, !matches!(h.nguon, Nguon::TamLoi | Nguon::KhongTao)),
+    };
+    let ve = Ve { lo: h.lo.0, khoa: khoa(&h.duong_dan), co: h.co, bo_dem, khong_co, tam_loi: h.nguon == Nguon::TamLoi };
+    let _ = slint::invoke_from_event_loop(move || nhan(ve));
+}
+
+fn nhan(ve: Ve) {
+    let can_ve = TT.with(|t| {
+        let mut t = t.borrow_mut();
+        let k = (ve.khoa.clone(), ve.co);
+        // Lọc: chỉ nhận kết quả đang chờ; kết quả 96 của lô cũ (thư mục cũ) thì bỏ.
+        let dang_cho = t.dang_xin.remove(&k);
+        if !dang_cho && (ve.co != CO_NHO || ve.lo < t.moc_nho) {
+            return false;
+        }
+        match ve.bo_dem {
+            Some(bo_dem) => {
+                let anh = Image::from_rgba8(bo_dem);
+                if ve.co == CO_NHO {
+                    t.nho.insert(ve.khoa.clone(), anh);
+                    t.so_do.luoi_tao += 1;
+                } else {
+                    them_lon(&mut t, ve.khoa.clone(), anh);
+                }
+            }
+            None if ve.khong_co => {
+                t.khong.insert(k);
+            }
+            None if ve.tam_loi => {
+                t.tam_loi.insert(k);
+            }
+            None => {}
+        }
+        if ve.co == CO_LON {
+            if let Some((kh, luc)) = &t.lon_xin {
+                if *kh == ve.khoa {
+                    t.so_do.lon_ms = Some(luc.elapsed().as_secs_f64() * 1000.0);
+                    t.so_do.lon_tu_kho = false;
+                    t.lon_xin = None;
+                }
+            }
+        }
+        if ve.co == CO_NHO && t.so_do.luoi_ms_xong.is_none() && !t.dang_xin.iter().any(|(_, c)| *c == CO_NHO) {
+            if let Some(luc) = t.nap_luc {
+                t.so_do.luoi_ms_xong = Some(luc.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        true
+    });
+    if can_ve {
+        goi_ve(false);
+    }
+}
+
+fn them_lon(t: &mut TrangThaiHinh, k: String, anh: Image) {
+    if t.lon.insert(k.clone(), anh).is_none() {
+        t.thu_tu_lon.push_back(k);
+    }
+    while t.thu_tu_lon.len() > GIU_LON {
+        if let Some(cu) = t.thu_tu_lon.pop_front() {
+            t.lon.remove(&cu);
+        }
+    }
+}
+
+/// Hẹn vẽ lại (gộp các kết quả về sát nhau). `ngay`: vẽ ở vòng sự kiện kế.
+fn goi_ve(ngay: bool) {
+    let da_hen = TT.with(|t| std::mem::replace(&mut t.borrow_mut().cho_ve, true));
+    if da_hen && !ngay {
+        return;
+    }
+    HEN_VE.with(|h| {
+        h.start(TimerMode::SingleShot, if ngay { Duration::ZERO } else { GOP_VE }, || {
+            TT.with(|t| t.borrow_mut().cho_ve = false);
+            let viec = KHI_DOI.with(|k| k.borrow().clone());
+            if let Some(viec) = viec {
+                viec();
+            }
+        });
+    });
+}
+
+/// Bật tắt kiểu "Hình lớn" (danh sách hỏi hình 96 cho từng ô).
+pub fn dat_luoi(bat: bool) {
+    LUOI.with(|l| l.set(bat));
+    if bat {
+        TT.with(|t| t.borrow_mut().khoa_nap.clear());
+    }
+}
+
+pub fn luoi() -> bool {
+    LUOI.with(|l| l.get())
+}
+
+/// Hình 96 của một mục cho ô lưới, nếu đã có.
+pub fn hinh_nho(thu_muc: &Path, muc: &MucTep) -> Option<Image> {
+    if muc.la_thu_muc {
+        return None;
+    }
+    let k = khoa(&thu_muc.join(&muc.ten));
+    TT.with(|t| t.borrow().nho.get(&k).cloned())
+}
+
+/// Nạp hình 96 cho các ngăn đang hiện ở kiểu lưới, khi thư mục hoặc danh sách
+/// đổi. Gọi sau mỗi lần đồng bộ; không đổi gì thì về ngay.
+pub fn nap_luoi(trang_thai: &TrangThai) {
+    if !luoi() {
+        return;
+    }
+    let tab = trang_thai.tab_hien();
+    let so_ngan = if tab.chia_doi { 2 } else { 1 };
+    let mut khoa_nap = String::new();
+    for ngan in &tab.ngan[..so_ngan] {
+        if ngan.dang_tai() {
+            return;
+        }
+        khoa_nap.push_str(&format!("{}|{}|", ngan.duong_dan().display(), ngan.so_hien()));
+    }
+    let kho = TT.with(|t| {
+        let t = t.borrow();
+        if t.khoa_nap == khoa_nap {
+            None
+        } else {
+            t.kho.clone()
+        }
+    });
+    let Some(kho) = kho else { return };
+
+    let bat_dau = Instant::now();
+    let mut ds: Vec<(PathBuf, i64, u64)> = Vec::new();
+    for ngan in &tab.ngan[..so_ngan] {
+        for i in 0..ngan.so_hien() {
+            if let Some(k) = ngan.muc_hien(i).and_then(|m| xem_truoc::khoa_muc(&ngan.thu_muc_cua(m), m)) {
+                ds.push(k);
+            }
+        }
+    }
+    let cac_khoa: Vec<String> = ds.iter().map(|(p, _, _)| khoa(p)).collect();
+
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        t.khoa_nap = khoa_nap;
+        let can: HashSet<&String> = cac_khoa.iter().collect();
+        t.nho.retain(|k, _| can.contains(k));
+        t.dang_xin.retain(|(_, co)| *co != CO_NHO);
+        t.tam_loi.clear();
+    });
+
+    // Lấy ngay từ kho các hình đã có (đồng bộ, khoảng 15 ms cho 200 tệp).
+    let can_lay: Vec<usize> = TT.with(|t| {
+        let t = t.borrow();
+        (0..ds.len()).filter(|&i| !t.nho.contains_key(&cac_khoa[i]) && !t.khong.contains(&(cac_khoa[i].clone(), CO_NHO))).collect()
+    });
+    let hoi: Vec<(PathBuf, i64, u64)> = can_lay.iter().map(|&i| ds[i].clone()).collect();
+    let ket_qua = kho.lay_ngay_nhieu(&hoi, CO_NHO);
+    let mut thieu: Vec<usize> = Vec::new();
+    let mut tu_kho = 0;
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        for (j, kq) in ket_qua.into_iter().enumerate() {
+            let i = can_lay[j];
+            match kq {
+                Some(KetQuaHinh::Co(h)) => {
+                    t.nho.insert(cac_khoa[i].clone(), anh(&h));
+                    tu_kho += 1;
+                }
+                Some(KetQuaHinh::KhongCoHinh) => {
+                    t.khong.insert((cac_khoa[i].clone(), CO_NHO));
+                    tu_kho += 1;
+                }
+                None => thieu.push(i),
+            }
+        }
+    });
+    let ms_lay_ngay = bat_dau.elapsed().as_secs_f64() * 1000.0;
+
+    // Phần còn thiếu: đầu danh sách ưu tiên Cao, còn lại Thường; rồi bỏ việc
+    // còn chờ của các lô cũ (thư mục trước).
+    let (dau, sau) = thieu.split_at(thieu.len().min(SO_UU_TIEN_CAO));
+    let lo = kho.yeu_cau(dau.iter().map(|&i| &ds[i].0), CO_NHO, UuTien::Cao);
+    if !sau.is_empty() {
+        kho.yeu_cau(sau.iter().map(|&i| &ds[i].0), CO_NHO, UuTien::Thuong);
+    }
+    kho.huy_truoc(lo);
+    // Hình 256 đang chờ cũng bị huỷ theo: xin lại ở lô mới.
+    let lon_cho: Vec<String> = TT.with(|t| t.borrow().dang_xin.iter().filter(|(_, c)| *c == CO_LON).map(|(k, _)| k.clone()).collect());
+    if !lon_cho.is_empty() {
+        kho.yeu_cau(lon_cho.iter().map(PathBuf::from), CO_LON, UuTien::Cao);
+    }
+
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        t.moc_nho = lo.0;
+        for &i in &thieu {
+            t.dang_xin.insert((cac_khoa[i].clone(), CO_NHO));
+        }
+        t.nap_luc = Some(bat_dau);
+        t.so_do.luoi_so = ds.len();
+        t.so_do.luoi_tu_kho = tu_kho;
+        t.so_do.luoi_ms_lay_ngay = ms_lay_ngay;
+        t.so_do.luoi_tao = 0;
+        t.so_do.luoi_ms_xong = thieu.is_empty().then_some(ms_lay_ngay);
+    });
+}
+
+/// Hình 256 cho khung xem trước: (hình, có hình không, dòng chú).
+pub fn hinh_lon(thu_muc: &Path, muc: &MucTep) -> (Image, bool, String) {
+    if muc.la_thu_muc {
+        return (Image::default(), false, loi::ngon_ngu::tr("Folder", "Thư mục").into());
+    }
+    let Some((duong, ngay_sua, kich_thuoc)) = xem_truoc::khoa_muc(thu_muc, muc) else {
+        return (Image::default(), false, loi::ngon_ngu::tr("Couldn't read the file's modified date", "Không đọc được ngày sửa của tệp").into());
+    };
+    let k = khoa(&duong);
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some(anh) = t.lon.get(&k) {
+            return (anh.clone(), true, String::new());
+        }
+        let khoa_co = (k.clone(), CO_LON);
+        if t.khong.contains(&khoa_co) {
+            return (Image::default(), false, loi::ngon_ngu::tr("No preview for this file type", "Loại tệp này không có hình xem trước").into());
+        }
+        if t.tam_loi.contains(&khoa_co) {
+            return (Image::default(), false, loi::ngon_ngu::tr("The file is busy (locked); couldn't make a preview yet", "Tệp đang bận (bị khoá), chưa tạo được hình").into());
+        }
+        let Some(kho) = t.kho.clone() else {
+            let cau = t.vi_sao_khong_kho.clone().unwrap_or_else(|| loi::ngon_ngu::tr("Opening the preview store…", "Đang mở kho hình xem trước…").into());
+            return (Image::default(), false, cau);
+        };
+        if t.dang_xin.contains(&khoa_co) {
+            return (Image::default(), false, loi::ngon_ngu::tr("Generating preview…", "Đang tạo hình xem trước…").into());
+        }
+        let bat_dau = Instant::now();
+        match kho.lay_ngay(&duong, ngay_sua, kich_thuoc, CO_LON) {
+            Some(KetQuaHinh::Co(h)) => {
+                let anh = anh(&h);
+                them_lon(&mut t, k, anh.clone());
+                t.so_do.lon_ms = Some(bat_dau.elapsed().as_secs_f64() * 1000.0);
+                t.so_do.lon_tu_kho = true;
+                (anh, true, String::new())
+            }
+            Some(KetQuaHinh::KhongCoHinh) => {
+                t.khong.insert(khoa_co);
+                (Image::default(), false, loi::ngon_ngu::tr("No preview for this file type", "Loại tệp này không có hình xem trước").into())
+            }
+            None => {
+                kho.yeu_cau([&duong], CO_LON, UuTien::Cao);
+                t.dang_xin.insert(khoa_co);
+                t.lon_xin = Some((k, bat_dau));
+                t.so_do.lon_ms = None;
+                (Image::default(), false, loi::ngon_ngu::tr("Generating preview…", "Đang tạo hình xem trước…").into())
+            }
+        }
+    })
+}
+
+/// Số đo gần nhất (cho chế độ tự đo).
+pub fn so_do() -> SoDo {
+    TT.with(|t| t.borrow().so_do.clone())
+}
+
+/// Còn hình nào đang chờ không (theo cỡ).
+pub fn con_cho(co: u32) -> usize {
+    TT.with(|t| t.borrow().dang_xin.iter().filter(|(_, c)| *c == co).count())
+}
+
+/// Thống kê kho (số hình, số "không có hình") nếu đã mở.
+pub fn thong_ke() -> Option<xem_truoc::ThongKeKho> {
+    let kho = TT.with(|t| t.borrow().kho.clone())?;
+    Some(kho.thong_ke())
+}
+
+/// Đợi kho ghi xong hết xuống đĩa (dùng trước khi đo lần mở lại).
+pub fn cho_ranh(toi_da: Duration) -> bool {
+    match TT.with(|t| t.borrow().kho.clone()) {
+        Some(kho) => kho.cho_ranh(toi_da),
+        None => false,
+    }
+}

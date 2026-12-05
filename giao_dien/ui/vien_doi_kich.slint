@@ -1,0 +1,90 @@
+// Vùng cạnh và góc 6 px quanh cửa sổ không khung: nhấn để Windows đổi kích
+// thước (drag_resize_window của winit). Cạnh trên chừa chỗ cho ba nút cửa sổ.
+
+import { Token } from "token.slint";
+import { GD } from "trang_thai.slint";
+
+component Canh inherits TouchArea {
+    in property <int> huong;
+    pointer-event(su_kien) => {
+        if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+            GD.doi_kich(self.huong);
+        }
+    }
+}
+
+export component VienDoiKich inherits Rectangle {
+    property <length> c: Token.canh_doi_kich;
+    // Không bắt sự kiện ở giữa: chỉ các dải mép bên dưới.
+    Canh {
+        huong: 0;
+        x: 0;
+        y: root.c;
+        width: root.c;
+        height: root.height - 2 * root.c;
+        mouse-cursor: ew-resize;
+    }
+
+    Canh {
+        huong: 1;
+        x: root.width - root.c;
+        y: root.c;
+        width: root.c;
+        height: root.height - 2 * root.c;
+        mouse-cursor: ew-resize;
+    }
+
+    Canh {
+        huong: 2;
+        x: root.c;
+        y: 0;
+        width: root.width - 2 * root.c - 3 * Token.rong_nut_cua_so;
+        height: root.c;
+        mouse-cursor: ns-resize;
+    }
+
+    Canh {
+        huong: 3;
+        x: root.c;
+        y: root.height - root.c;
+        width: root.width - 2 * root.c;
+        height: root.c;
+        mouse-cursor: ns-resize;
+    }
+
+    Canh {
+        huong: 4;
+        x: 0;
+        y: 0;
+        width: root.c;
+        height: root.c;
+        mouse-cursor: nwse-resize;
+    }
+
+    Canh {
+        huong: 5;
+        x: root.width - root.c;
+        y: 0;
+        width: root.c;
+        height: root.c;
+        mouse-cursor: nesw-resize;
+    }
+
+    Canh {
+        huong: 6;
+        x: 0;
+        y: root.height - root.c;
+        width: root.c;
+        height: root.c;
+        mouse-cursor: nesw-resize;
+    }
+
+    Canh {
+        huong: 7;
+        x: root.width - root.c;
+        y: root.height - root.c;
+        width: root.c;
+        height: root.c;
+        mouse-cursor: nwse-resize;
+    }
+}

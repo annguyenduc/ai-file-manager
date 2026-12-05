@@ -1,0 +1,13 @@
+# Build output / Thư mục build
+target/
+# Packages and binaries / Gói và tệp chạy
+*.exe
+*.zip
+*.pdb
+# Local data / Dữ liệu cục bộ
+*.sqlite*
+*.tim
+*.log
+tam_kiem_thu/
+tam_dong_goi/
+anh_chup/

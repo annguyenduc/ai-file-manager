@@ -1,0 +1,361 @@
+QUẢN LÝ TỆP 1.0.0 - BẢN DÙNG THỬ NỘI BỘ
+=======================================
+
+Bản này chỉ để dùng thử trong nội bộ, chưa phải bản phát hành. Không chuyển
+cho người ngoài.
+
+
+1. CÀI ĐẶT
+----------
+Có hai cách, chọn một:
+
+a) Trình cài đặt QuanLyTep-1.0.0-setup.exe (nên dùng)
+Nháy đúp tệp. Windows hỏi quyền quản trị (UAC) đúng một lần. Trình cài đặt đi
+từng trang, bấm Tiếp để sang trang sau:
+  1. Chào mừng. Đóng Quản lý tệp nếu đang mở.
+  2. Giấy phép: đánh dấu đồng ý mới đi tiếp được.
+  3. Nơi cài: mặc định C:\Program Files\QuanLyTep. Chọn nơi khác thì thư mục
+     phải mới hoặc trống; bộ cài khoá quyền để chỉ quản trị ghi được.
+  4. Thành phần và tuỳ chọn:
+     - Chỉ mục nhanh (mặc định bật, xem mục 3b);
+     - Lối tắt trong menu Start (mặc định bật, cho mọi tài khoản);
+     - Lối tắt trên màn hình nền (mặc định tắt);
+     - Dùng Quản lý tệp để mở thư mục thay File Explorer (mặc định tắt, mục 4);
+     - Mở ứng dụng sau khi cài.
+  5. Sẵn sàng: tóm tắt mọi lựa chọn. Bấm Cài đặt.
+  6. Đang cài: có thanh tiến độ. Bấm Huỷ thì mọi việc đã làm được trả lại.
+  7. Xong: có ô "Mở Quản lý tệp" và "Xem hướng dẫn" (mở tệp này).
+Enter là nút chính (Tiếp / Cài đặt), Esc là Huỷ.
+
+Cài xong có: quanlytep.exe (ứng dụng), quanlytep_chimuc.exe (chỉ mục nhanh),
+quanlytep_chimuc_kiem.exe (công cụ kiểm chỉ mục), go_cai_dat.exe (bộ gỡ, bảo
+trì), tệp này, giấy phép; mục "Quản lý tệp" trong Cài đặt Windows > Ứng dụng >
+Ứng dụng đã cài đặt.
+Máy còn bản cài cũ ở %LOCALAPPDATA%\Programs\QuanLyTep thì bộ cài tự gỡ bản
+đó. Cài đặt cá nhân ở %LOCALAPPDATA%\QuanLyTep giữ nguyên.
+
+Bảo trì (máy đã cài): chạy lại tệp setup, hoặc vào Cài đặt Windows > Ứng
+dụng > Quản lý tệp > Sửa đổi. Trình cài đặt mở trang Bảo trì với ba lựa chọn:
+- Sửa đổi: thêm / bỏ thành phần (chỉ mục nhanh, lối tắt, mở thư mục bằng
+  Quản lý tệp). Không chép lại tệp.
+- Cài lại / Cập nhật: chép lại tệp chương trình từ tệp setup đang chạy; giữ
+  cài đặt, chỉ mục và dữ liệu. Chỉ có khi chạy bằng tệp setup (mở từ Cài đặt
+  Windows thì mục này mờ).
+- Gỡ cài đặt: xem mục 5.
+Quản lý tệp đang mở thì bộ cài báo đóng ứng dụng trước (không tự đóng hộ).
+
+Cài không giao diện (từ cửa sổ lệnh quản trị):
+  QuanLyTep-1.0.0-setup.exe /S          (hoặc --im-lang)
+Thêm cờ khi cần:
+  --thu-muc="E:\Ung dung\QuanLyTep"     nơi cài khác
+  --khong-chi-muc / --chi-muc           bỏ / có chỉ mục nhanh
+  --khong-loi-tat-start / --loi-tat-start
+  --loi-tat-desktop / --khong-loi-tat-desktop
+  --mo-thu-muc-mac-dinh / --tat-mo-thu-muc   bật / tắt mục 4
+  --khong-mo                            không mở ứng dụng sau khi cài
+  --sua                                 sửa đổi bản đang cài (với /S: không hỏi)
+  --go                                  gỡ (với /S: không hỏi, xem mục 5)
+  --cho <giây>                          ứng dụng đang mở thì chờ đóng (mặc định 30)
+  --thu-khong-ghi                       chỉ in các bước sẽ làm, không ghi gì
+  --help                                xem hết
+Cờ thành phần không ghi thì: cài mới theo mặc định, cài lại / sửa đổi giữ như
+bản đang cài. Mã thoát: 0 xong, 1 lỗi, 2 sai tham số, 3 tệp cài hỏng,
+5 Quản lý tệp đang mở.
+
+CẢNH BÁO SMARTSCREEN: tệp chưa ký số nên Windows có thể hiện "Windows đã bảo
+vệ PC của bạn". Bấm "Thông tin thêm" rồi "Vẫn chạy". Trình duyệt cũng có thể
+báo tệp tải về "không thường được tải". Chỉ chạy tệp nhận từ nguồn nội bộ.
+
+b) Bản zip QuanLyTep-1.0.0-win64.zip (không cài)
+- Giải nén vào một thư mục riêng (ví dụ D:\QuanLyTep), rồi nháy đúp
+  quanlytep.exe. Không ghi gì vào registry.
+- Bản zip không bật được mục 4 (mở thư mục bằng Quản lý tệp) và không có
+  chỉ mục nhanh (mục 3b).
+
+
+2. CÁCH CHẠY
+------------
+- Cần Windows 10 hoặc Windows 11, 64 bit.
+- Không cần cài thêm Visual C++ Redistributable (thư viện C đã liên kết tĩnh
+  trong tệp chạy).
+- Mở sẵn một thư mục:   quanlytep.exe --thu-muc "D:\Dự án"
+- Mở chia đôi hai ngăn:  quanlytep.exe --thu-muc "D:\A" --chia-doi --thu-muc-phai "D:\B"
+- Xem mọi tham số:       quanlytep.exe --help
+- Đang mở sẵn một cửa sổ mà chạy lại quanlytep.exe "D:\Dự án" thì cửa sổ đang
+  mở mở thư mục đó thành tab mới (như Chrome, Edge). Muốn mỗi lần một cửa sổ
+  riêng: Cài đặt (bánh răng góc phải) > Cửa sổ > Mở thư mục mới trong >
+  Cửa sổ mới.
+
+
+3. DỮ LIỆU ỨNG DỤNG GHI RA
+--------------------------
+a) Ứng dụng (quyền thường) chỉ ghi vào thư mục riêng của tài khoản:
+
+    %LOCALAPPDATA%\QuanLyTep\
+
+gồm kho hình xem trước (xem_truoc.sqlite), chỉ mục tìm cả máy (thư mục
+chi_muc), nhật ký để hoàn tác (thư mục nhat_ky), các tab để mở lại (thư mục
+phien), cài đặt (cai_dat.txt), kiểu xem từng thư mục (xem_thu_muc.txt) và
+đường dẫn đã gõ (dia_chi_da_go.txt).
+Muốn để dữ liệu chỗ khác: quanlytep.exe --du-lieu "D:\DuLieuQuanLyTep"
+Ứng dụng chỉ ghi registry của riêng tài khoản (HKCU) khi bạn bật mục 4.
+
+b) Chỉ mục nhanh (chỉ có ở bản cài bằng bộ cài):
+- quanlytep_chimuc.exe chạy nền bằng tác vụ "QuanLyTep ChiMuc" mỗi khi tài
+  khoản đã cài đăng nhập, quyền cao nhất nên không hỏi UAC. Không có cửa sổ,
+  không cần mạng. Nó CHỈ ĐỌC tên tệp của ổ C: (bảng MFT và nhật ký USN),
+  không đọc nội dung tệp, rồi trả lời ô tìm qua một ống có tên chỉ tài khoản
+  của bạn mở được, chỉ cho phép hỏi (không cho ghi gì).
+- Dữ liệu của nó ở C:\ProgramData\QuanLyTep\ChiMuc\ (chỉ quản trị và SYSTEM
+  ghi được, bạn chỉ đọc): chi_muc_C.bin (tên tệp của ổ C:), moc_C.txt,
+  nhat_ky.txt (chỉ số đếm và thời gian, không có tên tệp).
+- Khi chỉ mục nhanh trả lời thì phần ổ C: của ô tìm đi qua nó (gần như tức
+  thì, chỉ hiện mục bạn có quyền xem); không có, đang lập hay ngừng giữa
+  chừng thì tự quay về chỉ mục thường ở mục a, không báo lỗi. Trạng thái hiện
+  ở thanh trạng thái và trong bảng chọn ổ (bánh răng trong ô tìm "Cả máy").
+- Kiểm chỉ mục nhanh (cửa sổ lệnh thường):
+  "C:\Program Files\QuanLyTep\quanlytep_chimuc_kiem.exe" trang-thai
+
+
+4. MỞ THƯ MỤC BẰNG QUẢN LÝ TỆP (MẶC ĐỊNH TẮT)
+---------------------------------------------
+Bật ở bộ cài (ô "Dùng Quản lý tệp để mở thư mục thay File Explorer") hoặc
+trong ứng dụng: Cài đặt (bánh răng) > Cửa sổ > Mở thư mục bằng Quản lý tệp >
+Bật / Tắt. Bật / tắt trong ứng dụng không cần quyền quản trị, áp ngay.
+Chỉ dùng được ở bản đã cài bằng bộ cài.
+Chỉ áp cho tài khoản của bạn (tài khoản khác trên máy vẫn dùng File Explorer).
+
+Khi bật:
+- Nháy đúp thư mục hay ổ đĩa (trên màn hình nền, trong File Explorer) và lệnh
+  "mở thư mục" của ứng dụng khác sẽ mở bằng Quản lý tệp, thành tab mới nếu
+  ứng dụng đang mở.
+- Win+E: có đặt, nhưng Windows 11 từ bản 26200 trở đi bỏ qua cài đặt này cho
+  Win+E, nên Win+E có thể vẫn mở File Explorer. Bấm đúp thư mục và mở ổ đĩa
+  thì mở bằng Quản lý tệp.
+- Không đổi được: "Hiện trong thư mục" của trình duyệt và các ứng dụng gọi thẳng
+  explorer.exe; thư mục ảo (Thùng rác, Control Panel) vẫn mở bằng File Explorer.
+- Vẫn mở được File Explorer: trong File Explorer chuột phải thư mục >
+  "Mở trong cửa sổ mới"; hoặc Win+R, gõ  explorer C:\  rồi Enter.
+
+Chỉ ghi vào HKCU\Software\Classes (Directory, Drive và khoá Win+E). Giá trị cũ
+được lưu trước khi ghi (HKCU\Software\QuanLyTep, giá trị MoThuMucSaoLuu).
+Tắt, hoặc gỡ ứng dụng, thì trả lại đúng như cũ.
+
+Nếu ứng dụng không mở được khi bạn nháy đúp thư mục, nó tự mở thư mục đó bằng
+File Explorer. Rủi ro còn lại: thư mục cài bị xoá tay (không qua gỡ) thì nháy
+đúp thư mục sẽ báo lỗi không tìm thấy chương trình. Cách chữa, theo thứ tự:
+1) Cài lại bằng bộ cài, rồi tắt mục này hoặc gỡ ứng dụng cho đúng cách.
+2) Hoặc trả lại bằng tay: Win+R, gõ cmd, Enter, rồi chạy năm dòng
+     reg delete "HKCU\Software\Classes\Directory\shell\open" /f
+     reg delete "HKCU\Software\Classes\Directory\shell" /ve /f
+     reg delete "HKCU\Software\Classes\Drive\shell\open" /f
+     reg delete "HKCU\Software\Classes\Drive\shell" /ve /f
+     reg delete "HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}" /f
+   Dòng nào báo "unable to find" thì bỏ qua. Không cần quyền quản trị, không
+   cần khởi động lại. (Nếu trước khi bật, một chương trình khác như Files hay
+   Total Commander đã đặt các khoá này, cài lại chương trình đó.)
+
+
+5. GỠ BỎ
+--------
+Bản cài bằng bộ cài:
+- Cài đặt Windows > Ứng dụng > Ứng dụng đã cài đặt > Quản lý tệp > Gỡ cài đặt,
+  hoặc chọn "Gỡ cài đặt" ở trang Bảo trì (mục 1a). Windows hỏi UAC một lần.
+- Trang Gỡ cài đặt có hai ô:
+  - "Giữ cài đặt cá nhân" (mặc định chọn): bỏ chọn thì xoá cả
+    %LOCALAPPDATA%\QuanLyTep\ (cài đặt, tab, nhật ký hoàn tác, hình xem trước).
+  - "Giữ chỉ mục đã lập" (mặc định không chọn): chọn thì giữ
+    C:\ProgramData\QuanLyTep\ để cài lại không phải lập chỉ mục từ đầu.
+- Bộ gỡ dừng chỉ mục nhanh, xoá tác vụ "QuanLyTep ChiMuc", xoá thư mục cài,
+  lối tắt, mục gỡ, trả lại cách mở thư mục như cũ (nếu đã bật mục 4).
+- Gỡ không giao diện (cửa sổ lệnh quản trị):
+  "C:\Program Files\QuanLyTep\go_cai_dat.exe" --go /S
+  (thêm --xoa-du-lieu để xoá cả cài đặt cá nhân, --giu-chi-muc để giữ chỉ mục).
+
+Bản zip:
+1) Đóng ứng dụng.
+2) Xoá thư mục chứa quanlytep.exe.
+3) Xoá thư mục dữ liệu %LOCALAPPDATA%\QuanLyTep\
+   (dán dòng này vào ô địa chỉ để mở nhanh).
+
+
+6. DÙNG HẰNG NGÀY
+-----------------
+a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô địa chỉ)
+- Trang chủ: khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục
+  đã ghim và thư mục hay dùng) rồi khối "Gần đây" (tệp mở gần đây). Ghim /
+  bỏ ghim bằng chuột phải, đồng bộ với File Explorer.
+- Máy này: các thư mục quen (Desktop, Tài liệu, Tải về, Ảnh, Nhạc, Video) và
+  ổ đĩa kèm dung lượng còn trống.
+- Mở ứng dụng ở đâu: Cài đặt > Cửa sổ > Mở ứng dụng tại: Trang chủ / Máy này.
+
+b) Tìm trong thư mục
+- Ctrl+F, Ctrl+E hoặc F3 vào ô tìm. Viên bên trái ô chọn chế độ:
+  "Thư mục" tìm trong thư mục đang mở VÀ mọi thư mục con; "Cả máy" tìm theo
+  tên trên các ổ đã chọn (bánh răng trong ô). Esc xoá ô tìm, về thư mục.
+- Nút phễu (Bộ lọc) trong ô tìm: ba cột Loại, Ngày sửa, Cỡ. Bấm một ô thì
+  ứng dụng ghi điều kiện vào ô tìm và đặt con trỏ ở cuối để gõ tiếp; bấm lại
+  thì bỏ; "Xoá bộ lọc" bỏ cả ba.
+- Gõ tay cũng được, ghép nhiều điều kiện bằng dấu cách:
+    ext:pdf  hoặc  *.pdf          theo đuôi tệp
+    kind:anh  (thu_muc, tai_lieu, anh, nhac, video, nen, chuong_trinh)
+    size:>10MB  hoặc  size:lon    (rong, rat_nho, nho, vua, lon, rat_lon, khong_lo)
+    date:hom_nay  hoặc  date:>2026-01-01   (hom_qua, tuan_nay, thang_nay, nam_nay…)
+    name:"bản vẽ"  hoặc  "bản vẽ"   cả cụm đúng thứ tự
+  Chữ thường không cần dấu: "ban ve" vẫn tìm ra "Bản vẽ".
+
+c) Chuột phải
+- Bảng chọn thật của Windows (Mở bằng, Gửi tới, Thuộc tính, 7-Zip…). Trên
+  cùng là lệnh của ứng dụng: Mở trong tab mới, Mở ở ngăn kia, Mở vị trí tệp,
+  Sao chép đường dẫn. Xoá, cắt, chép, dán, đổi tên, thư mục mới trong bảng
+  đi qua ứng dụng nên hoàn tác được.
+- Bảng chọn vẽ theo giao diện của ứng dụng (màu sáng / tối, phông, biểu tượng)
+  ở cả bảng con như Mới ▸. Riêng mục mà phần mềm khác tự vẽ (một số mục của
+  Gửi tới ▸, phần mở rộng cũ) giữ kiểu của Windows ở chế độ cùng màu.
+- Phím Menu hoặc Shift+F10 mở bảng chọn tại mục đang chọn. Chuột phải vào tab
+  có Tab mới, Nhân đôi tab, Đóng tab, Đóng các tab bên phải, Đóng các tab khác.
+- Alt+Enter mở hộp Thuộc tính của Windows.
+
+d) Kéo thả
+- Kéo mục vào thư mục, sang ngăn kia, vào lối tắt / ổ đĩa ở ngăn trái, hoặc
+  sang ứng dụng khác (và ngược lại). Cùng ổ là chuyển, khác ổ là chép; giữ
+  Ctrl để chép, Shift để chuyển, Alt để tạo lối tắt.
+- Kéo bằng chuột phải: thả ra thì hỏi Sao chép / Di chuyển / Tạo lối tắt / Huỷ.
+- Rê mục đang kéo lên một tab chừng nửa giây thì chuyển sang tab đó.
+
+e) Hoàn tác, Làm lại
+- Ctrl+Z hoàn tác việc gần nhất (bấm tiếp để lùi dần). Ctrl+Y (hoặc
+  Ctrl+Shift+Z) làm lại việc vừa hoàn tác. Cũng có ở nút "…" của thanh lệnh.
+  Làm việc mới thì không làm lại được nữa.
+- Nhật ký hoàn tác được lưu, nên mở lại ứng dụng vẫn hoàn tác được.
+
+f) Trùng tên khi dán, thả, chuyển sang ngăn kia
+- Ứng dụng hỏi như File Explorer: "Thay các tệp ở đích", "Bỏ qua các tệp
+  này" hoặc "Để tôi chọn từng tệp" (bảng hai cột, đánh dấu bản muốn giữ; đánh
+  dấu cả hai thì bản mang tới thêm " (2)"). Thư mục cùng tên thì gộp.
+- Thay vẫn hoàn tác được: bản ở đích vào Thùng rác trước. Ổ không có Thùng
+  rác (USB, ổ mạng) thì không thay, chỉ bỏ qua hoặc giữ cả hai.
+- Tạo mới (thư mục, tệp) trùng tên thì tự thêm " (2)".
+
+g) Nén / giải nén ZIP
+- Chọn mục, rồi nút "…" > Nén thành tệp ZIP: tạo tệp .zip cạnh các mục và
+  vào đổi tên ngay.
+- Chọn tệp .zip, rồi "…" > Giải nén tất cả: mỗi tệp giải vào một thư mục
+  mới cùng tên, cạnh nó. Cả hai hoàn tác được (Ctrl+Z).
+
+h) Kiểu xem, Hiện, Nhóm theo
+- Nút Xem: Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô.
+  Ctrl+Shift+1…8 như File Explorer; Ctrl + lăn chuột đổi cỡ.
+- Xem > Hiện: Ô đánh dấu, Đuôi tên tệp, Mục ẩn, Khung bên phải.
+- Sắp xếp > Nhóm theo: Không, Tên, Ngày sửa, Loại, Kích thước. Bấm tiêu đề
+  nhóm để thu gọn / mở.
+- Kiểu Chi tiết: chuột phải hàng tiêu đề để chọn cột, đổi thứ tự cột; kéo mép
+  tiêu đề để đổi bề rộng; Ctrl + dấu cộng (bàn phím số) giãn vừa nội dung.
+- Bố cục, sắp xếp, nhóm được nhớ theo từng thư mục.
+
+i) Tab và mở lại phiên
+- Ctrl+T tab mới, Ctrl+W đóng tab, Ctrl+Tab / Ctrl+Shift+Tab chuyển vòng,
+  Ctrl+1…8 tới tab thứ mấy, Ctrl+9 tab cuối. Kéo tab để đổi chỗ.
+- Bấm chuột giữa vào một thư mục (ở mọi kiểu xem, ngăn trái, ô địa chỉ) thì
+  mở nó trong tab nền; chuột giữa vào tab thì đóng tab.
+- Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại.
+  Đổi ở Cài đặt > Cửa sổ > Khi mở lại: Mở lại các tab lần trước / Trang chủ.
+
+j) Ô địa chỉ
+- Mũi tên sau mỗi mảnh mở danh sách thư mục con; mũi tên đầu mở Trang chủ,
+  thư mục quen, Máy này, ổ đĩa; mảnh "…" mở các mảnh bị ẩn.
+- Bấm chỗ trống, Alt+D, Ctrl+L hoặc F4 để gõ. Gõ thì có gợi ý (↑ ↓ chọn,
+  Tab nhận để gõ tiếp, Enter đi, Esc thôi).
+- Nhận: đường dẫn thường hoặc tương đối, \\máy\thư_mục, %BIẾN% (ví dụ
+  %TEMP%), shell:tên (ví dụ shell:Downloads), đường dẫn tệp (mở thư mục chứa
+  và chọn tệp), và lệnh cmd, powershell, wt (mở ở thư mục đang xem).
+
+
+7. PHÍM TẮT
+-----------
+Bấm F1 (hoặc nút "?" ở đầu bảng Cài đặt) để xem bảng đủ mọi phím tắt.
+Hay dùng nhất:
+Ctrl+Shift+N   Thư mục mới          F2   Đổi tên (Enter đồng ý, Esc thôi)
+Ctrl+X / C / V Cắt / Chép / Dán (dùng chung bảng tạm với File Explorer)
+Delete         Xoá vào Thùng rác     Shift+Delete   Xoá vĩnh viễn (hỏi lại;
+               KHÔNG hoàn tác được)
+Ctrl+Z / Ctrl+Y   Hoàn tác / Làm lại
+Ctrl+A         Chọn hết; Ctrl+bấm, Shift+bấm chọn thêm / chọn một đoạn
+Ctrl+Shift+C   Sao chép đường dẫn    Alt+Enter   Thuộc tính
+Alt+Trái / Phải / Lên   Lùi / Tới / Lên thư mục cha;  Backspace   Lùi
+Tab            Đổi ngăn khi chia đôi F5   Tải lại     F11   Toàn màn hình
+Ctrl+N         Cửa sổ mới
+
+
+8. KHUNG AGENT (CLAUDE CODE / ANTIGRAVITY CLI)
+----------------------------------------------
+Khung bên phải, mục Agent, là một cửa sổ dòng lệnh nối thẳng với CLI thật:
+Claude Code (lệnh claude) hoặc Antigravity (lệnh agy). Ứng dụng không cài,
+không đăng nhập hộ: cài và đăng nhập riêng (chạy claude hoặc agy một lần trong
+cửa sổ dòng lệnh). Lượt dùng tính vào tài khoản của bạn.
+
+- CLI chạy trong thư mục của ngăn đang dùng lúc mở phiên (ghi ở đầu khung).
+  Đi sang thư mục khác thì phiên vẫn ở thư mục cũ; bấm "Chuyển (/cd)" để đổi.
+- Enter gửi, Shift+Enter xuống dòng, ↑ / ↓ gọi lại câu cũ. Esc, Ctrl+C (khi
+  không bôi chữ) hoặc nút Dừng dừng lượt đang chạy.
+- Chọn CLI, mô hình, mức quyền khi mở: Cài đặt > Agent.
+
+Chọn CLI là chạy đúng lệnh của CLI đó như gõ trong cửa sổ dòng lệnh: giữ
+nguyên cài đặt, MCP, skill của bạn. Khi Claude Code cần xin phép (chạy lệnh,
+xem thư mục ngoài thư mục làm việc...), khung hiện "Cho phép ...?" kèm ba nút:
+Cho phép, Cho phép cả phiên (không hỏi lại việc giống vậy tới khi đóng phiên,
+không ghi vào cài đặt của Claude Code), Từ chối. Phiên Claude Code trong khung
+bật sẵn công cụ PowerShell (CLAUDE_CODE_USE_POWERSHELL_TOOL=1) để lệnh Windows
+chạy thẳng; bạn đã tự đặt biến này thì giữ theo bạn.
+
+Ba mức quyền (viên màu ở đầu khung, hoặc /quyen) là chế độ quyền của CLI:
+- Chỉ đọc (mặc định): không sửa tệp. Việc khác Claude Code sẽ hỏi;
+  Antigravity thì chặn.
+- Cho sửa tệp: Claude Code chạy chế độ auto, tự làm việc an toàn (đọc, liệt
+  kê, sửa tệp, lệnh xem) và chỉ hỏi hoặc chặn việc rủi ro. Cần Claude Code
+  bản 2.1.336 trở lên; bản cũ hơn thì tự sửa tệp, chạy lệnh vẫn hỏi (khung sẽ
+  nhắc cập nhật). Antigravity: tự sửa tệp, chạy lệnh bị chặn.
+- Toàn quyền: mọi công cụ, kể cả chạy lệnh. Ứng dụng chạy CLI với cờ
+  --dangerously-skip-permissions: CLI làm mọi việc mà không hỏi lại, kể cả
+  ngoài thư mục đang xem, và KHÔNG có hoàn tác. Mỗi lần bật đều phải xác nhận;
+  mức này không được nhớ (mở lại ứng dụng là về mức mặc định).
+Bước bị chặn vì thiếu quyền (Antigravity, hoặc công cụ sửa tệp ở mức Chỉ đọc)
+hiện nền vàng kèm liên kết đổi mức.
+
+Lệnh gõ tại chỗ (ứng dụng tự làm):
+  /claude, /anti (/agy)   đổi CLI
+  /moi                    phiên mới
+  /dung                   dừng lượt đang chạy
+  /quyen chi-doc | sua-tep | toan-quyen   đổi mức quyền
+  /model <tên>            đổi mô hình (/model mac-dinh: để CLI tự chọn)
+  /cd                     chuyển phiên sang thư mục đang xem
+  /xoa                    xoá màn hình
+  /giup                   trợ giúp
+Câu khác bắt đầu bằng "/" được gửi nguyên văn cho CLI.
+
+Ba nút "Chuẩn hoá tên", "Đồng bộ tên", "Dọn rác" phía trên ô nhập là việc
+ứng dụng tự làm trong máy (không qua CLI): có thẻ "Xem trước việc sẽ làm",
+bạn bỏ bớt bước rồi mới bấm Làm, và hoàn tác được.
+
+CLI đọc được tệp trong thư mục làm việc theo mức quyền, và gửi những gì nó đọc
+cho máy chủ của nó (Anthropic hoặc Google) dưới tài khoản của bạn. Đừng mở
+phiên ở thư mục có dữ liệu không được phép gửi ra ngoài.
+
+
+9. CHƯA CÓ Ở BẢN NÀY
+--------------------
+- Chia sẻ qua bảng chia sẻ của Windows (nút đó là "Sao chép đường dẫn").
+- Cây thư mục mở rộng ở ngăn trái; trang Thùng rác, Mạng trong ứng dụng.
+- Tìm trong nội dung tệp.
+- Ổ mạng, USB không có Thùng rác: Delete bị chặn, phải dùng Shift+Delete.
+- Lệnh tệp chưa dùng được ngay trên danh sách kết quả tìm "Cả máy" (mở thư
+  mục chứa tệp trước).
+
+
+10. GIẤY PHÉP
+-------------
+- Giấy phép của các thư viện bên thứ ba: xem GIAY_PHEP_BEN_THU_BA.txt.
+- Giao diện dùng thư viện Slint, có ba lựa chọn giấy phép: GPL-3.0, Slint
+  Royalty-free 2.0, hoặc giấy phép thương mại của Slint. GIẤY PHÉP SLINT CHO
+  BẢN PHÁT HÀNH CHƯA ĐƯỢC CHỌN. Vì vậy bản này chỉ dùng thử nội bộ, không
+  phân phối ra ngoài.
