@@ -4275,8 +4275,11 @@ dependencies = [
 name = "tim"
 version = "1.0.0"
 dependencies = [
+ "flate2",
  "loi",
  "memchr",
+ "windows 0.61.3",
+ "zip",
 ]
 
 [[package]]

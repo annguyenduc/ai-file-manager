@@ -1,3 +1,6 @@
+// Navigation overlay layer covering the whole window: address bar dropdowns
+// (arrows between segments, the leading arrow, the "…" segment), suggestions while typing an
+// address, the search box's "Filter" panel, the keyboard shortcuts panel (F1). Click outside or Esc to close.
 // Lớp nổi của phần điều hướng, phủ cả cửa sổ: bảng thả xuống của ô địa chỉ
 // (mũi tên giữa các mảnh, mũi tên đầu, mảnh "…"), gợi ý khi gõ địa chỉ, bảng
 // "Bộ lọc" của ô tìm, bảng phím tắt (F1). Bấm ra ngoài hoặc Esc thì đóng.
@@ -8,6 +11,7 @@ import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NutBieuTuong } from "co_ban.slint";
 import { DH, MucDs, PhimTatGD } from "dieu_huong_tt.slint";
 
+// Floating sheet: surface background, thin border, shadow (like the "New" menu).
 // Tấm nổi: nền mặt, viền mảnh, bóng (như bảng chọn "Mới").
 component Tam inherits Rectangle {
     border-radius: Token.bo_the;
@@ -22,16 +26,20 @@ component Tam inherits Rectangle {
     @children
 }
 
+// One item of a dropdown / suggestion list. Left click: go to; middle button: background tab.
 // Một mục của bảng thả xuống / gợi ý. Bấm trái: đi tới; nút giữa: tab nền.
 component HangDs inherits Rectangle {
     in property <MucDs> muc;
     in property <bool> dang_chon;
+    // Suggestions: go to as soon as pressed (the address bar keeps focus).
     // Gợi ý: đi tới ngay khi nhấn (ô địa chỉ vẫn giữ tiêu điểm).
     in property <bool> khi_nhan;
     callback bam(bool);
     height: Token.cao_nut;
     border-radius: Token.bo_28;
     background: root.dang_chon ? Token.nhan_nhat : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    border-width: root.dang_chon ? Token.vien_dang_bat : 0px;
+    border-color: Token.nhan;
     accessible-role: list-item;
     accessible-label: root.muc.ten;
     HorizontalLayout {
@@ -67,6 +75,7 @@ component HangDs inherits Rectangle {
     }
 }
 
+// Small caption inside the sheet (loading, empty, syntax hint).
 // Câu nhỏ trong tấm (đang đọc, trống, gợi ý cú pháp).
 component CauNho inherits Text {
     font-size: Token.co_nhan;
@@ -75,6 +84,7 @@ component CauNho inherits Text {
     wrap: word-wrap;
 }
 
+// One cell of the "Filter" panel: check mark when in use.
 // Một ô của bảng "Bộ lọc": dấu chọn khi đang dùng.
 component MucLoc inherits Rectangle {
     in property <string> chu;
@@ -83,6 +93,8 @@ component MucLoc inherits Rectangle {
     height: Token.cao_nut;
     border-radius: Token.bo_28;
     background: root.dang_chon ? Token.nhan_nhat : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    border-width: root.dang_chon ? Token.vien_dang_bat : 0px;
+    border-color: Token.nhan;
     accessible-role: checkbox;
     accessible-checked: root.dang_chon;
     accessible-label: root.chu;
@@ -138,6 +150,8 @@ component CotLoc inherits VerticalLayout {
     }
 }
 
+// The search box's "Filter" panel: Type, Date modified, Size. Clicking a cell writes `kind:`,
+// `date:`, `size:` into the search box (clicking again removes it); typing by hand also works.
 // Bảng "Bộ lọc" của ô tìm: Loại, Ngày sửa, Cỡ. Bấm một ô thì ghi `kind:`,
 // `date:`, `size:` vào ô tìm (bấm lại thì bỏ); gõ tay cũng được.
 component BangBoLoc inherits Tam {
@@ -192,6 +206,7 @@ component BangBoLoc inherits Tam {
     }
 }
 
+// Keyboard shortcuts panel: built from src/phim_tat.rs, groups show a heading when the group changes.
 // Bảng phím tắt: dựng từ src/phim_tat.rs, nhóm hiện tiêu đề khi đổi nhóm.
 component BangPhimTat inherits Tam {
     callback dong();
@@ -284,15 +299,18 @@ component BangPhimTat inherits Tam {
 }
 
 export component LopDieuHuong inherits Rectangle {
+    // Address bar position (below its edge) for suggestions, search box position for the "Filter" panel.
     // Vị trí ô địa chỉ (dưới mép của nó) cho gợi ý, vị trí ô tìm cho bảng "Bộ lọc".
     in property <length> x_goi_y;
     in property <length> y_goi_y;
     in property <length> rong_goi_y;
     in property <length> x_bo_loc;
     in property <length> y_bo_loc;
+    // Navigated / closed: the window returns focus to the list.
     // Đã đi tới / đã đóng: cửa sổ trả tiêu điểm về danh sách.
     callback xong();
 
+    // Address bar dropdown.
     // Bảng thả xuống của ô địa chỉ.
     if DH.hien_ds: TouchArea {
         clicked => {
@@ -338,6 +356,7 @@ export component LopDieuHuong inherits Rectangle {
         }
     }
 
+    // Suggestions while typing in the address bar (does not block clicking outside: the box is still being typed in).
     // Gợi ý khi gõ ở ô địa chỉ (không chặn bấm ra ngoài: ô vẫn đang gõ).
     if DH.hien_goi_y && DH.dang_go_dia_chi && DH.goi_y.length > 0: Tam {
         x: root.x_goi_y;
@@ -372,6 +391,7 @@ export component LopDieuHuong inherits Rectangle {
         }
     }
 
+    // "Filter" panel.
     // Bảng "Bộ lọc".
     if DH.hien_bo_loc: TouchArea {
         clicked => {
@@ -383,6 +403,7 @@ export component LopDieuHuong inherits Rectangle {
         y: root.y_bo_loc;
     }
 
+    // Keyboard shortcuts panel: dims the whole window.
     // Bảng phím tắt: phủ mờ cả cửa sổ.
     if DH.hien_phim_tat: Rectangle {
         background: Token.phu_nen;

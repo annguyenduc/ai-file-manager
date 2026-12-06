@@ -1,3 +1,7 @@
+// Main window, without the Windows frame (draws its own title bar). Order as in Windows 11 File
+// Explorer, simplified: title bar sharing a row with the tabs (40),
+// navigation row (48), command bar (44), body (content frame with radius 20 on the
+// background, three columns), status bar (28).
 // Cửa sổ chính, không khung Windows (tự vẽ thanh tiêu đề). Thứ tự như File
 // Explorer của Windows 11, tinh giản: thanh tiêu đề chung hàng với tab (40),
 // hàng điều hướng (48), thanh lệnh (44), thân (khung nội dung bo 20 trên
@@ -17,18 +21,15 @@ import { BangCaiDatTim, BangMoi, BangSapXep, CotChuyen, HopXacNhan, ThanhTrangTh
 import { BangCaiDat } from "bang_cai_dat.slint";
 import { BangChiTietViec, HopTrungTen } from "hop_trung_ten.slint";
 import { VienDoiKich } from "vien_doi_kich.slint";
+import { ThanhKeo } from "co_ban.slint";
 import { DH } from "dieu_huong_tt.slint";
 import { LopDieuHuong } from "lop_dieu_huong.slint";
+import { MenuChuotPhai } from "menu_chuot_phai.slint";
 
 export { GD, Token, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD }
 export { AG } from "agent_tt.slint";
 export { DH, MucDs, PhimTatGD } from "dieu_huong_tt.slint";
 
-// Vạch dọc mảnh giữa các cột của khung nội dung.
-component VachDoc inherits Rectangle {
-    width: Token.net;
-    background: Token.vien;
-}
 
 export component CuaSo inherits Window {
     title: @tr("AI File Manager");
@@ -43,6 +44,7 @@ export component CuaSo inherits Window {
     background: Token.nen_cua_so;
     forward-focus: vung_phim;
 
+    // std-widgets scrollbars follow the color mode.
     // Thanh cuộn của std-widgets theo chế độ màu.
     property <bool> toi: Token.toi;
     changed toi => {
@@ -51,7 +53,17 @@ export component CuaSo inherits Window {
     }
     init => {
         Palette.color-scheme = self.toi ? ColorScheme.dark : ColorScheme.light;
+        GD.rong_cua_so = self.width;
     }
+    // Breakpoints of the adaptive layout read the window width from GD (ui/trang_thai.slint).
+    // Các điểm gãy của bố cục thích ứng đọc bề ngang cửa sổ từ GD (ui/trang_thai.slint).
+    changed width => {
+        GD.rong_cua_so = self.width;
+    }
+    // Widest the right pane may get in this window.
+    // Bề rộng lớn nhất khung phải được phép trong cửa sổ này.
+    property <length> khung_phai_toi_da: max(Token.rong_khung_phai_min, GD.rong_cua_so * Token.ti_le_khung_phai_toi_da);
+    // In-row rename finished (or cancelled): keyboard focus returns to the list.
     // Đổi tên tại hàng xong (hoặc huỷ): tiêu điểm bàn phím về danh sách.
     property <int> hang_doi_ten: GD.doi_ten_hang;
     changed hang_doi_ten => {
@@ -60,8 +72,10 @@ export component CuaSo inherits Window {
         }
     }
 
+    // Shortcuts that work everywhere, even while typing in an input box.
     // Phím tắt dùng được ở mọi nơi, kể cả khi đang gõ trong ô nhập.
     function phim_tat(phim: KeyEvent) -> EventResult {
+        // Tabs, address bar, search box, F1, F11 (ui/dieu_huong_tt.slint).
         // Tab, ô địa chỉ, ô tìm, F1, F11 (ui/dieu_huong_tt.slint).
         let kq_dh = DH.phim_toan_cuc(phim);
         if (kq_dh > 0) {
@@ -93,6 +107,17 @@ export component CuaSo inherits Window {
             }
         }
         if (phim.modifiers.alt && !phim.modifiers.control) {
+            // Alt+P: preview pane, like File Explorer (Alt+Shift+P: Details pane, same right-hand pane).
+            // Alt+P: khung xem trước, như File Explorer (Alt+Shift+P: khung Chi tiết, cùng khung phải).
+            if (phim.text == "p" || phim.text == "P") {
+                if (GD.hien_khung_phai && GD.muc_khung_phai == 0) {
+                    GD.hien_khung_phai = false;
+                } else {
+                    GD.hien_khung_phai = true;
+                    GD.muc_khung_phai = 0;
+                }
+                return EventResult.accept;
+            }
             if (phim.text == Key.LeftArrow) {
                 GD.lui();
                 return EventResult.accept;
@@ -106,6 +131,7 @@ export component CuaSo inherits Window {
                 return EventResult.accept;
             }
         }
+        // Esc while showing search-in-folder results: clear the search box, go back to the folder.
         // Esc khi đang hiện kết quả tìm trong thư mục: xoá ô tìm, về lại thư mục.
         if (phim.text == Key.Escape && !GD.tim_ca_may && GD.loc != "" && (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.tim_tm : GD.ngan_trai.tim_tm)) {
             GD.loc = "";
@@ -125,15 +151,19 @@ export component CuaSo inherits Window {
         capture-key-pressed(su_kien) => {
             root.phim_tat(su_kien)
         }
+        // Keys for the list: only reach here when focus is not in an input box.
         // Phím cho danh sách: chỉ tới đây khi tiêu điểm không nằm trong ô nhập.
         key-pressed(su_kien) => {
             if (root.phim_tat(su_kien) == EventResult.accept) {
                 return accept;
             }
+            // Ctrl+Shift+C (copy path), Alt+Enter (Properties).
             // Ctrl+Shift+C (sao chép đường dẫn), Alt+Enter (Thuộc tính).
             if (DH.phim_danh_sach(su_kien)) {
                 return accept;
             }
+            // File commands: only reach here when focus is not in an input box (input boxes handle
+            // their own Ctrl+C/X/V/Z).
             // Lệnh tệp: chỉ tới đây khi tiêu điểm không nằm trong ô nhập (ô nhập tự
             // xử lý Ctrl+C/X/V/Z của nó).
             if (su_kien.modifiers.control && !su_kien.modifiers.alt) {
@@ -165,6 +195,8 @@ export component CuaSo inherits Window {
                     GD.chon_het();
                     return accept;
                 }
+                // View, selection (src/xem_gd.rs): Ctrl+Space toggles the focused item,
+                // Ctrl+Shift+1…8 change the layout, Ctrl + plus (numeric keypad) sizes all columns to fit content.
                 // Kiểu xem, chọn (src/xem_gd.rs): Ctrl+Space thêm / bỏ mục đang trỏ,
                 // Ctrl+Shift+1…8 đổi bố cục, Ctrl + dấu cộng (bàn phím số) giãn mọi cột vừa nội dung.
                 if (su_kien.text == " ") {
@@ -186,6 +218,7 @@ export component CuaSo inherits Window {
                 GD.lenh("doi_ten");
                 return accept;
             }
+            // Menu key, Shift+F10: context menu for the selection (danh_sach.slint computes the coordinates).
             // Phím Menu, Shift+F10: bảng chọn chuột phải cho vùng chọn (danh_sach.slint tính toạ độ).
             if (su_kien.text == Key.Menu || (su_kien.text == Key.F10 && su_kien.modifiers.shift)) {
                 GD.menu_phim += 1;
@@ -201,6 +234,8 @@ export component CuaSo inherits Window {
                 GD.hien_cai_dat = false;
                 return accept;
             }
+            // Shift + arrow keys: extend the selection from the anchor item. Steps follow the pane's
+            // layout (GD.buoc_doc / buoc_ngang: grid moves by column count, List by rows per column).
             // Shift + phím di chuyển: mở rộng vùng chọn từ mục neo. Bước theo bố cục của
             // ngăn (GD.buoc_doc / buoc_ngang: lưới đi theo số cột, Danh sách theo số hàng mỗi cột).
             if (su_kien.modifiers.shift) {
@@ -233,6 +268,7 @@ export component CuaSo inherits Window {
                 GD.mo_chon();
                 return accept;
             }
+            // Tile grid: up/down by column count, left/right one tile; List: left/right by column.
             // Lưới ô: lên xuống theo số cột, trái phải từng ô; Danh sách: trái phải theo cột.
             if (su_kien.text == Key.UpArrow) {
                 GD.doi_chon(-GD.buoc_doc);
@@ -290,6 +326,7 @@ export component CuaSo inherits Window {
                 GD.kich_hoat_ngan(1 - GD.ngan_hoat_dong);
                 return accept;
             }
+            // Type letters to jump to an item whose name starts with them (diacritics-insensitive).
             // Gõ chữ để nhảy tới mục có tên bắt đầu bằng chữ đó (không phân biệt dấu).
             if (GD.go_nhanh(su_kien.text)) {
                 return accept;
@@ -308,6 +345,7 @@ export component CuaSo inherits Window {
 
             thanh_lenh := ThanhLenh { }
 
+            // Body: content frame in surface color, radius 20, 8 from the edges.
             // Thân: khung nội dung màu mặt, bo 20, cách mép 8.
             Rectangle {
                 vertical-stretch: 1;
@@ -322,11 +360,33 @@ export component CuaSo inherits Window {
                         drop-shadow-blur: Token.bong_mo;
                         HorizontalLayout {
                             padding: Token.k2;
-                            spacing: Token.k2;
-                            NganDieuHuong { }
+                            // Navigation pane + splitter (drag to resize, narrower than nguong_gon collapses to icons, double-click resets).
+                            // Ngăn điều hướng + thanh chia (kéo đổi cỡ, hẹp hơn nguong_gon thì thu về biểu tượng, nháy đúp về mặc định).
+                            if GD.hien_ngan_trai: NganDieuHuong { }
+                            if GD.hien_ngan_trai && !GD.rat_hep: ThanhKeo {
+                                gia_tri: GD.ngan_trai_gon ? Token.rong_ngan_gon : GD.rong_ngan_trai;
+                                chieu: 1;
+                                keo(v) => {
+                                    if (v < Token.nguong_gon) {
+                                        GD.ngan_trai_gon = true;
+                                    } else {
+                                        GD.ngan_trai_gon = false;
+                                        GD.rong_ngan_trai = clamp(v, Token.rong_ngan_trai_min, Token.rong_ngan_trai_toi_da);
+                                    }
+                                }
+                                xong => {
+                                    GD.luu_bo_cuc();
+                                }
+                                dat_lai => {
+                                    GD.ngan_trai_gon = false;
+                                    GD.rong_ngan_trai = Token.rong_ngan_trai;
+                                }
+                            }
+                            if GD.hien_ngan_trai && GD.rat_hep: Rectangle {
+                                width: Token.k2;
+                            }
 
-                            VachDoc { }
-
+                            // The left pane shows whole-PC search results while searching.
                             // Ngăn trái hiện kết quả tìm cả máy khi đang tìm.
                             NganDanhSach {
                                 horizontal-stretch: 1;
@@ -342,7 +402,13 @@ export component CuaSo inherits Window {
                                 }
                             }
 
+                            if GD.chia_doi: Rectangle {
+                                width: Token.k2;
+                            }
                             if GD.chia_doi: CotChuyen { }
+                            if GD.chia_doi: Rectangle {
+                                width: Token.k2;
+                            }
                             if GD.chia_doi: NganDanhSach {
                                 horizontal-stretch: 1;
                                 so: 1;
@@ -356,10 +422,43 @@ export component CuaSo inherits Window {
                                     vung_phim.focus();
                                 }
                             }
-                            if GD.hien_khung_phai: VachDoc { }
-                            if GD.hien_khung_phai: KhungPhai { }
+                            // Right pane in the layout (wide window); each section (Preview / Agent) keeps its own width.
+                            // Khung phải nằm trong bố cục (cửa sổ rộng); mỗi mục (Xem trước / Agent) giữ bề rộng riêng.
+                            if GD.hien_khung_phai && !GD.hep: ThanhKeo {
+                                gia_tri: GD.muc_khung_phai == 1 ? GD.rong_khung_agent : GD.rong_khung_phai;
+                                chieu: -1;
+                                keo(v) => {
+                                    if (GD.muc_khung_phai == 1) {
+                                        GD.rong_khung_agent = clamp(v, Token.rong_khung_phai_min, root.khung_phai_toi_da);
+                                    } else {
+                                        GD.rong_khung_phai = clamp(v, Token.rong_khung_phai_min, root.khung_phai_toi_da);
+                                    }
+                                }
+                                xong => {
+                                    GD.luu_bo_cuc();
+                                }
+                                dat_lai => {
+                                    if (GD.muc_khung_phai == 1) {
+                                        GD.rong_khung_agent = Token.rong_khung_agent;
+                                    } else {
+                                        GD.rong_khung_phai = Token.rong_khung_phai;
+                                    }
+                                }
+                            }
+                            if GD.hien_khung_phai && !GD.hep: KhungPhai {
+                                rong_toi_da: root.khung_phai_toi_da;
+                            }
                         }
                     }
+                }
+                // Narrow window: the right pane floats over the list (sheet with a shadow) instead of squeezing it.
+                // Cửa sổ hẹp: khung phải nổi trên danh sách (tấm có bóng) thay vì ép danh sách.
+                if GD.hien_khung_phai && GD.hep: KhungPhai {
+                    dang_noi: true;
+                    rong_toi_da: parent.width - 2 * Token.k6;
+                    x: parent.width - self.width - Token.k4;
+                    y: Token.k2;
+                    height: parent.height - 2 * Token.k2;
                 }
             }
 
@@ -372,6 +471,7 @@ export component CuaSo inherits Window {
             rong_toi_da: parent.width - 2 * Token.k8;
         }
 
+        // Drive picker of the whole-PC search: clicking outside closes it.
         // Bảng chọn ổ đĩa của tìm cả máy: bấm ra ngoài thì đóng.
         if GD.hien_cai_dat_tim: TouchArea {
             clicked => {
@@ -383,6 +483,7 @@ export component CuaSo inherits Window {
             y: Token.cao_tieu_de + Token.cao_dieu_huong - Token.k1;
         }
 
+        // "New" and "Sort" menus right under their buttons: clicking outside closes them.
         // Bảng chọn "Mới" và "Sắp xếp" ngay dưới nút: bấm ra ngoài thì đóng.
         if GD.hien_moi || GD.hien_sap_xep: TouchArea {
             clicked => {
@@ -401,6 +502,7 @@ export component CuaSo inherits Window {
             giam: GD.ngan_hoat_dong == 1 ? GD.ngan_phai.giam : GD.ngan_trai.giam;
         }
 
+        // Settings panel right under the gear button at the right end of the command bar: clicking outside closes it.
         // Bảng Cài đặt ngay dưới nút bánh răng ở góc phải thanh lệnh: bấm ra ngoài thì đóng.
         if GD.hien_cai_dat: TouchArea {
             clicked => {
@@ -413,6 +515,7 @@ export component CuaSo inherits Window {
             cao_toi_da: parent.height - self.y - Token.k2;
         }
 
+        // Dropdowns, address bar suggestions, the "Filter" panel, the keyboard shortcuts panel.
         // Bảng thả xuống, gợi ý của ô địa chỉ, bảng "Bộ lọc", bảng phím tắt.
         LopDieuHuong {
             x_goi_y: dieu_huong.x_dia_chi;
@@ -426,15 +529,28 @@ export component CuaSo inherits Window {
         }
 
         if GD.hien_xac_nhan: HopXacNhan { }
+        // "Details" panel of the running job, right above the status bar (src/quy_tac_gd.rs).
         // Bảng "Chi tiết" của việc đang chạy, ngay trên thanh trạng thái (src/quy_tac_gd.rs).
         if GD.hien_chi_tiet_viec && GD.co_the_huy: BangChiTietViec {
             x: Token.k4;
             y: parent.height - self.height - Token.cao_trang_thai - Token.k1;
         }
+        // Name-conflict dialog when pasting / dropping / moving (src/trung_ten.rs).
         // Hộp trùng tên khi dán / thả / chuyển (src/trung_ten.rs).
         if GD.hien_trung_ten > 0: HopTrungTen { }
     }
 
     if !GD.phong_to: VienDoiKich { }
+    // Windows 11-style context menu, above everything but the tooltips (src/menu_moi.rs).
+    // Bảng chọn chuột phải kiểu Windows 11, trên mọi thứ trừ tooltip (src/menu_moi.rs).
+    if GD.menu_hien: MenuChuotPhai {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        xong => {
+            vung_phim.focus();
+        }
+    }
     LopGoiY { }
 }

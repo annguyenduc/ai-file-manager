@@ -1,8 +1,15 @@
+//! Walk the whole folder tree with many threads to build the tree the first time (or re-walk
+//! after losing track of the journal). Does not follow junctions/symlinks. Takes `duyet2` from
+//! the phase-1 measurement code (measured 12 to 15 seconds for drive C: with about 3.5 million
+//! entries), adding a progress counter and a stop flag.
 //! Duyệt cả cây thư mục bằng nhiều luồng để lập cây lần đầu (hoặc duyệt lại
 //! khi mất dấu nhật ký). Không đi theo junction/symlink. Lấy lại `duyet2` của
 //! mã đo pha 1 (đo 12 tới 15 giây cho ổ C: khoảng 3.5 triệu mục), thêm bộ đếm
 //! tiến độ và cờ dừng.
 //!
+//! Two ways to list: NTFS uses GetFileInformationByHandleEx (gives folder file IDs,
+//! needed for journal-based updates); other drives (FAT32, exFAT...) use
+//! FindFirstFileExW, which has no file IDs.
 //! Hai cách liệt kê: NTFS dùng GetFileInformationByHandleEx (có mã tệp của
 //! thư mục, cần cho cập nhật theo nhật ký); ổ khác (FAT32, exFAT...) dùng
 //! FindFirstFileExW, không có mã tệp.
@@ -26,8 +33,8 @@ struct MucTam {
 struct KqLuong {
     blob: Vec<u8>,
     muc: Vec<MucTam>,
-    khoi: Vec<(u32, u32, u32)>, // (thư mục, mục con đầu, số mục con) trong danh sách của luồng
-    tm_loi: Vec<(u32, u32)>,    // (thư mục, mã lỗi) không mở được
+    khoi: Vec<(u32, u32, u32)>, // (folder, first child, child count) in this thread's list / (thư mục, mục con đầu, số mục con) trong danh sách của luồng
+    tm_loi: Vec<(u32, u32)>,    // (folder, error code) that could not be opened / (thư mục, mã lỗi) không mở được
     lien_ket: u64,
 }
 
@@ -41,14 +48,17 @@ struct Chung<'a> {
     dung: &'a AtomicBool,
 }
 
+/// Side results of one walk.
 /// Kết quả phụ của một lần duyệt.
 #[derive(Default, Debug, Clone)]
 pub struct ThongKeDuyet {
     pub giay: f64,
     pub so_muc: u64,
     pub lien_ket: u64,
+    /// Folders that could not be opened: (folder index, Windows error code).
     /// Thư mục không mở được: (số thứ tự thư mục, mã lỗi Windows).
     pub tm_loi: Vec<(u32, u32)>,
+    /// Stopped midway (stop flag set): the tree is incomplete, do not use it.
     /// Bị dừng giữa chừng (cờ dừng bật): cây không đầy đủ, đừng dùng.
     pub bi_dung: bool,
 }
@@ -72,6 +82,7 @@ fn ghi_muc(kq: &mut KqLuong, con: &mut Vec<(Vec<u16>, u32)>, chung: &Chung, thu_
     kq.muc.push(MucTam { ten: off, cha: id, tm, frn });
 }
 
+/// List one folder through a handle (NTFS, with file IDs).
 /// Liệt kê một thư mục bằng tay cầm (NTFS, có mã tệp).
 fn duyet_mot_ma(thu_muc: &[u16], id: u32, kq: &mut KqLuong, con: &mut Vec<(Vec<u16>, u32)>, dem: &mut [u64], chung: &Chung) {
     let tay = match mo_thu_muc(thu_muc) {
@@ -89,6 +100,7 @@ fn duyet_mot_ma(thu_muc: &[u16], id: u32, kq: &mut KqLuong, con: &mut Vec<(Vec<u
     kq.khoi.push((id, dau, kq.muc.len() as u32 - dau));
 }
 
+/// List one folder with FindFirstFileExW (non-NTFS drive, no file IDs).
 /// Liệt kê một thư mục bằng FindFirstFileExW (ổ không NTFS, không có mã tệp).
 fn duyet_mot_find(thu_muc: &[u16], id: u32, kq: &mut KqLuong, con: &mut Vec<(Vec<u16>, u32)>, mau: &mut Vec<u16>, chung: &Chung) {
     mau.clear();
@@ -171,6 +183,8 @@ fn tho(chung: &Chung) -> KqLuong {
     }
 }
 
+/// Walk the whole tree from `goc` (e.g. `C:` or `C:\Du an`). `co_ma` = true fetches
+/// file IDs (NTFS). `tien_do` accumulates the number of entries counted; set `dung` to stop early.
 /// Duyệt cả cây từ `goc` (ví dụ `C:` hoặc `C:\Du an`). `co_ma` = true thì lấy
 /// mã tệp (NTFS). `tien_do` được cộng dần số mục đã đếm; bật `dung` để dừng sớm.
 pub fn duyet(goc: &str, so_luong: usize, co_ma: bool, tien_do: &AtomicU64, dung: &AtomicBool) -> (Cay, ThongKeDuyet) {
@@ -191,11 +205,13 @@ pub fn duyet(goc: &str, so_luong: usize, co_ma: bool, tien_do: &AtomicU64, dung:
         let hs: Vec<_> = (0..so_luong.max(1)).map(|_| s.spawn(|| tho(&chung))).collect();
         hs.into_iter().map(|h| h.join().unwrap_or_default()).collect()
     });
+    // Merge the threads' results into one tree.
     // Gộp kết quả các luồng thành một cây.
     let n: usize = cac.iter().map(|k| k.muc.len()).sum();
     let nb: usize = cac.iter().map(|k| k.blob.len()).sum();
     let nd = chung.dem_tm.load(Ordering::SeqCst) as usize;
     let mut c = Cay::moi(goc_gon, frn_goc);
+    // Reserve about 1/32 for entries added later, avoiding a doubling reallocation on the first add.
     // Chừa khoảng 1/32 cho các mục thêm sau, tránh cấp phát lại gấp đôi ở lần thêm đầu.
     c.blob.reserve_exact(nb + nb / 32 + 4096);
     c.vt_ten.reserve_exact(n + n / 32 + 1024);

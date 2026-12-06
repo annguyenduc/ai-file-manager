@@ -46,6 +46,10 @@ windows = { version = "0.61", features = [
     "Win32_System_Memory",
     "Win32_System_Com_StructuredStorage",
     "Win32_Graphics_Gdi",
+    # Biểu tượng hệ thống kèm lớp phủ (src/hicon.rs): IImageList của SHGetImageList.
+    "Win32_UI_Controls",
+    # Khung Chi tiết (src/chi_tiet.rs): đọc giá trị thuộc tính (PROPVARIANT) và định dạng để hiện.
+    "Win32_System_Variant",
 ] }
 # Macro `implement` cho IDropTarget / IDropSource (cùng bản đã có trong workspace qua `quy_tac`).
 windows-core = "0.61"
@@ -71,6 +75,7 @@ features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     # PrintWindow: kịch bản chụp bảng chọn chuột phải.
     "Win32_Storage_Xps",
@@ -86,6 +91,8 @@ features = [
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    # High contrast themes (HIGHCONTRASTW, src/he_thong_mau.rs).
+    "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",

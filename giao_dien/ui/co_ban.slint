@@ -1,3 +1,7 @@
+// Basic building blocks following the Screen Master kit: icon-only button (32 square,
+// radius 10), pill button (primary, secondary, danger, ghost), small button, chip,
+// separator, "selected" background. Pressing a button sinks its content 1px; unavailable buttons
+// are dimmed to 0.45 and still have a tooltip stating the reason.
 // Mảnh ghép cơ bản theo kit của Screen Master: nút chỉ biểu tượng (ô vuông
 // 32 bo 10), nút viên thuốc (chính, phụ, nguy, trong), nút nhỏ, chip, vạch
 // ngăn, nền "đang chọn". Nhấn nút thì nội dung lún 1px; nút chưa dùng được
@@ -7,6 +11,9 @@ import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { GoiY } from "goi_y.slint";
 
+// "Selected" background: 1.5px border with a gradient from accent to amber (or a single accent
+// color, Settings › Selected item border: Token.cuoi_vien_chon), filled with a light accent
+// background. Place it as the bottom layer of the selected item.
 // Nền "đang chọn": viền 1.5px chuyển màu từ nhấn sang hổ phách (hoặc một màu
 // nhấn, Cài đặt › Viền mục đang chọn: Token.cuoi_vien_chon), lòng là nền nhấn
 // nhạt. Đặt làm lớp dưới cùng của mục được chọn.
@@ -24,13 +31,17 @@ export component NenChon inherits Rectangle {
     }
 }
 
+// Icon-only button: 32 square, radius 10.
 // Nút chỉ có biểu tượng: ô vuông 32, bo 10.
 export component NutBieuTuong inherits Rectangle {
     in property <string> ky_hieu;
+    // Tooltip, doubling as the screen reader label.
     // Tooltip, kiêm nhãn cho trình đọc màn hình.
     in property <string> goi_y;
+    // Unavailable: dimmed, clicking still calls `bam` to report the reason.
     // Chưa dùng được: mờ, bấm vào vẫn gọi `bam` để báo lý do.
     in property <bool> mo: false;
+    // Toggled on (toggle button).
     // Đang bật (nút bật tắt).
     in property <bool> bat: false;
     in property <length> co: Token.co_bt;
@@ -40,6 +51,8 @@ export component NutBieuTuong inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: Token.bo_nut;
     background: bat ? Token.nhan_nhat : vung.pressed && !mo ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    border-width: bat ? Token.vien_dang_bat : 0px;
+    border-color: Token.nhan;
     accessible-role: button;
     accessible-label: goi_y;
     accessible-enabled: !mo;
@@ -65,11 +78,14 @@ export component NutBieuTuong inherits Rectangle {
     }
 }
 
+// Pill button. kieu: 0 primary (accent background, white text), 1 secondary (6% text-color background),
+// 2 danger (muted red tone), 3 ghost (background shown only on hover).
 // Nút viên thuốc. kieu: 0 chính (nền nhấn, chữ trắng), 1 phụ (nền chữ 6%),
 // 2 nguy (tông đỏ trầm), 3 trong (chỉ hiện nền khi rê).
 export component NutVien inherits Rectangle {
     in property <string> chu;
     in property <string> ky_hieu;
+    // Down arrow after the text (menu button).
     // Mũi tên xuống sau chữ (nút mở bảng chọn).
     in property <bool> mui_ten;
     in property <int> kieu: 1;
@@ -103,7 +119,7 @@ export component NutVien inherits Rectangle {
             ky_hieu: root.ky_hieu;
             color: root.mau_chu;
         }
-        Text {
+        if root.chu != "": Text {
             text: root.chu;
             color: root.mau_chu;
             font-size: Token.co_nut;
@@ -132,6 +148,7 @@ export component NutVien inherits Rectangle {
     }
 }
 
+// Small 24-high status bar button: icon, optionally with text.
 // Nút nhỏ cao 24 ở thanh trạng thái: biểu tượng, có thể kèm chữ.
 export component NutNho inherits Rectangle {
     in property <string> ky_hieu;
@@ -144,6 +161,8 @@ export component NutNho inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: Token.bo_28;
     background: bat ? Token.nhan_nhat : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    border-width: bat ? Token.vien_dang_bat : 0px;
+    border-color: Token.nhan;
     accessible-role: button;
     accessible-label: chu != "" ? chu : goi_y;
     noi_dung_nho := HorizontalLayout {
@@ -181,6 +200,7 @@ export component NutNho inherits Rectangle {
     }
 }
 
+// 28-high chip: pill with a thin border, for light actions.
 // Chip cao 28: viên thuốc viền mảnh, dùng cho việc nhẹ.
 export component Chip inherits Rectangle {
     in property <string> chu;
@@ -216,6 +236,7 @@ export component Chip inherits Rectangle {
     }
 }
 
+// Small display-only pill (not clickable): colored dot and 12 text.
 // Viên thuốc nhỏ chỉ để báo (không bấm được): chấm màu và chữ 12.
 export component VienBao inherits Rectangle {
     in property <string> chu;
@@ -243,6 +264,7 @@ export component VienBao inherits Rectangle {
     }
 }
 
+// Vertical separator.
 // Vạch ngăn dọc.
 export component VachNgan inherits Rectangle {
     in property <length> cao: Token.cao_vach;
@@ -254,6 +276,7 @@ export component VachNgan inherits Rectangle {
     }
 }
 
+// Horizontal separator.
 // Vạch ngăn ngang.
 export component VachNgang inherits Rectangle {
     height: Token.k3;
@@ -262,5 +285,64 @@ export component VachNgang inherits Rectangle {
         width: parent.width - 2 * Token.k3;
         height: Token.net;
         background: Token.vien;
+    }
+}
+
+// Splitter between two columns, like File Explorer: a thin line, the mouse pointer turns into
+// the resize cursor, hover / drag highlights the line. Dragging reports the new value
+// (start value + distance moved × direction); releasing saves; double-click resets.
+// Uses absolute coordinates so the value stays right while the splitter itself moves.
+// Thanh chia giữa hai cột, như File Explorer: một vạch mảnh, con trỏ chuột đổi thành
+// mũi tên đổi cỡ, rê / kéo thì vạch sáng lên. Kéo thì báo giá trị mới (giá trị lúc
+// bắt đầu + quãng chuột đi × chiều); nhả thì lưu; nháy đúp thì về mặc định.
+// Dùng toạ độ tuyệt đối để giá trị vẫn đúng khi chính thanh chia đang dịch.
+export component ThanhKeo inherits Rectangle {
+    // Current value of what is being resized (read when the drag starts).
+    // Giá trị hiện tại của thứ đang đổi cỡ (đọc lúc bắt đầu kéo).
+    in property <length> gia_tri;
+    // 1: dragging to the right grows the value (pane on the left); -1: shrinks it (pane on the right).
+    // 1: kéo sang phải thì giá trị tăng (ngăn bên trái); -1: giảm (ngăn bên phải).
+    in property <int> chieu: 1;
+    in property <string> goi_y;
+    out property <bool> dang_keo: vung.pressed;
+    callback keo(length);
+    callback xong();
+    callback dat_lai();
+    property <length> dau;
+    property <length> goc_x;
+    width: Token.rong_thanh_keo;
+    accessible-role: none;
+    Rectangle {
+        width: vung.pressed || vung.has-hover ? Token.vach_keo : Token.net;
+        border-radius: self.width / 2;
+        background: vung.pressed ? Token.nhan : vung.has-hover ? Token.vien_dam : Token.vien;
+    }
+    vung := TouchArea {
+        mouse-cursor: col-resize;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                root.dau = root.gia_tri;
+                root.goc_x = self.absolute-position.x + self.mouse-x;
+            }
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.left) {
+                root.xong();
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.keo(root.dau + root.chieu * (self.absolute-position.x + self.mouse-x - root.goc_x));
+            }
+        }
+        double-clicked => {
+            root.dat_lai();
+            root.xong();
+        }
+        changed has-hover => {
+            if (self.has-hover && root.goi_y != "") {
+                GoiY.bat(root.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height / 2);
+            } else {
+                GoiY.tat(root.goi_y);
+            }
+        }
     }
 }

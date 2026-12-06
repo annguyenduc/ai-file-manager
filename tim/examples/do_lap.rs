@@ -1,9 +1,16 @@
+//! Measure the first indexing of one root and split the time per phase via the public API:
+//! walk (progress counter still rising), merge + build folded names + sort lookup table (until
+//! ready), save (until the .tim file appears). Read entry and folder counts from the header of
+//! the .tim file. Also reports process CPU and whole-machine CPU during the measurement.
+//! ONLY prints counts and timings, NEVER file names or paths.
 //! Đo lập chỉ mục lần đầu một gốc và tách thời gian từng pha qua API công khai:
 //! duyệt (bộ đếm tiến độ còn tăng), gộp + dựng gập + xếp bảng tra (tới lúc sẵn
 //! sàng), lưu (tới lúc tệp .tim xuất hiện). Đọc số mục và số thư mục ở phần đầu
 //! tệp .tim. Kèm CPU của tiến trình và CPU cả máy trong lúc đo.
 //! CHỈ in số đếm và thời gian, KHÔNG in tên tệp hay đường dẫn.
 //!
+//! Usage: `cargo run --release --example do_lap -- --luu <NEW save folder> [--goc C:] [--luong N] [--find]`
+//! `--find` = force the FindFirstFileExW branch (treat the root as a drive without a journal).
 //! Dùng: `cargo run --release --example do_lap -- --luu <thư mục lưu MỚI> [--goc C:] [--luong N] [--find]`
 //! `--find` = ép nhánh FindFirstFileExW (coi gốc như ổ không có nhật ký).
 
@@ -20,6 +27,7 @@ extern "system" {
     fn GetSystemTimes(idle: *mut u64, nhan: *mut u64, user: *mut u64) -> i32;
 }
 
+/// (process CPU, machine idle, machine busy) in seconds.
 /// (CPU tiến trình, idle cả máy, bận cả máy) tính bằng giây.
 fn cpu() -> (f64, f64, f64) {
     let (mut a, mut b, mut k, mut u) = (0u64, 0u64, 0u64, 0u64);
@@ -28,6 +36,7 @@ fn cpu() -> (f64, f64, f64) {
         GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u);
         GetSystemTimes(&mut si, &mut sk, &mut su);
     }
+    // System kernel time already includes idle.
     // Thời gian nhân của hệ thống đã gồm cả idle.
     ((k + u) as f64 / 1e7, si as f64 / 1e7, (sk + su - si) as f64 / 1e7)
 }
@@ -63,7 +72,7 @@ fn main() {
     let t0 = Instant::now();
     let cm = ChiMuc::mo(ch);
     let mut dem_cu = 0u64;
-    let mut luc_doi_cuoi = 0.0f64; // lần cuối bộ đếm tiến độ còn tăng
+    let mut luc_doi_cuoi = 0.0f64; // last time the progress counter was still rising / lần cuối bộ đếm tiến độ còn tăng
     let mut moc_dem: Vec<(f64, u64)> = Vec::new();
     let mut lan_moc = 0.0;
     let giay_san_sang;
@@ -99,6 +108,7 @@ fn main() {
         }
     }
     let c1 = cpu();
+    // Wait for the .tim file to appear (the background thread saves right after reporting ready).
     // Chờ tệp .tim xuất hiện (luồng nền lưu ngay sau khi báo sẵn sàng).
     let tep_tim = || {
         std::fs::read_dir(&luu).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "tim")))

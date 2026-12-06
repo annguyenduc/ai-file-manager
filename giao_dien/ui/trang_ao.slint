@@ -1,3 +1,13 @@
+// Home and This PC (virtual locations of a pane), like Windows 11 File Explorer.
+//
+// - Home: a "Quick access" section (folder tiles, small pin on the right of pinned tiles)
+//   then a "Recent" section (rows like the Details list, with a Location column).
+// - This PC: a "Folders" section (six familiar folders) then "Devices and drives" (drive tiles
+//   with a capacity bar and the text "x GB free of y GB").
+//
+// Items of the first section come before items of the second in `hang` (pre-sorted by Rust,
+// `ngan.so_khoi_dau` is the number of first-section items shown). Tiles are laid out in a grid
+// stretched evenly across the width; selection, double-click and right-click share the path of the normal list.
 // Trang chủ và Máy này (vị trí ảo của ngăn), như File Explorer của Windows 11.
 //
 // - Trang chủ: khối "Truy cập nhanh" (ô thư mục, ghim nhỏ bên phải ô đã ghim)
@@ -12,11 +22,13 @@
 import { ScrollView } from "std-widgets.slint";
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
-import { NenChon } from "co_ban.slint";
+import { NenChon, NutBieuTuong } from "co_ban.slint";
+import { GoiY } from "goi_y.slint";
 import { GD, HangTep, NganGD } from "trang_thai.slint";
 import { DH } from "dieu_huong_tt.slint";
 import { Cot, HangDanhSach } from "hang_tep.slint";
 
+// One tile: a folder (Quick access, Folders) or a drive.
 // Một ô: thư mục (Truy cập nhanh, Thư mục) hoặc ổ đĩa.
 component OAo inherits Rectangle {
     in property <HangTep> du_lieu;
@@ -39,6 +51,7 @@ component OAo inherits Rectangle {
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 root.bam_phai();
             }
+            // Middle-click on a folder: opens it in a background tab (src/dieu_huong.rs).
             // Chuột giữa vào thư mục: mở trong tab nền (src/dieu_huong.rs).
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
                 DH.mo_muc_tab_nen(root.du_lieu.ten, root.du_lieu.vi_tri);
@@ -53,6 +66,7 @@ component OAo inherits Rectangle {
         padding-left: Token.k3;
         padding-right: Token.k3;
         spacing: Token.k3;
+        // App glyph (familiar folders, drives) or the large Windows icon.
         // Ký hiệu của ứng dụng (thư mục quen, ổ đĩa) hoặc biểu tượng lớn của Windows.
         if root.du_lieu.ky_hieu >= 0: BieuTuong {
             width: Token.co_bt_lon;
@@ -92,6 +106,7 @@ component OAo inherits Rectangle {
                     background: root.du_lieu.da_dung > 0.9 ? Token.nguy : Token.nhan;
                 }
             }
+            // Drive: capacity text; folder: its location.
             // Ổ đĩa: câu dung lượng; thư mục: nơi chứa nó.
             if root.du_lieu.mo_ta != "" || root.du_lieu.vi_tri != "": Text {
                 text: root.du_lieu.mo_ta != "" ? root.du_lieu.mo_ta : root.du_lieu.vi_tri;
@@ -110,16 +125,94 @@ component OAo inherits Rectangle {
     }
 }
 
-// Tiêu đề một khối.
-component TieuDeKhoi inherits Text {
+// Section title, like File Explorer's Home: arrow + title + (count); clicking collapses / expands
+// the section. An optional link on the right ("Clear history").
+// Tiêu đề một khối, như Trang chủ của File Explorer: mũi tên + tiêu đề + (số mục); bấm để thu gọn /
+// mở khối. Một liên kết tuỳ chọn bên phải ("Xoá lịch sử").
+component TieuDeKhoi inherits Rectangle {
+    in property <string> text;
+    in property <int> so: -1;
+    in property <bool> thu;
+    in property <string> lien_ket;
+    in property <string> goi_y_lien_ket;
+    callback doi();
+    callback bam_lien_ket();
     height: Token.cao_tieu_de_khoi;
-    font-size: Token.co_khoi;
-    font-weight: Token.dam;
-    color: Token.chu;
-    vertical-alignment: center;
-    overflow: elide;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-expandable: true;
+    accessible-expanded: !root.thu;
+    HorizontalLayout {
+        spacing: Token.k2;
+        Rectangle {
+            horizontal-stretch: 0;
+            width: noi_tieu_de.preferred-width + Token.k2;
+            border-radius: Token.bo_28;
+            background: vung_tieu_de.has-hover ? Token.ro : Token.trong;
+            noi_tieu_de := HorizontalLayout {
+                x: Token.k1;
+                spacing: Token.k2;
+                BieuTuong {
+                    width: Token.co_bt;
+                    ky_hieu: root.thu ? KyHieu.phai_nho : KyHieu.xuong_nho;
+                    font-size: Token.co_bt_nho;
+                    color: Token.chu_2;
+                }
+                Text {
+                    text: root.text;
+                    font-size: Token.co_khoi;
+                    font-weight: Token.dam;
+                    color: Token.chu;
+                    vertical-alignment: center;
+                }
+                if root.so >= 0: Text {
+                    text: "(" + root.so + ")";
+                    font-size: Token.co_nut;
+                    color: Token.chu_3;
+                    vertical-alignment: center;
+                }
+            }
+            vung_tieu_de := TouchArea {
+                clicked => {
+                    root.doi();
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        if root.lien_ket != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: chu_lien_ket.preferred-width + 2 * Token.k2;
+                height: Token.cao_chip;
+                border-radius: Token.bo_28;
+                background: vung_lien_ket.pressed ? Token.nhan_xuong : vung_lien_ket.has-hover ? Token.ro : Token.trong;
+                accessible-role: button;
+                accessible-label: root.lien_ket;
+                chu_lien_ket := Text {
+                    text: root.lien_ket;
+                    font-size: Token.co_nut;
+                    color: Token.nhan;
+                }
+                vung_lien_ket := TouchArea {
+                    clicked => {
+                        root.bam_lien_ket();
+                    }
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            GoiY.bat(root.goi_y_lien_ket, parent.absolute-position.x + parent.width / 2, parent.absolute-position.y + parent.height);
+                        } else {
+                            GoiY.tat(root.goi_y_lien_ket);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
+// Text shown when a section is empty.
 // Câu khi khối trống.
 component CauTrong inherits Text {
     height: Token.cao_hang;
@@ -133,6 +226,7 @@ export component TrangAo inherits Rectangle {
     in property <int> so;
     in property <NganGD> ngan;
     in property <[HangTep]> hang;
+    // The pane is wide enough to show the Date modified and Type columns ("Recent" section).
     // Ngăn đủ rộng để hiện cột Ngày sửa và Loại (khối "Gần đây").
     in property <bool> rong;
     callback duoc_bam();
@@ -146,15 +240,23 @@ export component TrangAo inherits Rectangle {
     property <int> n_dau: min(root.ngan.so_khoi_dau, root.hang.length);
     property <int> n_sau: root.hang.length - root.n_dau;
     property <length> cao_o_sau: root.trang_chu ? Cot.buoc_hang : Token.cao_o_dia;
+    // First section: title then tile grid (or the empty text).
     // Khối đầu: tiêu đề rồi lưới ô (hoặc câu trống).
-    property <length> cao_dau: root.n_dau == 0 ? Token.cao_hang : ceil(root.n_dau / root.so_cot) * (Token.cao_o_thu_muc + root.khe_o);
+    property <bool> thu_dau: GD.thu_khoi_dau;
+    property <bool> thu_sau: GD.thu_khoi_sau;
+    // "Show more" row under Recent when Windows has more recent files.
+    // Hàng "Xem thêm" dưới Gần đây khi Windows còn tệp gần đây.
+    property <bool> co_xem_them: root.trang_chu && GD.con_gan_day && !root.thu_sau && root.n_sau > 0;
+    property <length> cao_dau: root.thu_dau ? 0px : root.n_dau == 0 ? Token.cao_hang : ceil(root.n_dau / root.so_cot) * (Token.cao_o_thu_muc + root.khe_o);
     property <length> y_tieu_de_sau: Token.cao_tieu_de_khoi + root.cao_dau + Token.k4;
     property <length> y_sau: root.y_tieu_de_sau + Token.cao_tieu_de_khoi;
-    property <length> cao_sau: root.n_sau == 0 ? Token.cao_hang
+    property <length> cao_sau: root.thu_sau ? 0px
+        : root.n_sau == 0 ? Token.cao_hang
         : root.trang_chu ? root.n_sau * Cot.buoc_hang
         : ceil(root.n_sau / root.so_cot) * (Token.cao_o_dia + root.khe_o);
     property <int> hang_chon: root.ngan.chon;
 
+    // Position and size of item i.
     // Vị trí, cỡ của mục thứ i.
     function x_cua(i: int) -> length {
         if (i >= root.n_dau && root.trang_chu) {
@@ -173,6 +275,7 @@ export component TrangAo inherits Rectangle {
     function cao_cua(i: int) -> length {
         return i < root.n_dau ? Token.cao_o_thu_muc : root.cao_o_sau;
     }
+    // Keyboard selection: scroll so the item is fully in view.
     // Chọn bằng bàn phím: cuộn cho mục nằm trọn trong tầm nhìn.
     changed hang_chon => {
         if (root.hang_chon < 0) {
@@ -186,12 +289,14 @@ export component TrangAo inherits Rectangle {
             khung.content-y = khung.visible-height - y - h;
         }
     }
+    // Page changed: go back to the top.
     // Đổi trang thì về đầu.
     property <int> ao: root.ngan.ao;
     changed ao => {
         khung.content-y = 0;
     }
 
+    // Click on empty space: activates the pane; right-click: background context menu.
     // Bấm vào chỗ trống: ngăn hoạt động; chuột phải: bảng chọn nền.
     TouchArea {
         pointer-event(su_kien) => {
@@ -207,15 +312,21 @@ export component TrangAo inherits Rectangle {
 
     khung := ScrollView {
         content-width: self.visible-width;
-        content-height: max(root.y_sau + root.cao_sau + Token.k4, self.visible-height);
+        content-height: max(root.y_sau + root.cao_sau + (root.co_xem_them ? Token.cao_nut + Token.k2 : 0px) + Token.k4, self.visible-height);
 
         TieuDeKhoi {
             x: root.le;
             y: 0;
             width: root.rong_khung - 2 * root.le;
             text: root.trang_chu ? @tr("Quick access") : @tr("Folders");
+            so: root.ngan.dang_tai ? -1 : root.n_dau;
+            thu: root.thu_dau;
+            doi => {
+                GD.thu_khoi_dau = !GD.thu_khoi_dau;
+                GD.luu_bo_cuc();
+            }
         }
-        if root.n_dau == 0: CauTrong {
+        if root.n_dau == 0 && !root.thu_dau: CauTrong {
             x: root.le;
             y: Token.cao_tieu_de_khoi;
             width: root.rong_khung - 2 * root.le;
@@ -227,8 +338,39 @@ export component TrangAo inherits Rectangle {
             y: root.y_tieu_de_sau;
             width: root.rong_khung - 2 * root.le;
             text: root.trang_chu ? @tr("Recent") : @tr("Devices and drives");
+            so: root.ngan.dang_tai ? -1 : root.n_sau;
+            thu: root.thu_sau;
+            lien_ket: root.trang_chu && root.n_sau > 0 ? @tr("Clear history") : "";
+            goi_y_lien_ket: @tr("Remove every file from Recent (the shortcuts go to the Recycle Bin; pinned folders stay)");
+            doi => {
+                GD.thu_khoi_sau = !GD.thu_khoi_sau;
+                GD.luu_bo_cuc();
+            }
+            bam_lien_ket => {
+                GD.lenh_trang_chu("xoa_lich_su");
+            }
         }
-        if root.n_sau == 0: CauTrong {
+        if root.co_xem_them: Rectangle {
+            x: root.le;
+            y: root.y_sau + root.cao_sau + Token.k1;
+            width: chu_xem_them.preferred-width + 2 * Token.k3;
+            height: Token.cao_nut;
+            border-radius: Token.bo_nut;
+            background: vung_xem_them.pressed ? Token.nhan_xuong : vung_xem_them.has-hover ? Token.ro : Token.trong;
+            accessible-role: button;
+            accessible-label: chu_xem_them.text;
+            chu_xem_them := Text {
+                text: @tr("Show more");
+                font-size: Token.co_nut;
+                color: Token.nhan;
+            }
+            vung_xem_them := TouchArea {
+                clicked => {
+                    GD.lenh_trang_chu("them_gan_day");
+                }
+            }
+        }
+        if root.n_sau == 0 && !root.thu_sau: CauTrong {
             x: root.le;
             y: root.y_sau;
             width: root.rong_khung - 2 * root.le;
@@ -240,6 +382,9 @@ export component TrangAo inherits Rectangle {
             y: root.y_cua(i);
             width: i >= root.n_dau && root.trang_chu ? root.rong_khung : root.rong_o;
             height: root.cao_cua(i);
+            // Collapsed section: its items are not drawn.
+            // Khối đang thu gọn: không vẽ mục của nó.
+            visible: i < root.n_dau ? !root.thu_dau : !root.thu_sau;
             if i < root.n_dau || !root.trang_chu: OAo {
                 du_lieu: dong;
                 dang_chon: dong.chon;
@@ -247,6 +392,7 @@ export component TrangAo inherits Rectangle {
                     GD.bam_hang(root.so, i, ctrl, shift);
                     root.duoc_bam();
                 }
+                // Double-click: the app detects it in GD.bam_hang (src/noi_day.rs, la_bam_dup).
                 // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
                 mo => { }
                 bam_phai => {
@@ -264,11 +410,28 @@ export component TrangAo inherits Rectangle {
                     GD.bam_hang(root.so, i, ctrl, shift);
                     root.duoc_bam();
                 }
+                // Double-click: the app detects it in GD.bam_hang (src/noi_day.rs, la_bam_dup).
                 // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
                 mo => { }
                 bam_phai => {
                     GD.menu_phai(root.so, i);
                     root.duoc_bam();
+                }
+            }
+            // Home: the selected item gets a remove button (Recent file: remove from Recent; frequent folder:
+            // remove from Quick access; pinned folder: unpin), like the × of File Explorer's Home.
+            // Trang chủ: mục đang chọn có nút gỡ (tệp gần đây: gỡ khỏi Gần đây; thư mục hay dùng: gỡ khỏi
+            // Truy cập nhanh; thư mục đã ghim: bỏ ghim), như dấu × ở Trang chủ của File Explorer.
+            if root.trang_chu && dong.chon && dong.vi_tri != "": NutBieuTuong {
+                x: parent.width - self.width - Token.k2;
+                y: (i < root.n_dau ? Token.k1 : (parent.height - self.height) / 2);
+                width: Token.cao_chip;
+                height: Token.cao_chip;
+                co: Token.co_bt_nho;
+                ky_hieu: KyHieu.huy;
+                goi_y: i >= root.n_dau ? @tr("Remove from Recent") : dong.ghim ? @tr("Unpin from Quick access") : @tr("Remove from Quick access");
+                bam => {
+                    GD.lenh_trang_chu("go:" + i);
                 }
             }
         }

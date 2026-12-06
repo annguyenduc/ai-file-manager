@@ -1,3 +1,8 @@
+# Elevated background indexing process (fast index) for the "search whole PC" feature.
+# The installer (bo_cai) copies it to %ProgramFiles%\QuanLyTep and registers a Task
+# Scheduler task that runs it at user logon (formerly: thu_nghiem\dang_ky_chi_muc.ps1).
+# Reads the MFT raw or catches up from the USN journal, follows the journal continuously,
+# and answers the non-elevated app over a READ-ONLY named pipe.
 # Tiến trình chỉ mục nền quyền cao (chỉ mục nhanh) cho tính năng "tìm cả máy".
 # Bộ cài (bo_cai) chép vào %ProgramFiles%\QuanLyTep và đăng ký tác vụ Task
 # Scheduler chạy nó lúc người dùng đăng nhập (trước đó: thu_nghiem\dang_ky_chi_muc.ps1).

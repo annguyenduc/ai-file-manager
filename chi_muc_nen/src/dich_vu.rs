@@ -1,6 +1,15 @@
+//! Orchestrates the background indexing process: startup (load / catch up / read MFT),
+//! following the journal, saving, answering over the pipe, clean shutdown on logoff or power-off.
 //! Điều phối tiến trình chỉ mục nền: khởi động (nạp / bắt kịp / đọc MFT),
 //! theo nhật ký, lưu, trả lời qua ống, dừng gọn khi đăng xuất hay tắt máy.
 //!
+//! Each startup writes measurement lines to `nhat_ky.txt`:
+//! BAT_DAU (process creation time, time of main's first line, minutes since boot),
+//! ONG, TRANG_THAI_LUU (MiB of journal elapsed, open / read / build of the index file), CACH
+//! (bat_kip or doc_mft and the reason, record re-reads by error kind), SAN_SANG,
+//! KHOI_DONG (every startup step: start time and duration, in ms since
+//! process creation). While running: TIM (each search: process-side time,
+//! result count; no search string), LUU, THEO_DOI, SO_KHOP, DUNG.
 //! Mỗi lần khởi động ghi các dòng đo vào `nhat_ky.txt`:
 //! BAT_DAU (giờ tạo tiến trình, giờ dòng đầu của main, phút từ lúc bật máy),
 //! ONG, TRANG_THAI_LUU (MiB nhật ký trôi, mở / đọc / dựng tệp chỉ mục), CACH
@@ -27,22 +36,30 @@ use crate::so_khop::{self, KetQuaSoKhop};
 use crate::win::*;
 
 const MIB: f64 = 1048576.0;
+/// After idling this long, prefetch memory when a client connects.
 /// Nghỉ quá lâu chừng này thì nạp trước bộ nhớ khi có khách kết nối.
 const NGHI_NAP_TRUOC: Duration = Duration::from_secs(60);
 
+/// Configuration of one run.
 /// Cấu hình một lần chạy.
 #[derive(Clone, Debug)]
 pub struct CauHinhChay {
+    /// Drive to index, e.g. "C:".
     /// Ổ cần lập chỉ mục, ví dụ "C:".
     pub o: String,
+    /// Directory holding the index, checkpoint and run log.
     /// Thư mục giữ chỉ mục, mốc và nhật ký chạy.
     pub thu_muc: PathBuf,
+    /// Pipe name suffix (only used for test runs).
     /// Hậu tố tên ống (chỉ dùng khi chạy thử).
     pub hau_to_ong: Option<String>,
+    /// Whether to save the table to disk (test runs on another drive: real file names are not saved).
     /// Có lưu bảng xuống đĩa không (chạy thử trên ổ khác: không lưu tên tệp thật).
     pub luu_bang: bool,
+    /// Prefetch memory (PrefetchVirtualMemory) when a client connects after idling.
     /// Nạp trước bộ nhớ (PrefetchVirtualMemory) khi khách kết nối sau lúc nghỉ.
     pub nap_truoc: bool,
+    /// FILETIME taken at the first line of `main` (0 if absent).
     /// FILETIME lấy ở dòng đầu của `main` (0 nếu không có).
     pub luc_main_ft: u64,
     pub chu_ky_theo_doi: Duration,
@@ -61,6 +78,7 @@ impl CauHinhChay {
             luc_main_ft: 0,
             chu_ky_theo_doi: Duration::from_millis(500),
             chu_ky_moc: Duration::from_secs(30),
+            // Drive C: table is 100+ MiB: save rarely to spare the SSD; journal position checkpoint every 30 seconds.
             // Bảng C: cỡ 100+ MiB: lưu định kỳ thưa để đỡ ghi SSD; mốc vị trí ghi 30 giây một lần.
             chu_ky_luu: Duration::from_secs(30 * 60),
         }
@@ -79,16 +97,19 @@ impl CauHinhChay {
     }
 }
 
+/// Startup timestamps (FILETIME UTC).
 /// Các mốc khởi động (FILETIME UTC).
 #[derive(Default)]
 pub struct MocKhoiDong {
     pub tao: u64,
     pub main: u64,
+    /// (step name, start time, end time)
     /// (tên bước, lúc bắt đầu, lúc xong)
     pub buoc: Vec<(&'static str, u64, u64)>,
 }
 
 impl MocKhoiDong {
+    /// One "key=value" line: ms since process creation.
     /// Một dòng "khoá=giá trị": ms tính từ lúc tạo tiến trình.
     pub fn van_ban(&self) -> String {
         let ms = |ft: u64| (ft as i64 - self.tao as i64) as f64 / 1e4;
@@ -100,16 +121,19 @@ impl MocKhoiDong {
     }
 }
 
+/// Search counters (no search strings).
 /// Số đếm các lần tìm (không có chuỗi tìm).
 #[derive(Default)]
 struct DemTim {
     lan: u64,
     cuoi: Option<Instant>,
     nap_truoc_cuoi: Option<Instant>,
+    /// TIM lines waiting for the watcher thread to write (no file writes while answering).
     /// Dòng TIM chờ luồng theo dõi ghi (không ghi tệp trong lúc trả lời).
     cho_ghi: Vec<String>,
 }
 
+/// State shared between threads.
 /// Trạng thái dùng chung giữa các luồng.
 pub struct Chung {
     pub ch: CauHinhChay,
@@ -124,12 +148,14 @@ pub struct Chung {
     pub so_ban_ghi_nk: AtomicU64,
     pub luu_cuoi: Mutex<(u64, String)>,
     pub moc: Mutex<MocKhoiDong>,
+    /// Record re-reads (hard links): during catch-up at startup, and accumulated while watching.
     /// Đọc lại bản ghi (liên kết cứng): lúc bắt kịp khi khởi động, và cộng dồn khi theo dõi.
     pub lam_moi_khoi_dong: Mutex<ThongKeLamMoi>,
     pub lam_moi_theo_doi: Mutex<ThongKeLamMoi>,
     dang_luu: AtomicBool,
     tim: Mutex<DemTim>,
     khoa_luu: Mutex<()>,
+    // reconciliation: (requested, result), signalled via condvar
     // đối chiếu: (có yêu cầu, kết quả), báo bằng condvar
     so_khop: Mutex<(bool, Option<(Instant, String)>)>,
     bao_so_khop: Condvar,
@@ -181,6 +207,7 @@ impl Chung {
         self.bang.write().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Record a startup step that started at `bd` (FILETIME) and finished now.
     /// Ghi một bước khởi động bắt đầu lúc `bd` (FILETIME), xong lúc này.
     fn buoc(&self, ten: &'static str, bd: u64) {
         let kt = gio_ft();
@@ -206,6 +233,7 @@ impl Chung {
         self.bao_nghi.notify_all();
     }
 
+    /// Write the journal position checkpoint (small, fast).
     /// Ghi mốc vị trí nhật ký (nhỏ, nhanh).
     pub fn ghi_moc(&self, ly_do: &str) {
         let (ma, usn) = {
@@ -221,6 +249,9 @@ impl Chung {
         }
     }
 
+    /// Save the table if it changed since the last save (or `ep`). The read lock is held only
+    /// while building the file image in memory; the disk write and sync happen after releasing
+    /// the lock, so applying the journal never waits on the disk.
     /// Lưu bảng nếu có đổi từ lần lưu trước (hoặc `ep`). Khoá đọc chỉ giữ
     /// trong lúc dựng ảnh tệp trong bộ nhớ; ghi đĩa và sync làm sau khi nhả
     /// khoá, nên việc áp nhật ký không phải chờ đĩa.
@@ -264,6 +295,7 @@ impl Chung {
         }
     }
 
+    /// Periodic save on a separate thread (the watcher thread carries on immediately).
     /// Lưu định kỳ ở luồng riêng (luồng theo dõi đi tiếp ngay).
     fn luu_nen(self: &Arc<Self>, ly_do: &'static str) {
         if self.dang_luu.swap(true, Ordering::SeqCst) {
@@ -280,6 +312,7 @@ impl Chung {
         }
     }
 
+    /// Clean shutdown (callable many times, from any thread): save the table, write the checkpoint, write the DUNG line.
     /// Dừng gọn (gọi được nhiều lần, từ mọi luồng): lưu bảng, ghi mốc, ghi dòng DUNG.
     pub fn dung_lai(&self, ly_do: &str) {
         if ly_do == "query_endsession" {
@@ -306,6 +339,7 @@ impl Chung {
         ));
     }
 
+    /// Write pending TIM lines.
     /// Ghi các dòng TIM đang chờ.
     fn ghi_tim_cho(&self) {
         let ds = std::mem::take(&mut self.tim.lock().unwrap_or_else(|e| e.into_inner()).cho_ghi);
@@ -314,6 +348,8 @@ impl Chung {
         }
     }
 
+    /// A client just connected: if idle for long, ask Windows to prefetch the arrays
+    /// a search will scan (large, parallel reads) instead of faulting page by page.
     /// Khách vừa kết nối: nếu đã nghỉ lâu, nhờ Windows nạp trước các mảng
     /// tìm sẽ quét (đọc lớn, song song) thay vì lỗi trang từng trang.
     fn khi_ket_noi(&self) {
@@ -340,6 +376,9 @@ impl Chung {
         self.tim.lock().unwrap_or_else(|e| e.into_inner()).cho_ghi.push(format!("NAP_TRUOC luc={} ms={ms:.1} ok={}", crate::win::gio_cua_ft(crate::win::gio_ft()), if ok { "CO" } else { "KHONG" }));
     }
 
+    /// Search the whole drive (`thu_muc` = None) or within one directory and all its subdirectories.
+    /// Directory not on this drive or not in the index: `YeuCauSai`
+    /// (the app walks it itself). The log never records queries or paths.
     /// Tìm cả ổ (`thu_muc` = None) hoặc trong một thư mục và mọi thư mục con.
     /// Thư mục không thuộc ổ này hay không có trong chỉ mục: `YeuCauSai`
     /// (bên ứng dụng tự duyệt). Nhật ký không ghi truy vấn hay đường dẫn.
@@ -416,6 +455,7 @@ impl Chung {
         )
     }
 
+    /// Request reconciliation (from the pipe thread); wait for the watcher thread to finish it.
     /// Xin đối chiếu (từ luồng ống); chờ luồng theo dõi làm xong.
     fn xin_so_khop(&self) -> (Ma, Vec<u8>) {
         let mut g = self.so_khop.lock().unwrap_or_else(|e| e.into_inner());
@@ -467,6 +507,7 @@ impl XuLy for XuLyChung {
     }
 }
 
+/// Minutes since boot (GetTickCount64, including sleep) and actual running time (excluding sleep/hibernation).
 /// Phút kể từ lúc bật máy (GetTickCount64, gồm cả lúc ngủ) và thời gian chạy thật (không gồm ngủ/ngủ đông).
 fn phut_tu_khi_bat_may() -> (f64, f64) {
     let t = unsafe { GetTickCount64() } as f64 / 60000.0;
@@ -475,6 +516,7 @@ fn phut_tu_khi_bat_may() -> (f64, f64) {
     (t, u as f64 / 6e8)
 }
 
+/// Mutex named per drive and pipe: only one indexing process per drive, per user.
 /// Mutex tên theo ổ và ống: chỉ một tiến trình chỉ mục cho mỗi ổ, mỗi người dùng.
 fn giu_mot_ban(ch: &CauHinhChay) -> Result<H, ()> {
     let ten = w(&format!("Local\\QuanLyTep.ChiMuc.{}.{}", ch.chu(), ch.hau_to_ong.as_deref().unwrap_or("chinh")));
@@ -488,6 +530,8 @@ fn giu_mot_ban(ch: &CauHinhChay) -> Result<H, ()> {
     Ok(H(h))
 }
 
+/// Start up: build `Chung`, open the pipe, run the startup + watcher thread. Returns
+/// immediately; the calling thread runs the hidden window loop and then calls `dung_lai`.
 /// Khởi động: dựng `Chung`, mở ống, chạy luồng khởi động + theo dõi. Trả về
 /// ngay; luồng gọi chạy vòng cửa sổ ẩn rồi gọi `dung_lai`.
 pub fn khoi_dong(ch: CauHinhChay) -> Result<(Arc<Chung>, H), i32> {
@@ -528,6 +572,7 @@ pub fn khoi_dong(ch: CauHinhChay) -> Result<(Arc<Chung>, H), i32> {
         env!("CARGO_PKG_VERSION"),
     ));
     chung.buoc("ghi_log_dau", t_log);
+    // Pipe opened early: answers "not ready" while building, and detects name squatters.
     // Ống mở sớm: trả "chưa sẵn sàng" trong lúc lập, và phát hiện kẻ chiếm tên.
     let t_ong = gio_ft();
     let sid = tim::ong_chi_muc::sid_nguoi_dung().unwrap_or_default();
@@ -560,6 +605,7 @@ pub fn khoi_dong(ch: CauHinhChay) -> Result<(Arc<Chung>, H), i32> {
         let c3 = c2.clone();
         if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || luong_chinh(&c3))) {
             let s = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            // Panic message set by our own code, contains no file names.
             // Thông điệp panic do mã của ta đặt, không chứa tên tệp.
             c2.log.dong(&format!("LOI buoc=luong_chi_muc panic={}", s.chars().take(120).collect::<String>()));
         }
@@ -567,6 +613,7 @@ pub fn khoi_dong(ch: CauHinhChay) -> Result<(Arc<Chung>, H), i32> {
     Ok((chung, khoa))
 }
 
+/// Build the table at startup: load + catch up, or read the MFT.
 /// Lập bảng lúc khởi động: nạp + bắt kịp, hoặc đọc MFT.
 fn luong_chinh(c: &Arc<Chung>) {
     let o = c.ch.o.clone();
@@ -590,6 +637,7 @@ fn luong_chinh(c: &Arc<Chung>) {
     };
     let seri = so_seri(&o);
     c.buoc("hoi_nhat_ky", t);
+    // ---- saved state ----
     // ---- trạng thái đã lưu ----
     let t_nap_ft = gio_ft();
     let t_nap = Instant::now();
@@ -718,6 +766,7 @@ fn luong_chinh(c: &Arc<Chung>) {
     if tu_mft {
         c.luu_bang("sau_doc_mft", true);
     } else {
+        // mark: the table matches the loaded file + the caught-up part; save next cycle if changed
         // đánh dấu: bảng đúng với tệp đã nạp + phần bắt kịp; lưu ở chu kỳ sau nếu có đổi
         let doi = c.doc().so_lan_doi;
         *c.luu_cuoi.lock().unwrap() = (if doi == 0 { 0 } else { u64::MAX }, gio_dia_phuong());
@@ -727,6 +776,7 @@ fn luong_chinh(c: &Arc<Chung>) {
     }
 }
 
+/// Read the MFT and catch up on changes made while reading. Writes the DOC_MFT line.
 /// Đọc MFT và bắt kịp phần đổi trong lúc đọc. Ghi dòng DOC_MFT.
 fn lap_moi(c: &Chung, hv: &H, dem: &mut [u8], ly_do: &str) -> Option<Bang> {
     let jd = nhat_ky::hoi(hv).unwrap_or_default();
@@ -763,6 +813,7 @@ fn lap_moi(c: &Chung, hv: &H, dem: &mut [u8], ly_do: &str) -> Option<Bang> {
     Some(b)
 }
 
+/// Follow the journal continuously until stopped.
 /// Theo nhật ký liên tục tới khi dừng.
 fn theo_doi(c: &Arc<Chung>, hv: &H, dem: &mut [u8]) {
     let mut lan_moc = Instant::now();
@@ -773,6 +824,7 @@ fn theo_doi(c: &Arc<Chung>, hv: &H, dem: &mut [u8]) {
     let mut ng = NguonFsctl::moi(hv);
     while !c.dung.load(Ordering::SeqCst) {
         c.ghi_tim_cho();
+        // ---- read the new journal part (read outside the lock, apply under the write lock) ----
         // ---- đọc phần nhật ký mới (đọc ngoài khoá, áp trong khoá ghi) ----
         let (ma, mut usn) = {
             let b = c.doc();
@@ -805,6 +857,7 @@ fn theo_doi(c: &Arc<Chung>, hv: &H, dem: &mut [u8]) {
                         }
                     }
                     if ds.is_empty() && ke > usn {
+                        // no records but the position advanced: record it to avoid re-reading
                         // không có bản ghi nhưng vị trí đã tiến: ghi nhận để khỏi đọc lại
                         let mut b = c.ghi_bang();
                         if ke > b.usn {
@@ -836,12 +889,14 @@ fn theo_doi(c: &Arc<Chung>, hv: &H, dem: &mut [u8]) {
             }
             continue;
         }
+        // ---- compact the table when the dead part is large ----
         // ---- dọn bảng khi phần chết lớn ----
         if c.doc().nen_gon() {
             let t = Instant::now();
             c.ghi_bang().gon();
             c.log.dong(&format!("GON thoi_gian={:.3}s", t.elapsed().as_secs_f64()));
         }
+        // ---- on-demand reconciliation ----
         // ---- đối chiếu theo yêu cầu ----
         let can_so_khop = c.so_khop.lock().unwrap_or_else(|e| e.into_inner()).0;
         if can_so_khop {
@@ -852,6 +907,7 @@ fn theo_doi(c: &Arc<Chung>, hv: &H, dem: &mut [u8]) {
             c.bao_so_khop.notify_all();
             continue;
         }
+        // ---- checkpoint, save, periodic report ----
         // ---- mốc, lưu, báo định kỳ ----
         if lan_moc.elapsed() >= c.ch.chu_ky_moc {
             c.ghi_moc("dinh_ky");
@@ -879,11 +935,15 @@ fn theo_doi(c: &Arc<Chung>, hv: &H, dem: &mut [u8]) {
     }
 }
 
+/// The index's link sets for file IDs `khoa`.
 /// Tập liên kết của chỉ mục cho các mã tệp `khoa`.
 fn tap_chi_muc(b: &Bang, khoa: impl Iterator<Item = u64>) -> HashMap<u64, Vec<(u64, u64)>> {
     khoa.map(|f| (f, b.tap_lien_ket((f & IDX) as u32, (f >> 48) as u16))).collect()
 }
 
+/// Reconcile full hard-link sets against the raw-read MFT (ENUM gives only one name per
+/// record). `mft_lk`: result of `mft::lien_ket_nhieu`. Mismatched records are re-read
+/// via FSCTL (latest copy): if that matches the index, the disk just had not been written yet.
 /// Đối chiếu đủ tập liên kết cứng với MFT đọc thô (ENUM chỉ cho một tên mỗi
 /// bản ghi). `mft_lk`: kết quả `mft::lien_ket_nhieu`. Bản ghi lệch được đọc
 /// lại bằng FSCTL (bản mới nhất): nếu khớp chỉ mục thì là đĩa chưa ghi kịp.
@@ -916,6 +976,8 @@ fn dien_lien_ket(b: &Bang, hv: &H, mft_lk: &HashMap<u64, Vec<(u64, u64)>>, bo_qu
     }
 }
 
+/// Reconcile the table (caught up to u0) with an ENUM snapshot taken right after, and
+/// the full hard-link sets with the raw-read MFT.
 /// Đối chiếu bảng (đã bắt kịp tới u0) với một lần ENUM chụp ngay sau đó, và
 /// đủ tập liên kết cứng với MFT đọc thô.
 fn lam_so_khop(c: &Chung, hv: &H, dem: &mut [u8]) -> String {
@@ -988,6 +1050,8 @@ fn lam_so_khop(c: &Chung, hv: &H, dem: &mut [u8]) -> String {
     )
 }
 
+/// Reconciliation run inside the process (not over the pipe): read the MFT, catch up,
+/// snapshot ENUM, read the MFT for link sets, compare. Needs drive read access. Returns a text of counts.
 /// Đối chiếu chạy ngay trong tiến trình (không qua ống): đọc MFT, bắt kịp,
 /// chụp ENUM, đọc MFT lấy tập liên kết, so. Cần quyền đọc ổ. Trả văn bản số đếm.
 pub fn so_khop_tai_cho(o: &str) -> Result<String, String> {
@@ -1027,6 +1091,9 @@ pub fn so_khop_tai_cho(o: &str) -> Result<String, String> {
     ))
 }
 
+/// Test record re-reading (FSCTL_GET_NTFS_FILE_RECORD) on drive `o`: for
+/// up to `toi_da` records, compare the FSCTL copy with the raw on-disk read, count
+/// USA forms, count reads succeeding the old / new way, names equal / different. Counts only.
 /// Kiểm cách đọc lại bản ghi (FSCTL_GET_NTFS_FILE_RECORD) trên ổ `o`: với
 /// tối đa `toi_da` bản ghi, so bản FSCTL trả với bản đọc thô trên đĩa, đếm
 /// dạng USA, đếm cách cũ / cách mới đọc được, tên giống / khác. Chỉ số đếm.
@@ -1092,6 +1159,7 @@ pub fn kiem_doc_lai(o: &str, toi_da: usize) -> Result<String, String> {
     Ok(s)
 }
 
+/// Default data directory: next to the executable.
 /// Thư mục dữ liệu mặc định: cạnh tệp chạy.
 pub fn thu_muc_mac_dinh() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(std::env::temp_dir).join("chi_muc_du_lieu")

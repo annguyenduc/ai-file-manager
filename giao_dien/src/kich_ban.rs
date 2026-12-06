@@ -1,3 +1,10 @@
+//! Automated mode: runs the test steps one by one, then does the final task
+//! (screenshot, print measurements) and exits.
+//!
+//! The steps call exactly the callbacks that UI buttons call, or
+//! feed key events directly into the app's own Slint window. No fake keys
+//! or mouse input go through the OS, so the person using the machine is
+//! not affected. In this mode the app opens no files.
 //! Chế độ tự chạy: thực hiện lần lượt các bước thử rồi làm việc kết thúc
 //! (chụp hình, in số đo) và thoát.
 //!
@@ -15,14 +22,18 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// Pause between two steps, enough for the UI to redraw.
 /// Khoảng nghỉ giữa hai bước, đủ để giao diện vẽ lại.
 const NGHI_GIUA_BUOC: Duration = Duration::from_millis(40);
+/// Extra wait before finishing so the last frame is fully drawn.
 /// Chờ thêm trước khi kết thúc để khung hình cuối vẽ xong.
 const NGHI_TRUOC_KET_THUC: Duration = Duration::from_millis(250);
+/// Wait step not yet satisfied: check again after this interval.
 /// Bước chờ chưa đạt: xem lại sau khoảng này.
 const NGHI_CHO: Duration = Duration::from_millis(20);
 
 thread_local! {
+    /// Start time of the running wait step.
     /// Lúc bắt đầu bước chờ đang chạy.
     static CHO_TU: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -33,6 +44,8 @@ pub struct TuChay {
     buoc: RefCell<VecDeque<String>>,
     hen_gio: Timer,
     sap_ket_thuc: Cell<bool>,
+    /// When the next step is scheduled to run (so an arriving listing result doesn't cut a
+    /// "cho:" step short).
     /// Lúc bước kế được hẹn chạy (để kết quả liệt kê về không cắt ngang một
     /// bước "cho:").
     han: Cell<Instant>,
@@ -40,6 +53,7 @@ pub struct TuChay {
 }
 
 impl TuChay {
+    /// Starts running the steps; when done, calls `ket_thuc` once.
     /// Bắt đầu chạy các bước; xong thì gọi `ket_thuc` một lần.
     pub fn bat_dau(ui: &CuaSo, bo: &Rc<BoDieuKhien>, buoc: Vec<String>, ket_thuc: impl FnOnce(&CuaSo) + 'static) -> Rc<Self> {
         let tu_chay = Rc::new(TuChay {
@@ -51,6 +65,9 @@ impl TuChay {
             han: Cell::new(Instant::now()),
             ket_thuc: RefCell::new(Some(Box::new(ket_thuc))),
         });
+        // Each time a listing result arrives, try to proceed, but no earlier than the
+        // scheduled time: listing results from outside (e.g. a tab opened via "single window")
+        // must not cut a "cho:" step short.
         // Mỗi khi một kết quả liệt kê về, thử đi tiếp, nhưng không sớm hơn lúc
         // đã hẹn: kết quả liệt kê đến từ ngoài (ví dụ tab mở qua "một cửa sổ")
         // không được cắt ngắn một bước "cho:".
@@ -78,6 +95,7 @@ impl TuChay {
     fn tiep(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else { return };
         crate::do_luong::ghi_tien_canh();
+        // Still listing: wait; the result will call back.
         // Còn đang liệt kê thì chờ; kết quả về sẽ gọi lại.
         if self.bo.trang_thai.borrow().dang_tai() {
             return;
@@ -86,6 +104,7 @@ impl TuChay {
         match buoc {
             Some(buoc) => match thuc_hien(&ui, &self.bo, &buoc) {
                 Some(nghi) => self.hen(nghi),
+                // Wait step not yet satisfied: retry shortly.
                 // Bước chờ chưa đạt: thử lại sau một chút.
                 None => {
                     self.buoc.borrow_mut().push_front(buoc);
@@ -106,6 +125,8 @@ impl TuChay {
     }
 }
 
+/// Wait step: whether the condition is met; after `toi_da` ms stop waiting (prints "het_gio").
+/// Returns `true` when done (met or timed out) along with the ms waited.
 /// Bước chờ: điều kiện đã đạt chưa; quá `toi_da` ms thì thôi chờ (in "het_gio").
 /// Trả `true` khi xong (đạt hoặc hết giờ) cùng số ms đã chờ.
 fn cho_dat(toi_da: i32, dat: bool) -> Option<(f64, bool)> {
@@ -129,6 +150,7 @@ fn mb(b: Option<(usize, usize)>) -> String {
     }
 }
 
+/// Steps that wait for background work (preview images, index, rules). `None` means not done yet.
 /// Các bước chờ việc nền (hình xem trước, chỉ mục, quy tắc). `None` là chưa xong.
 fn buoc_cho(ui: &CuaSo, ten: &str, so: i32) -> Option<Option<Duration>> {
     let gd = ui.global::<GD>();
@@ -140,7 +162,7 @@ fn buoc_cho(ui: &CuaSo, ten: &str, so: i32) -> Option<Option<Duration>> {
         }
         "cho-hinh" => {
             let s = hinh_xem::so_do();
-            let dat = hinh_xem::da_mo() && s.luoi_ms_xong.is_some() && hinh_xem::con_cho(xem_truoc::CO_NHO) == 0;
+            let dat = hinh_xem::da_mo() && s.luoi_ms_xong.is_some() && hinh_xem::con_cho(hinh_xem::co_luoi()) == 0;
             let (ms, dat) = match cho_dat(so, dat) { Some(v) => v, None => return Some(None) };
             println!(
                 "[hinh_luoi] dat={dat} so_tep={} lay_ngay_tu_kho={} ms_lay_ngay={:.1} tao_moi={} ms_toi_khi_du={} cho_ms={ms:.0} bo_nho_mb={}",
@@ -196,6 +218,7 @@ fn buoc_cho(ui: &CuaSo, ten: &str, so: i32) -> Option<Option<Duration>> {
             );
             true
         }
+        // Wait for the large agent to finish (open the session, reply), then print measurements and the plan (no paths printed).
         // Chờ agent lớn xong việc (mở phiên, trả lời) rồi in số đo và kế hoạch (không in đường dẫn).
         "cho-agent" => {
             let (ms, dat) = match cho_dat(so, !crate::agent_gd::ban()) { Some(v) => v, None => return Some(None) };
@@ -216,6 +239,8 @@ fn buoc_cho(ui: &CuaSo, ten: &str, so: i32) -> Option<Option<Duration>> {
     Some(xong.then_some(NGHI_GIUA_BUOC))
 }
 
+/// Performs one step; returns the pause before the next step, `None` means a
+/// wait step not yet satisfied (will retry).
 /// Thực hiện một bước; trả về khoảng nghỉ trước bước kế, `None` là bước
 /// chờ chưa đạt (sẽ thử lại).
 fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
@@ -236,8 +261,12 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             "vua" => 4,
             "nho" => 5,
             "o" => 6,
+            "rat-lon" => 7,
+            "noi-dung" => 8,
             _ => 0,
         }),
+        // View style (src/xem_gd.rs): group by 0…4, View ▸ Show (an | duoi | o_danh_dau),
+        // select (0 all, 1 none, 2 invert), Ctrl+mouse wheel (to | nho), collapse group n.
         // Kiểu xem (src/xem_gd.rs): nhóm theo 0…4, Xem ▸ Hiện (an | duoi | o_danh_dau),
         // chọn (0 hết, 1 bỏ, 2 đảo), Ctrl+lăn chuột (to | nho), thu gọn nhóm thứ n.
         "nhom" => gd.invoke_dat_nhom(so),
@@ -246,6 +275,12 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
         "lan-ctrl" => crate::xem_gd::lan_ctrl(bo, gia_tri.trim() == "to"),
         "dong-nhom" => gd.invoke_bat_tat_nhom(gd.get_ngan_hoat_dong(), so),
         "vua-cot" => gd.invoke_vua_cot(),
+        // "tha-cot:column,target" drops a dragged header (target = column id × 2, + 1 = after it).
+        // "tha-cot:cột,đích" thả một tiêu đề đang kéo (đích = mã cột × 2, + 1 = sau nó).
+        "tha-cot" => {
+            let so: Vec<i32> = gia_tri.split(',').map(|s| s.trim().parse().unwrap_or(-1)).collect();
+            gd.invoke_tha_cot(so.first().copied().unwrap_or(-1), so.get(1).copied().unwrap_or(-1));
+        }
         "bat-cot" => gd.invoke_bat_tat_cot(so),
         "hoi-toan-quyen" => ui.global::<crate::AG>().invoke_dat_quyen(2),
         "che-do-tim" => gd.invoke_doi_che_do_tim(),
@@ -259,12 +294,16 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             gd.set_viec_agent(gia_tri.into());
             gd.invoke_gui_agent(gia_tri.into());
         }
+        // Large agent: ask directly (like Ctrl+Enter), pre-open the session, Stop, Retry.
         // Agent lớn: hỏi thẳng (như Ctrl+Enter), mở sẵn phiên, Dừng, Thử lại.
         "agent-hoi" => {
             gd.set_viec_agent(gia_tri.into());
             gd.invoke_hoi_agent(gia_tri.into());
         }
         "agent-mo" => gd.invoke_mo_san_agent(),
+        // Context menu: "chup-menu:<file.png>[|keys]" (keys: x ↓, l ↑, p → opens submenu) schedules a capture of the next opening (closes
+        // right after capturing, runs no command); "menu-phai:pane,row" (row -1: empty space), "menu-tab:position"
+        // opens the menu like a right-click.
         // Bảng chọn chuột phải: "chup-menu:<tệp.png>[|phím]" (phím: x ↓, l ↑, p → mở bảng con) hẹn chụp lần mở kế tiếp (chụp xong đóng
         // ngay, không làm lệnh nào); "menu-phai:ngăn,hàng" (hàng -1: chỗ trống), "menu-tab:vị trí"
         // mở bảng chọn như bấm chuột phải.
@@ -277,6 +316,12 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             gd.invoke_menu_phai(so.first().copied().unwrap_or(0), so.get(1).copied().unwrap_or(-1));
         }
         "menu-tab" => gd.invoke_menu_tab(gia_tri.trim().parse().unwrap_or(0)),
+        // "menu-dia-chi:path" (empty: the open folder) opens the address bar's menu like a right-click.
+        // "menu-dia-chi:đường dẫn" (rỗng: thư mục đang mở) mở bảng chọn của ô địa chỉ như bấm chuột phải.
+        "menu-dia-chi" => ui.global::<crate::DH>().invoke_menu_dia_chi(gia_tri.trim().into()),
+        // Like bam-dup but using real Windows mouse messages (WM_LBUTTONDOWN/UP) sent to
+        // this very window: goes through the real mouse path (drag-and-drop subclass, winit). Does
+        // not move the real cursor. "x,y[,gap_ms]" logical coordinates.
         // Như bam-dup nhưng bằng thông điệp chuột thật của Windows (WM_LBUTTONDOWN/UP) gửi vào
         // chính cửa sổ này: đi qua đúng đường của chuột thật (subclass kéo thả, winit). Không
         // di chuyển con trỏ thật. "x,y[,cách_ms]" toạ độ lô-gíc.
@@ -289,6 +334,7 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             let lp = (y << 16) | (x & 0xffff);
             if let Some(h) = crate::che_do::hwnd(ui) {
                 let gui = move |lan: u32| {
+                    // SAFETY: the process's own window, alive while the script runs.
                     // SAFETY: cửa sổ của chính tiến trình, còn sống trong lúc kịch bản chạy.
                     unsafe {
                         SendMessageW(h as _, WM_MOUSEMOVE, 0, lp);
@@ -305,6 +351,8 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
                 }
             }
         }
+        // Left (double-)click at logical coordinates "x,y[,gap_ms]" using Slint events (doesn't
+        // touch the real mouse). A double-click with "gap_ms" sends the second click that many ms later, like a human.
         // Bấm (đúp) chuột trái tại toạ độ lô-gíc "x,y[,cách_ms]" bằng sự kiện của Slint (không
         // đụng chuột thật). Bấm đúp có "cách_ms" thì lần hai đến sau bấy nhiêu ms, như tay người.
         "bam-xy" | "bam-dup" => {
@@ -331,6 +379,7 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
                 }
             }
         }
+        // Answers the pending permission prompt: 0 deny, 1 allow, 2 allow for the whole session.
         // Trả lời câu hỏi xin phép đang chờ: 0 từ chối, 1 cho phép, 2 cho phép cả phiên.
         "agent-tra-loi" => crate::agent_gd::tra_loi_dang_cho(so),
         "agent-dung" => gd.invoke_dung_agent(),
@@ -339,15 +388,19 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
         "lam" => gd.invoke_lam_ke_hoach(),
         "xac-nhan" => gd.invoke_xac_nhan_lam(),
         "hoan-tac" => gd.invoke_hoan_tac(),
+        // Toolbar commands: "cat", "chep", "dan", "doi_ten", "xoa", "xoa_vinh_vien",
+        // "duong_dan", "hoan_tac".
         // Lệnh thanh công cụ: "cat", "chep", "dan", "doi_ten", "xoa", "xoa_vinh_vien",
         // "duong_dan", "hoan_tac".
         "lenh" => gd.invoke_lenh(gia_tri.trim().into()),
         "moi" => gd.invoke_tao_moi(so),
+        // "sap-xep:cot,giam" (column 0..3, giam 0/1).
         // "sap-xep:cot,giam" (cột 0..3, giam 0/1).
         "sap-xep" => {
             let (cot, giam) = gia_tri.split_once(',').unwrap_or((gia_tri, "0"));
             gd.invoke_dat_sap_xep(cot.trim().parse().unwrap_or(0), giam.trim() == "1");
         }
+        // Multi-select: "bam-hang:row,ctrl,shift" (ctrl, shift are 0/1), "chon-het" (Ctrl+A).
         // Chọn nhiều: "bam-hang:hàng,ctrl,shift" (ctrl, shift là 0/1), "chon-het" (Ctrl+A).
         "bam-hang" => {
             let so: Vec<i32> = gia_tri.split(',').map(|s| s.trim().parse().unwrap_or(0)).collect();
@@ -355,12 +408,18 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             gd.invoke_bam_hang(ngan, so.first().copied().unwrap_or(0), so.get(1) == Some(&1), so.get(2) == Some(&1));
         }
         "chon-het" => gd.invoke_chon_het(),
+        // Settings: "cai-dat:chat_lieu=2", "cai-dat:mat_do=2"... (like clicking in the Settings panel).
         // Cài đặt: "cai-dat:chat_lieu=2", "cai-dat:mat_do=2"... (như bấm trong bảng Cài đặt).
         "cai-dat" => {
             let (khoa, v) = gia_tri.split_once('=').unwrap_or((gia_tri, "0"));
             gd.invoke_doi_cai_dat(khoa.trim().into(), v.trim().parse().unwrap_or(0));
         }
         "bang-cai-dat" => gd.set_hien_cai_dat(!gd.get_hien_cai_dat()),
+        // Settings page: open it, select a group, type into its search box.
+        // Trang Cài đặt: mở, chọn một nhóm, gõ vào ô tìm.
+        "trang-cai-dat" => gd.invoke_mo_trang_cai_dat(),
+        "trang-cai-dat-nhom" => gd.set_nhom_cai_dat(so),
+        "trang-cai-dat-tim" => gd.set_tim_cai_dat(gia_tri.trim().into()),
         "cua-so-moi" => gd.invoke_cua_so_moi(),
         "bang-moi" => gd.set_hien_moi(!gd.get_hien_moi()),
         "bang-sap-xep" => gd.set_hien_sap_xep(!gd.get_hien_sap_xep()),
@@ -377,6 +436,7 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
     Some(NGHI_GIUA_BUOC)
 }
 
+/// Steps carried over from the previous version.
 /// Các bước có từ bản trước.
 fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
     let gd = ui.global::<GD>();
@@ -398,6 +458,7 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
         }
         "cot" => gd.invoke_bam_cot(ngan, so),
         "chon" => gd.invoke_chon_hang(ngan, so),
+        // Select by name in the active pane (prints a warning if not found).
         // Chọn theo tên ở ngăn hoạt động (không có thì in cảnh báo).
         "chon-ten" => {
             let hang = bo.trang_thai.borrow().ngan_hd().hang_cua(gia_tri.trim());
@@ -414,12 +475,14 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
         "doi-cho" => gd.invoke_doi_cho_hai_ngan(),
         "chuyen" => gd.invoke_sang_ben_kia(false),
         "chep" => gd.invoke_sang_ben_kia(true),
+        // Toggles the Agent section of the right-side pane.
         // Bật tắt mục Agent của khung bên phải.
         "agent" => {
             let dang_hien = gd.get_hien_khung_phai() && gd.get_muc_khung_phai() == 1;
             gd.set_hien_khung_phai(!dang_hien);
             gd.set_muc_khung_phai(1);
         }
+        // Right-side pane: "an", "xem" (Preview), "agent".
         // Khung bên phải: "an", "xem" (Xem trước), "agent".
         "khung" => match gia_tri.trim() {
             "an" => gd.set_hien_khung_phai(false),
@@ -428,30 +491,91 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
                 gd.set_muc_khung_phai(if khac == "agent" { 1 } else { 0 });
             }
         },
+        // Color mode: "he-thong", "sang", "toi".
         // Chế độ màu: "he-thong", "sang", "toi".
+        // Windows text size without touching Windows: "1.5" = 150 %.
+        // Cỡ chữ Windows mà không đụng Windows: "1.5" = 150 %.
+        "co-chu" => ui.global::<Token>().set_ti_le_chu(gia_tri.trim().parse::<f32>().unwrap_or(1.0).clamp(1.0, 2.25)),
         "mau" => ui.global::<Token>().set_che_do_mau(match gia_tri.trim() {
             "sang" => 1,
             "toi" => 2,
             _ => 0,
         }),
+        // High contrast look without touching Windows: "toi" (Aquatic colors), "sang" (Desert colors),
+        // "tat" off.
+        // Giao diện tương phản cao mà không đụng Windows: "toi" (màu Aquatic), "sang" (màu Desert),
+        // "tat" tắt.
+        "tuong-phan-cao" => {
+            let token = ui.global::<Token>();
+            let (nen, chu, chon, chu_chon, toi) = match gia_tri.trim() {
+                "sang" => ((0xff, 0xfa, 0xef), (0x3d, 0x3d, 0x3d), (0x90, 0x39, 0x09), (0xff, 0xf5, 0xe3), false),
+                _ => ((0x20, 0x20, 0x20), (0xff, 0xff, 0xff), (0x8e, 0xe3, 0xf0), (0x26, 0x3b, 0x50), true),
+            };
+            let m = |(r, g, b): (u8, u8, u8)| slint::Color::from_rgb_u8(r, g, b);
+            token.set_hc_nen(m(nen));
+            token.set_hc_chu(m(chu));
+            token.set_hc_chon(m(chon));
+            token.set_hc_chu_chon(m(chu_chon));
+            token.set_hc_toi(toi);
+            token.set_tuong_phan_cao(gia_tri.trim() != "tat");
+        }
+        // View style: "gon" or "chi-tiet".
         // Kiểu xem: "gon" hoặc "chi-tiet".
         "xem" => gd.invoke_doi_kieu_xem(if gia_tri.trim() == "gon" { 1 } else { 0 }),
         "ro" => ro_chuot(ui, gia_tri),
         "viec" => gd.invoke_chua_noi(gia_tri.into()),
         "phim" => go_phim(ui, gia_tri),
         "bam" => bam_chuot(ui, gia_tri, 1),
+        // Right-click at "x,y" (in-window event; the real mouse is not touched).
+        // Chuột phải tại "x,y" (sự kiện trong cửa sổ; chuột thật không bị động tới).
+        "bam-phai" => bam_nut(ui, gia_tri, slint::platform::PointerEventButton::Right),
+        // Middle-click at "x,y"; left-drag "x1,y1,x2,y2" (src/dieu_huong.rs).
         // Chuột giữa tại "x,y"; kéo chuột trái "x1,y1,x2,y2" (src/dieu_huong.rs).
         "giua" => bam_giua(ui, gia_tri),
         "keo" => keo_chuot(ui, gia_tri),
+        // Tab dragging between windows (src/keo_tab.rs): press and drag "x1,y1,x2,y2" without
+        // releasing; "keo-toi" moves on; "nha" releases. Window position and client size are screen px.
+        // Kéo tab giữa các cửa sổ (src/keo_tab.rs): nhấn và kéo "x1,y1,x2,y2" chưa nhả; "keo-toi" kéo
+        // tiếp; "nha" nhả chuột. Vị trí cửa sổ tính bằng điểm ảnh màn hình.
+        "keo-giu" => keo_tung_phan(ui, gia_tri),
+        "keo-toi" => keo_tung_phan(ui, gia_tri),
+        "nha" => match toa_do(gia_tri)[..] {
+            [x, y] => ui.window().dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(x, y), button: slint::platform::PointerEventButton::Left }),
+            _ => eprintln!("Toạ độ phải có dạng x,y"),
+        },
+        "dat-cua-so" => match toa_do(gia_tri)[..] {
+            [x, y] => ui.window().set_position(slint::PhysicalPosition::new(x as i32, y as i32)),
+            _ => eprintln!("Toạ độ phải có dạng x,y"),
+        },
+        "keo-cua-so-tab" | "tha-cua-so-tab" => match toa_do(gia_tri)[..] {
+            [x, y] => crate::keo_tab::thu_keo_cua_so(ui, (x as i32, y as i32), ten == "tha-cua-so-tab"),
+            _ => eprintln!("Toạ độ phải có dạng x,y"),
+        },
+        "the" => crate::keo_tab::thu_the(gia_tri),
+        "chup" => {
+            if let Err(e) = crate::chup::chup(ui, std::path::Path::new(gia_tri), None) {
+                eprintln!("{e}");
+            }
+        }
+        // Drop target under "x,y" (logical), printed to stderr: what a drag would hit there.
+        // Đích thả dưới "x,y" (toạ độ logic), in ra stderr: cú kéo tới đó sẽ trúng gì.
+        "do-vung" => match toa_do(gia_tri)[..] {
+            [x, y] => eprintln!("do-vung {x},{y}: {:?}", crate::lenh_tep::keo_tha::thu_do_vung(ui, x, y)),
+            _ => eprintln!("Toạ độ phải có dạng x,y"),
+        },
         "dh" => in_dieu_huong(ui, bo, gia_tri),
         "nhay-dup" => bam_chuot(ui, gia_tri, 2),
         "go" => go_chu(ui, gia_tri),
+        // F2 on the folder tree's row of the open folder (src/lenh_tep.rs doi_ten_cay).
+        // F2 trên hàng cây của thư mục đang mở (src/lenh_tep.rs doi_ten_cay).
+        "cay-doi-ten" => gd.invoke_cay_doi_ten(gd.get_cay_chon()),
         "in" => in_trang_thai(ui, bo, gia_tri),
         khac => eprintln!("Không biết bước «{khac}»"),
     }
     NGHI_GIUA_BUOC
 }
 
+/// Feeds a key combination (e.g. "ctrl+t", "alt+left", "enter") into the Slint window.
 /// Đưa một tổ hợp phím (ví dụ "ctrl+t", "alt+left", "enter") vào cửa sổ Slint.
 fn go_phim(ui: &CuaSo, to_hop: &str) {
     let mut bo_tro: Vec<SharedString> = Vec::new();
@@ -504,8 +628,22 @@ fn go_phim(ui: &CuaSo, to_hop: &str) {
     }
 }
 
+/// Feeds a left mouse click event into the Slint window at logical coordinates "x,y"
+/// (relative to the window). The user's real mouse cursor is never touched.
 /// Đưa sự kiện bấm chuột trái vào cửa sổ Slint tại toạ độ lô-gíc "x,y"
 /// (tính trong cửa sổ). Con trỏ chuột thật của người dùng không hề bị động tới.
+fn bam_nut(ui: &CuaSo, chu: &str, nut: slint::platform::PointerEventButton) {
+    let [x, y] = toa_do(chu)[..] else {
+        eprintln!("Toạ độ phải có dạng x,y");
+        return;
+    };
+    let vi_tri = slint::LogicalPosition::new(x, y);
+    let cua_so = ui.window();
+    cua_so.dispatch_event(WindowEvent::PointerMoved { position: vi_tri });
+    cua_so.dispatch_event(WindowEvent::PointerPressed { position: vi_tri, button: nut });
+    cua_so.dispatch_event(WindowEvent::PointerReleased { position: vi_tri, button: nut });
+}
+
 fn bam_chuot(ui: &CuaSo, toa_do: &str, so_lan: u32) {
     let Some((x, y)) = toa_do.split_once(',') else {
         eprintln!("Toạ độ phải có dạng x,y");
@@ -529,6 +667,7 @@ fn toa_do(chu: &str) -> Vec<f32> {
     chu.split(',').filter_map(|v| v.trim().parse::<f32>().ok()).collect()
 }
 
+/// Middle-click at logical "x,y" (open a background tab, close a tab). The real mouse is not touched.
 /// Chuột giữa tại "x,y" lô-gíc (mở tab nền, đóng tab). Chuột thật không bị động tới.
 fn bam_giua(ui: &CuaSo, chu: &str) {
     let [x, y] = toa_do(chu)[..] else { return eprintln!("Toạ độ phải có dạng x,y") };
@@ -540,6 +679,7 @@ fn bam_giua(ui: &CuaSo, chu: &str) {
     cua_so.dispatch_event(WindowEvent::PointerReleased { position: vi_tri, button: nut });
 }
 
+/// Left-drags from "x1,y1" to "x2,y2" in a few steps (drag to reorder tabs).
 /// Kéo chuột trái từ "x1,y1" tới "x2,y2" qua vài bước (kéo đổi chỗ tab).
 fn keo_chuot(ui: &CuaSo, chu: &str) {
     let [x1, y1, x2, y2] = toa_do(chu)[..] else { return eprintln!("Toạ độ phải có dạng x1,y1,x2,y2") };
@@ -555,6 +695,27 @@ fn keo_chuot(ui: &CuaSo, chu: &str) {
     cua_so.dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(x2, y2), button: nut });
 }
 
+/// "x1,y1,x2,y2": press at the first point, move to the second. "x,y": just move there.
+/// "x1,y1,x2,y2": nhấn ở điểm đầu, kéo tới điểm sau. "x,y": chỉ kéo tới đó.
+fn keo_tung_phan(ui: &CuaSo, chu: &str) {
+    let cua_so = ui.window();
+    let diem = |x, y| slint::LogicalPosition::new(x, y);
+    match toa_do(chu)[..] {
+        [x1, y1, x2, y2] => {
+            cua_so.dispatch_event(WindowEvent::PointerMoved { position: diem(x1, y1) });
+            cua_so.dispatch_event(WindowEvent::PointerPressed { position: diem(x1, y1), button: slint::platform::PointerEventButton::Left });
+            for i in 1..=6 {
+                let t = i as f32 / 6.0;
+                cua_so.dispatch_event(WindowEvent::PointerMoved { position: diem(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) });
+            }
+        }
+        [x, y] => cua_so.dispatch_event(WindowEvent::PointerMoved { position: diem(x, y) }),
+        _ => eprintln!("Toạ độ phải có dạng x1,y1,x2,y2 hoặc x,y"),
+    }
+}
+
+/// Prints the navigation state (tabs, suggestions, dropdown, filter) using only the last
+/// name of each path, never the full path.
 /// In trạng thái điều hướng (tab, gợi ý, bảng thả xuống, bộ lọc) chỉ bằng tên
 /// cuối của đường dẫn, không in đường dẫn đủ.
 fn in_dieu_huong(ui: &CuaSo, bo: &BoDieuKhien, nhan: &str) {
@@ -585,6 +746,8 @@ fn in_dieu_huong(ui: &CuaSo, bo: &BoDieuKhien, nhan: &str) {
     );
 }
 
+/// Feeds a mouse hover event (no click) into the Slint window at logical "x,y", to
+/// capture the hover state. The real cursor is not touched.
 /// Đưa sự kiện rê chuột (không bấm) vào cửa sổ Slint tại "x,y" lô-gíc, để
 /// chụp trạng thái rê chuột. Con trỏ thật không bị động tới.
 fn ro_chuot(ui: &CuaSo, toa_do: &str) {
@@ -592,6 +755,7 @@ fn ro_chuot(ui: &CuaSo, toa_do: &str) {
         eprintln!("Toạ độ không hợp lệ: {toa_do}");
         return;
     };
+    // Negative x: measured from the right edge (to hover over the three window buttons).
     // x âm: tính từ mép phải (để rê lên ba nút cửa sổ).
     let cua_so = ui.window();
     let rong = cua_so.size().to_logical(cua_so.scale_factor()).width;
@@ -599,6 +763,7 @@ fn ro_chuot(ui: &CuaSo, toa_do: &str) {
     cua_so.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
 }
 
+/// Types characters one by one into the focused box of the Slint window.
 /// Gõ từng ký tự vào ô đang có tiêu điểm của cửa sổ Slint.
 fn go_chu(ui: &CuaSo, van_ban: &str) {
     let cua_so = ui.window();
@@ -609,6 +774,8 @@ fn go_chu(ui: &CuaSo, van_ban: &str) {
     }
 }
 
+/// Prints a one-line state summary for self-checking without looking at images. Only prints
+/// the name of the open folder (not the full path).
 /// In một dòng tóm tắt trạng thái để tự kiểm mà không cần nhìn hình. Chỉ in
 /// tên thư mục đang mở (không in cả đường dẫn).
 fn in_trang_thai(ui: &CuaSo, bo: &BoDieuKhien, nhan: &str) {
@@ -616,6 +783,7 @@ fn in_trang_thai(ui: &CuaSo, bo: &BoDieuKhien, nhan: &str) {
     let trang_thai = bo.trang_thai.borrow();
     let tab = trang_thai.tab_hien();
     let ngan = tab.ngan_hd();
+    // The message may contain full paths: shorten the home folder part.
     // Thông báo có thể chứa đường dẫn đầy đủ: rút gọn phần thư mục nhà.
     let nha = loi::he_thong::thu_muc_nha().to_string_lossy().into_owned();
     let bao = gd.get_thong_bao().replace(&nha, "~");

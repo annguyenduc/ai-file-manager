@@ -1,3 +1,13 @@
+//! Search by name in a folder and all its subfolders by walking directly
+//! (the last-resort source for the "Folder" search box, when no index covers that
+//! folder). Multi-threaded, splitting work the same way as `duyet.rs`:
+//! - Does not follow junctions / symlinks (reparse points of the "alias" kind); still returns
+//!   the entry itself if its name matches.
+//! - Folders that cannot be opened (no permission...) are skipped, no error reported.
+//! - If hidden entries are not shown, hidden folders are not entered either (like File Explorer).
+//! - Results arrive in batches (every 100 ms by default) so the list grows gradually.
+//! - Keeps at most `gioi_han` entries but still counts the total matches.
+//! - Setting the `dung` flag (or the batch callback returning `false`) stops all threads at once.
 //! Tìm theo tên trong một thư mục và mọi thư mục con bằng cách duyệt thẳng
 //! (nguồn cuối cùng của ô tìm "Thư mục", khi không có chỉ mục nào phủ thư
 //! mục đó). Nhiều luồng, cùng cách chia việc với `duyet.rs`:
@@ -21,20 +31,27 @@ use crate::liet_ke::liet_ke_tay_day;
 use crate::win::*;
 
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+/// Number of 100 ns intervals from 1601 to 1970.
 /// Số 100 ns từ 1601 tới 1970.
 const LECH_1601: i64 = 116_444_736_000_000_000;
 
+/// Options for one search.
 /// Tuỳ chọn một lần tìm.
 #[derive(Clone, Debug)]
 pub struct TuyChonTim {
     pub hien_an: bool,
+    /// Do not return entries directly in the root folder (the caller already has them).
     /// Không trả mục nằm ngay trong thư mục gốc (bên gọi đã có sẵn).
     pub bo_cap_dau: bool,
+    /// Maximum entries kept; beyond that they are only counted.
     /// Số mục giữ tối đa; quá thì chỉ đếm.
     pub gioi_han: usize,
     pub so_luong: usize,
+    /// Interval between two batch sends.
     /// Khoảng cách giữa hai đợt gửi.
     pub nhip: Duration,
+    /// Query with filters (`ext:`, `kind:`, `size:`, `date:`...): if present it is used
+    /// instead of the words of `truy_van`, filtering during the walk.
     /// Câu tìm có bộ lọc (`ext:`, `kind:`, `size:`, `date:`...): có thì dùng nó
     /// thay cho các từ của `truy_van`, lọc ngay lúc duyệt.
     pub loc: Option<std::sync::Arc<loi::TruyVan>>,
@@ -53,11 +70,14 @@ impl Default for TuyChonTim {
     }
 }
 
+/// One batch of results.
 /// Một đợt kết quả.
 #[derive(Debug, Default)]
 pub struct DotTim {
+    /// New entries, with full path and "Location" text attached (containing folder, relative to the search root).
     /// Mục mới, đã gắn đường dẫn đầy đủ và chữ "Vị trí" (thư mục chứa, tính từ gốc tìm).
     pub muc: Vec<MucTep>,
+    /// Total matches seen so far (including those over the cap).
     /// Tổng số mục khớp đã thấy tới giờ (kể cả phần quá trần).
     pub tong_so: usize,
     pub xong: bool,
@@ -70,8 +90,10 @@ struct Chung<'a> {
     dung: &'a AtomicBool,
     tu: Vec<String>,
     tc: &'a TuyChonTim,
+    /// Root with the `\\?\` prefix added (UTF-16, no trailing `\`).
     /// Gốc đã thêm tiền tố `\\?\` (UTF-16, không có `\` cuối).
     goc_w: Vec<u16>,
+    /// Root for display (no prefix, no trailing `\`).
     /// Gốc để hiện (không có tiền tố, không có `\` cuối).
     goc_hien: String,
     ra: Mutex<Vec<MucTep>>,
@@ -79,6 +101,7 @@ struct Chung<'a> {
     da_giu: AtomicUsize,
 }
 
+/// Long path: add `\\?\` (or `\\?\UNC\` for network drives).
 /// Đường dẫn dài: thêm `\\?\` (hoặc `\\?\UNC\` cho ổ mạng).
 fn tien_to(s: &str) -> String {
     if s.starts_with(r"\\?\") {
@@ -94,6 +117,7 @@ fn ngay_tu_filetime(ft: i64) -> Option<i64> {
     (ft > LECH_1601).then(|| (ft - LECH_1601) / 10_000_000)
 }
 
+/// Handle one child entry: queue subfolders, keep matching entries.
 /// Xử lý một mục con: ghi thư mục con vào hàng chờ, giữ mục khớp.
 #[allow(clippy::too_many_arguments)]
 fn mot_muc(c: &Chung, thu_muc: &[u16], la_goc: bool, ten: &[u16], attrs: u32, the: u32, co: u64, sua: i64, con: &mut Vec<Vec<u16>>, lo: &mut Vec<MucTep>) {
@@ -121,10 +145,7 @@ fn mot_muc(c: &Chung, thu_muc: &[u16], la_goc: bool, ten: &[u16], attrs: u32, th
     if !khop {
         return;
     }
-    c.tong.fetch_add(1, Ordering::Relaxed);
-    if c.da_giu.fetch_add(1, Ordering::Relaxed) >= c.tc.gioi_han {
-        return;
-    }
+    // Containing folder, relative to the search root ("" means directly in the root).
     // Thư mục chứa, tính từ gốc tìm ("" là ngay trong gốc).
     let vi_tri = if thu_muc.len() > c.goc_w.len() { String::from_utf16_lossy(&thu_muc[c.goc_w.len() + 1..]) } else { String::new() };
     let mut duong = c.goc_hien.clone();
@@ -134,9 +155,22 @@ fn mot_muc(c: &Chung, thu_muc: &[u16], la_goc: bool, ten: &[u16], attrs: u32, th
     }
     duong.push('\\');
     duong.push_str(&ten_s);
+    // `content:`: read the file (on this traversal thread) only after every other filter matched.
+    // `content:`: đọc tệp (ngay trên luồng duyệt này) chỉ khi mọi bộ lọc khác đã khớp.
+    if let Some(tv) = c.tc.loc.as_ref().filter(|t| !t.noi_dung.is_empty()) {
+        if !crate::noi_dung::tep_chua(Path::new(&duong), &tv.noi_dung) {
+            return;
+        }
+    }
+    c.tong.fetch_add(1, Ordering::Relaxed);
+    if c.da_giu.fetch_add(1, Ordering::Relaxed) >= c.tc.gioi_han {
+        return;
+    }
     lo.push(MucTep::moi(ten_s, la_tm, an, co, ngay_tu_filetime(sua)).voi_duong(PathBuf::from(duong), vi_tri));
 }
 
+/// List one folder; NTFS uses a handle, other drives (or when the info class
+/// is not supported) use FindFirstFileExW.
 /// Liệt kê một thư mục; NTFS dùng tay cầm, ổ khác (hoặc khi lớp thông tin
 /// không được hỗ trợ) dùng FindFirstFileExW.
 fn mot_thu_muc(c: &Chung, thu_muc: &[u16], dem: &mut [u64], mau: &mut Vec<u16>, con: &mut Vec<Vec<u16>>, lo: &mut Vec<MucTep>) {
@@ -151,6 +185,7 @@ fn mot_thu_muc(c: &Chung, thu_muc: &[u16], dem: &mut [u64], mau: &mut Vec<u16>, 
             return;
         }
     } else {
+        // Cannot be opened (no permission, already deleted): skip.
         // Không mở được (thiếu quyền, đã bị xoá): bỏ qua.
         return;
     }
@@ -230,6 +265,9 @@ fn tho(c: &Chung) {
     }
 }
 
+/// Find entries whose names contain every word of `truy_van` (ignoring case and
+/// diacritics) in `thu_muc` and all subfolders. `gui` receives each batch and returns `false`
+/// to stop. Returns `true` if the search completed (last batch has `xong`), `false` if stopped.
 /// Tìm mục có tên chứa đủ mọi từ của `truy_van` (không phân biệt hoa thường,
 /// dấu) trong `thu_muc` và mọi thư mục con. `gui` nhận từng đợt, trả `false`
 /// để thôi tìm. Trả `true` nếu tìm hết (đợt cuối có `xong`), `false` nếu bị dừng.
@@ -329,6 +367,7 @@ mod kiem_thu {
         let tc = TuyChonTim::default();
         let (muc, tong, xong) = chay(&t.0, "bao cao", &tc);
         assert!(xong);
+        // "bao cao goc.txt", folder "Báo cáo", "bao_cao_1.txt", "BÁO CÁO 2.docx", "cao bao 3.pdf".
         // "bao cao goc.txt", thư mục "Báo cáo", "bao_cao_1.txt", "BÁO CÁO 2.docx", "cao bao 3.pdf".
         assert_eq!(tong, 5, "{:?}", muc.iter().map(|m| &m.ten).collect::<Vec<_>>());
         assert_eq!(muc.len(), 5);
@@ -344,14 +383,17 @@ mod kiem_thu {
         assert_eq!(tong, 3);
         assert!(muc.iter().all(|m| !m.phu.as_ref().unwrap().vi_tri.is_empty()));
 
+        // Cap: keep 2 entries but still count them all.
         // Trần: giữ 2 mục nhưng vẫn đếm đủ.
         let (muc, tong, _) = chay(&t.0, "bao", &TuyChonTim { gioi_han: 2, ..tc.clone() });
         assert_eq!((muc.len(), tong), (2, 5));
+        // Nothing matches.
         // Không khớp gì.
         let (muc, tong, xong) = chay(&t.0, "khong co dau", &tc);
         assert!(muc.is_empty() && tong == 0 && xong);
     }
 
+    /// Filters (ext:, kind:, size:) apply during the walk, even when the query has no words.
     /// Bộ lọc (ext:, kind:, size:) lọc ngay lúc duyệt, kể cả khi câu không có từ nào.
     #[test]
     fn loc_khi_duyet() {
@@ -372,14 +414,22 @@ mod kiem_thu {
         assert_eq!(ten(muc), ["bao_cao_1.txt"]);
         let (muc, _, _) = chay(&t.0, "cao", &voi("\"bao cao\""));
         assert_eq!(ten(muc), ["BÁO CÁO 2.docx", "Báo cáo", "bao cao goc.txt"]);
+        // Query with no conditions left: no walk.
         // Câu không còn điều kiện nào: không duyệt.
         let (muc, tong, xong) = chay(&t.0, "", &voi("ext:"));
         assert!(muc.is_empty() && tong == 0 && xong);
+        // content: reads each file (files whose text is "xy": only bao_cao_1.txt; folders never match).
+        // content: đọc từng tệp (tệp có chữ "xy": chỉ bao_cao_1.txt; thư mục không bao giờ khớp).
+        let (muc, tong, _) = chay(&t.0, "", &voi("content:xy"));
+        assert_eq!((ten(muc), tong), (vec!["bao_cao_1.txt".to_string()], 1));
+        let (muc, _, _) = chay(&t.0, "", &voi("content:x ext:txt"));
+        assert_eq!(ten(muc), ["bao cao goc.txt", "bao_cao_1.txt", "khac.txt"]);
     }
 
     #[test]
     fn dung_giua_chung() {
         let t = dung_cay("dung");
+        // Stop flag already set: no final batch sent, returns false.
         // Cờ dừng bật sẵn: không gửi đợt cuối, trả false.
         let dung = AtomicBool::new(true);
         let mut so_dot = 0;
@@ -389,6 +439,7 @@ mod kiem_thu {
         });
         assert!(!r);
         assert_eq!(so_dot, 0);
+        // Receiver rejects the first batch: stop searching, no "done" batch.
         // Bên nhận từ chối đợt đầu: thôi tìm, không có đợt "xong".
         let dung = AtomicBool::new(false);
         let mut thay_xong = false;
@@ -399,6 +450,7 @@ mod kiem_thu {
             false
         });
         assert!(bat_dau.elapsed() < Duration::from_secs(5));
+        // A small tree may finish before the first batch; once stopped there is no final batch.
         // Cây nhỏ có thể xong trước đợt đầu; khi đã dừng thì không có đợt cuối.
         if !r {
             assert!(!thay_xong && dung.load(Ordering::SeqCst));
@@ -436,6 +488,7 @@ mod kiem_thu {
         let (muc, _, _) = chay(&t.0, "bi_mat", &TuyChonTim { hien_an: true, ..Default::default() });
         assert_eq!(muc.iter().map(|m| m.ten.as_str()).collect::<Vec<_>>(), ["bi_mat_an.txt"]);
         if ok {
+            // The link itself is still returned if its name matches.
             // Chính liên kết vẫn được trả nếu tên khớp.
             let (muc, _, _) = chay(&t.0, "lien_ket", &TuyChonTim::default());
             assert_eq!(muc.len(), 1);

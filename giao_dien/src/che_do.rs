@@ -1,3 +1,8 @@
+//! Picks the renderer and the unattended modes (auto screenshot, auto measure, script).
+//!
+//! In unattended mode, the window is created NOT activated, off screen and
+//! without a taskbar button, so it does not steal focus from whoever is
+//! using the machine.
 //! Chọn bộ vẽ và các chế độ tự chạy (tự chụp, tự đo, kịch bản).
 //!
 //! Ở chế độ tự chạy, cửa sổ được tạo KHÔNG kích hoạt, nằm ngoài màn hình và
@@ -14,11 +19,16 @@ use slint::{ComponentHandle, Timer};
 use std::rc::Rc;
 use std::time::Duration;
 
+/// Renderer used when `--bo-ve` is not given. The software renderer is chosen because on the
+/// test machine it starts faster, uses several times less memory than FemtoVG and does not
+/// depend on the OpenGL driver (measurements recorded in the report).
 /// Bộ vẽ dùng khi không chỉ định `--bo-ve`. Chọn bộ vẽ phần mềm vì trên máy
 /// đo nó khởi động nhanh hơn, tốn ít bộ nhớ hơn FemtoVG nhiều lần và không
 /// phụ thuộc trình điều khiển OpenGL (số đo ghi trong báo cáo).
 pub const BO_VE_MAC_DINH: BoVe = BoVe::Software;
 
+/// Picks the winit platform and the renderer; in unattended mode also attaches the
+/// "not activated, off screen" window attributes.
 /// Chọn nền tảng winit và bộ vẽ; ở chế độ tự chạy thì gắn thêm thuộc tính
 /// cửa sổ "không kích hoạt, ngoài màn hình".
 pub fn chon_nen(tham_so: &ThamSo) -> Result<(), String> {
@@ -32,6 +42,8 @@ pub fn chon_nen(tham_so: &ThamSo) -> Result<(), String> {
         BoVe::FemtovgGl => chon.renderer_name("femtovg".into()).require_opengl(),
         BoVe::Software => chon.renderer_name("software".into()),
     };
+    // Frameless window (custom-drawn title bar) that still keeps the Windows 11
+    // shadow and rounded corners.
     // Cửa sổ không khung (thanh tiêu đề tự vẽ) nhưng vẫn giữ bóng và góc bo
     // của Windows 11.
     let tu_dong = tham_so.tu_dong();
@@ -52,11 +64,16 @@ pub fn chon_nen(tham_so: &ThamSo) -> Result<(), String> {
 
 static TU_DONG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// This run is in unattended mode (set in [`chon_nen`]).
 /// Lần chạy này là chế độ tự chạy (đặt trong [`chon_nen`]).
 pub fn la_tu_dong() -> bool {
     TU_DONG.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The Win32 window has just been created. In unattended mode, add `WS_EX_NOACTIVATE`:
+/// an off-screen window is still in the Z order, so when the user closes or
+/// minimizes the window they are using, Windows may pass activation to it (seen
+/// once during testing). With this flag Windows skips it.
 /// Cửa sổ Win32 vừa được tạo. Ở chế độ tự chạy, thêm `WS_EX_NOACTIVATE`:
 /// cửa sổ ngoài màn hình vẫn nằm trong thứ tự Z, nên khi người dùng đóng hay
 /// thu nhỏ cửa sổ đang dùng, Windows có thể chuyển kích hoạt sang nó (đã gặp
@@ -66,6 +83,7 @@ pub fn khi_tao_cua_so(hwnd: isize) {
     if !TU_DONG.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
+    // SAFETY: hwnd is the application's window, alive on this thread.
     // SAFETY: hwnd là cửa sổ của ứng dụng, đang sống trên luồng này.
     unsafe {
         let kieu = GetWindowLongPtrW(hwnd as _, GWL_EXSTYLE);
@@ -73,6 +91,7 @@ pub fn khi_tao_cua_so(hwnd: isize) {
     }
 }
 
+/// Win32 handle and position of the application window (for the self-check).
 /// Tay nắm Win32 và vị trí của cửa sổ ứng dụng (để tự kiểm).
 fn cua_so_cua_toi(ui: &CuaSo) -> Option<(isize, i32, i32)> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -88,11 +107,13 @@ fn cua_so_cua_toi(ui: &CuaSo) -> Option<(isize, i32, i32)> {
         .flatten()
 }
 
+/// Win32 handle of the application window (clipboard owner on Cut / Copy).
 /// Tay nắm Win32 của cửa sổ ứng dụng (chủ bảng tạm khi Cắt / Chép).
 pub fn hwnd(ui: &CuaSo) -> Option<isize> {
     cua_so_cua_toi(ui).map(|(tay_nam, _, _)| tay_nam)
 }
 
+/// Prints the self-check result: whether the window is in the foreground and where it is.
 /// In kết quả tự kiểm: cửa sổ có đang ở tiền cảnh không, nằm ở đâu.
 pub fn in_tu_kiem(ui: &CuaSo, tien_canh_luc_dau: isize) {
     do_luong::ghi_tien_canh();
@@ -119,11 +140,13 @@ pub fn in_tu_kiem(ui: &CuaSo, tien_canh_luc_dau: isize) {
     }
 }
 
+/// Runs the script (if any), then takes a screenshot or prints memory per the arguments, then exits.
 /// Chạy kịch bản (nếu có), rồi chụp hình hoặc in bộ nhớ theo tham số, rồi thoát.
 pub fn tu_chay(ui: &CuaSo, bo: &Rc<BoDieuKhien>, tham_so: &ThamSo) -> Rc<TuChay> {
     let tien_canh_luc_dau = do_luong::cua_so_tien_canh();
     let mut buoc = tham_so.kich_ban.clone();
     if tham_so.do_bo_nho {
+        // Stay idle for a while before measuring.
         // Đứng yên một lúc rồi mới đo.
         buoc.push("cho:1500".to_string());
     }
@@ -131,6 +154,9 @@ pub fn tu_chay(ui: &CuaSo, bo: &Rc<BoDieuKhien>, tham_so: &ThamSo) -> Rc<TuChay>
     let vung_chup = tham_so.vung_chup;
     let do_bo_nho = tham_so.do_bo_nho;
 
+    // Safety net: if it takes too long without finishing, exit on its own instead of leaving
+    // the process hung. Scripts with wait steps (image, index, rules) get 240 seconds.
+    // Scripts with a large agent (up to 120 seconds per turn) get 900 seconds.
     // Chốt an toàn: quá lâu mà chưa xong thì tự thoát, không để tiến trình
     // treo. Kịch bản có bước chờ (hình, chỉ mục, quy tắc) được 240 giây.
     // Kịch bản có agent lớn (mỗi lượt tới 120 giây) được 900 giây.

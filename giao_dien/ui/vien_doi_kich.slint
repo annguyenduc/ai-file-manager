@@ -1,3 +1,5 @@
+// 6 px edge and corner areas around the frameless window: pressing lets Windows resize
+// it (winit's drag_resize_window). The top edge leaves room for the three window buttons.
 // Vùng cạnh và góc 6 px quanh cửa sổ không khung: nhấn để Windows đổi kích
 // thước (drag_resize_window của winit). Cạnh trên chừa chỗ cho ba nút cửa sổ.
 
@@ -15,6 +17,7 @@ component Canh inherits TouchArea {
 
 export component VienDoiKich inherits Rectangle {
     property <length> c: Token.canh_doi_kich;
+    // No event capture in the middle: only the edge strips below.
     // Không bắt sự kiện ở giữa: chỉ các dải mép bên dưới.
     Canh {
         huong: 0;

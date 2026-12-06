@@ -1,8 +1,14 @@
+//! Catch termination signals: a hidden window receives WM_QUERYENDSESSION / WM_ENDSESSION
+//! (logoff, shutdown, restart) and WM_CLOSE; a console Ctrl handler
+//! (when test-running in a command window). The window is never shown, never takes
+//! focus, never touches the mouse or keyboard.
 //! Bắt tín hiệu kết thúc: cửa sổ ẩn nhận WM_QUERYENDSESSION / WM_ENDSESSION
 //! (đăng xuất, tắt máy, khởi động lại) và WM_CLOSE; bộ bắt Ctrl của console
 //! (khi chạy thử trong cửa sổ lệnh). Cửa sổ không bao giờ hiện, không lấy
 //! tiêu điểm, không đụng chuột hay bàn phím.
 //!
+//! The window must be a normal top-level window (not "message-only"), because
+//! session-end messages are only sent to top-level windows.
 //! Cửa sổ phải là cửa sổ cấp cao thường (không phải "message-only"), vì thông
 //! điệp kết thúc phiên chỉ gửi tới cửa sổ cấp cao.
 
@@ -56,6 +62,8 @@ const WM_CLOSE: u32 = 0x0010;
 const WM_QUERYENDSESSION: u32 = 0x0011;
 const WM_ENDSESSION: u32 = 0x0016;
 
+/// Action to run when a signal arrives; the argument is the reason ("endsession", "ctrl"...).
+/// `query` is only advance notice (write a quick checkpoint), the other reasons are a real stop.
 /// Việc phải làm khi nhận tín hiệu; tham số là lý do ("endsession", "ctrl"...).
 /// `query` chỉ báo trước (ghi mốc nhanh), các lý do khác là dừng thật.
 pub type ViecKetThuc = Box<dyn Fn(&str) + Send + Sync>;
@@ -94,6 +102,7 @@ unsafe extern "system" fn thu_tuc(h: Hwnd, m: u32, wp: usize, lp: isize) -> isiz
 }
 
 unsafe extern "system" fn bat_ctrl(loai: u32) -> i32 {
+    // 0 Ctrl+C, 1 Ctrl+Break, 2 console window closed, 5 logoff, 6 shutdown
     // 0 Ctrl+C, 1 Ctrl+Break, 2 đóng cửa sổ lệnh, 5 đăng xuất, 6 tắt máy
     goi(match loai {
         0 => "ctrl_c",
@@ -106,6 +115,8 @@ unsafe extern "system" fn bat_ctrl(loai: u32) -> i32 {
     std::process::exit(0);
 }
 
+/// Register the termination action and run the hidden window's message loop (blocks until
+/// WM_CLOSE). Returns false if the window could not be created.
 /// Đăng ký việc kết thúc rồi chạy vòng thông điệp của cửa sổ ẩn (chặn tới khi
 /// WM_CLOSE). Trả false nếu không tạo được cửa sổ.
 pub fn chay(viec: ViecKetThuc) -> bool {
@@ -131,6 +142,7 @@ pub fn chay(viec: ViecKetThuc) -> bool {
     if unsafe { RegisterClassExW(&c) } == 0 {
         return false;
     }
+    // WS_OVERLAPPED, no WS_VISIBLE, never ShowWindow.
     // WS_OVERLAPPED, không WS_VISIBLE, không bao giờ ShowWindow.
     let h = unsafe { CreateWindowExW(0, lop.as_ptr(), ten.as_ptr(), 0, 0, 0, 0, 0, 0, 0, inst, std::ptr::null_mut()) };
     if h == 0 {

@@ -1,5 +1,10 @@
+//! Priority queue shared by the three thread pools (images, PDF, Windows shell).
 //! Hàng chờ ưu tiên dùng chung cho ba bể luồng (ảnh, PDF, vỏ Windows).
 //!
+//! Pick order: higher priority first; same priority, newer batch first; same batch,
+//! in list order. A (file, size) has only one pending job: requesting it again
+//! gives that job the new batch and priority. Cancelling and demoting are "lazy": old entries stay
+//! in the heap but are skipped when popped because the version number does not match.
 //! Thứ tự lấy: mức ưu tiên cao trước; cùng mức thì lô mới trước; cùng lô thì
 //! theo thứ tự trong danh sách. Một (tệp, cỡ) chỉ có một việc đang chờ: xin lại
 //! thì việc đó mang lô và mức mới. Huỷ, hạ mức làm "lười": mục cũ trong đống vẫn
@@ -18,6 +23,7 @@ pub(crate) enum Hang {
     Vo = 2,
 }
 
+/// A job taken out to be worked on.
 /// Một việc lấy ra để làm.
 #[derive(Clone, Debug)]
 pub(crate) struct Viec {
@@ -71,6 +77,8 @@ impl TrangThai {
         let h = c.hang as usize;
         self.dong[h].push(Muc { uu_tien: c.uu_tien, lo: c.lo, thu_tu: Reverse(c.thu_tu), phien: c.phien, khoa: khoa.clone() });
         self.cho.insert(khoa, c);
+        // When the heap is full of dropped entries, rebuild it compactly.
+        // (This queue's live jobs ≤ total pending jobs, so comparing with the total is enough.)
         // Đống đầy mục đã bỏ thì dựng lại cho gọn.
         // (Số việc sống của hàng này ≤ tổng số việc chờ, nên so với tổng là đủ.)
         if self.dong[h].len() > 2 * self.cho.len() + 1024 {
@@ -87,6 +95,7 @@ pub(crate) struct HangCho {
 }
 
 impl HangCho {
+    /// Add or update jobs. `ds` = (path, key, queue).
     /// Thêm hoặc cập nhật việc. `ds` = (đường dẫn, khoá, hàng).
     pub fn them(&self, ds: Vec<(PathBuf, String, Hang)>, co: u32, lo: MaLo, uu_tien: UuTien) {
         let mut tt = self.tt.lock().unwrap();
@@ -105,6 +114,7 @@ impl HangCho {
         }
     }
 
+    /// Wait for and take the next job of a queue. `None` when the queue is closed.
     /// Chờ và lấy việc kế tiếp của một hàng. `None` khi hàng đã đóng.
     pub fn lay(&self, hang: Hang) -> Option<Viec> {
         let h = hang as usize;
@@ -125,6 +135,7 @@ impl HangCho {
         }
     }
 
+    /// Report a taken job as done.
     /// Báo xong một việc đã lấy.
     pub fn xong(&self) {
         let mut tt = self.tt.lock().unwrap();
@@ -134,13 +145,15 @@ impl HangCho {
         }
     }
 
+    /// Move an in-progress job to another queue (e.g. WIC failed → Windows shell).
+    /// The caller must still call `xong()` for the old job.
     /// Chuyển một việc đang làm sang hàng khác (ví dụ WIC thất bại → vỏ Windows).
     /// Người gọi vẫn phải gọi `xong()` cho việc cũ.
     pub fn chuyen(&self, v: Viec, hang: Hang) {
         let mut tt = self.tt.lock().unwrap();
         let khoa = (v.khoa, v.co);
         if tt.cho.contains_key(&khoa) {
-            return; // đã có người xin lại, việc mới sẽ làm
+            return; // someone requested it again, the new job will run / đã có người xin lại, việc mới sẽ làm
         }
         tt.phien += 1;
         let phien = tt.phien;
@@ -149,6 +162,7 @@ impl HangCho {
         self.co_viec[hang as usize].notify_all();
     }
 
+    /// Drop pending jobs whose batch satisfies the condition.
     /// Bỏ các việc còn chờ thoả điều kiện theo lô.
     fn bo_neu(&self, dk: impl Fn(MaLo) -> bool) {
         let mut tt = self.tt.lock().unwrap();
@@ -166,6 +180,7 @@ impl HangCho {
         self.bo_neu(|l| l < lo);
     }
 
+    /// Demote every job of batches older than `lo` to the Background priority.
     /// Hạ mọi việc của các lô cũ hơn `lo` xuống mức Nền.
     pub fn ha_uu_tien_truoc(&self, lo: MaLo) {
         let mut tt = self.tt.lock().unwrap();
@@ -179,12 +194,14 @@ impl HangCho {
         }
     }
 
+    /// Number of pending and in-progress jobs.
     /// Số việc đang chờ và đang làm.
     pub fn so_viec(&self) -> (usize, usize) {
         let tt = self.tt.lock().unwrap();
         (tt.cho.len(), tt.dang_lam)
     }
 
+    /// Wait until no jobs remain (or the timeout expires). Returns true if idle.
     /// Chờ tới khi không còn việc (hoặc hết thời gian). Trả true nếu đã rảnh.
     pub fn cho_ranh(&self, toi_da: Duration) -> bool {
         let het = Instant::now() + toi_da;
@@ -199,6 +216,7 @@ impl HangCho {
         true
     }
 
+    /// Close the queue: waiting threads exit.
     /// Đóng hàng: các luồng đang chờ thoát ra.
     pub fn dong(&self) {
         let mut tt = self.tt.lock().unwrap();

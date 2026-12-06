@@ -1,5 +1,16 @@
+//! In-memory index table of one NTFS drive, keyed by MFT record number.
 //! Bảng chỉ mục trong bộ nhớ của một ổ NTFS, đánh theo số bản ghi MFT.
 //!
+//! - Per record (`idx` = low 48 bits of the file ID): sequence number
+//!   (`seq`), flags (live, directory), primary entry, and extra entries if the file
+//!   has several hard links (each link is a searchable entry, like Everything).
+//! - Per entry (`e`): record, parent directory record, position of the original
+//!   name (UTF-8) and the folded name (lowercase, diacritics removed) in two name blocks.
+//! - New entries are always appended, so folded-name positions increase with `e`:
+//!   search with memmem over the folded-name block, then map back to the entry by
+//!   binary search. Removed entries are only marked (folded name becomes byte 1,
+//!   never matches); `gon()` rebuilds when the dead part grows too large.
+//! - Paths are built on demand, walking up parents to the root directory (record 5).
 //! - Theo bản ghi (`idx` = 48 bit thấp của mã tệp): số thứ tự lần dùng
 //!   (`seq`), cờ (sống, thư mục), mục chính, và các mục phụ nếu tệp có nhiều
 //!   liên kết cứng (mỗi liên kết là một mục tìm được, như Everything).
@@ -16,16 +27,22 @@ use std::collections::HashMap;
 use memchr::{memchr, memmem, memrchr};
 
 pub const KHONG: u32 = u32::MAX;
+/// Record of the root directory.
 /// Bản ghi của thư mục gốc.
 pub const GOC: u32 = 5;
+/// Record of the $Extend system directory.
 /// Bản ghi của thư mục hệ thống $Extend.
 pub const EXTEND: u32 = 11;
+/// Records below this number are NTFS system files, not indexed.
 /// Bản ghi dưới số này là tệp hệ thống của NTFS, không đưa vào chỉ mục.
 pub const SO_HE_THONG: u32 = 24;
 pub const IDX: u64 = 0xFFFF_FFFF_FFFF;
+/// Largest record number accepted (stops corrupt data from causing huge allocations).
 /// Số bản ghi lớn nhất nhận (chặn dữ liệu hỏng làm cấp phát quá lớn).
 pub const TRAN_BAN_GHI: u32 = 1 << 31;
 
+/// High bit of `vt_ten`: the original name equals the folded name (lowercase, no
+/// diacritics), so it is not stored separately but points into the folded block. Saves memory.
 /// Bit cao của `vt_ten`: tên gốc trùng tên gập (chữ thường, không dấu), nên
 /// không lưu riêng mà trỏ thẳng vào khối tên gập. Tiết kiệm bộ nhớ.
 pub const TEN_O_GAP: u32 = 0x8000_0000;
@@ -33,6 +50,9 @@ pub const TEN_O_GAP: u32 = 0x8000_0000;
 pub const CO_SONG: u8 = 1;
 pub const CO_TM: u8 = 2;
 
+/// Quick filter (knows only the direct parent): drops system files and direct children of
+/// $Extend. Used in the MFT parsing threads; the whole $Extend tree is dropped later by
+/// `Bang::bo_cay_extend`. When applying the journal, use `Bang::nhan` (knows the whole tree).
 /// Lọc nhanh (chỉ biết cha trực tiếp): bỏ tệp hệ thống và con trực tiếp của
 /// $Extend. Dùng ở luồng phân tích MFT; cả cây $Extend được bỏ sau bằng
 /// `Bang::bo_cay_extend`. Khi áp nhật ký, dùng `Bang::nhan` (biết cả cây).
@@ -40,6 +60,8 @@ pub fn nhan_ban_ghi(idx: u32, cha: u32) -> bool {
     idx >= SO_HE_THONG && cha != EXTEND && idx < TRAN_BAN_GHI
 }
 
+/// Fold name `ten` (UTF-8) and append it to `dich`, terminated by byte 0. Uses the core's
+/// folding function (`loi::bo_dau::gap`) so results match the app's search box.
 /// Gập tên `ten` (UTF-8) rồi thêm vào `dich`, kết thúc bằng byte 0. Dùng đúng
 /// hàm gập của lõi (`loi::bo_dau::gap`) để kết quả giống ô tìm của ứng dụng.
 pub fn gap_vao(dich: &mut Vec<u8>, ten: &[u8]) {
@@ -52,6 +74,8 @@ pub fn gap_vao(dich: &mut Vec<u8>, ten: &[u8]) {
     dich.push(0);
 }
 
+/// Append a UTF-16 name to `dich` as UTF-8 (no trailing byte 0). A lone
+/// surrogate half becomes U+FFFD, the same everywhere it is used.
 /// Thêm tên UTF-16 vào `dich` dạng UTF-8 (không thêm byte 0). Nửa cặp
 /// surrogate lẻ thành U+FFFD, giống nhau ở mọi nơi dùng.
 pub fn utf16_vao(dich: &mut Vec<u8>, ten: &[u16]) {
@@ -72,6 +96,7 @@ pub fn utf16_sang_utf8(ten: &[u16]) -> Vec<u8> {
     v
 }
 
+/// 64-bit FNV-1a hash (to compare names without keeping them).
 /// Băm FNV-1a 64 bit (để đối chiếu tên mà không giữ tên).
 pub fn bam(b: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -82,6 +107,7 @@ pub fn bam(b: &[u8]) -> u64 {
     h
 }
 
+/// Index `i >= tu` such that `vt[i] == x` (`vt` strictly increasing), exponential search from `tu`.
 /// Chỉ số `i >= tu` mà `vt[i] == x` (`vt` tăng ngặt), dò mũ từ `tu`.
 fn tim_tu(vt: &[u32], tu: usize, x: u32) -> Option<usize> {
     let s = vt.get(tu..)?;
@@ -95,6 +121,8 @@ fn tim_tu(vt: &[u32], tu: usize, x: u32) -> Option<usize> {
     (s.get(i) == Some(&x)).then_some(tu + i)
 }
 
+/// Split the query into folded words, dropping duplicates and words contained in others;
+/// longest word first (used for scanning).
 /// Tách truy vấn thành các từ đã gập, bỏ từ trùng và từ nằm trong từ khác;
 /// từ dài nhất đi đầu (dùng để quét).
 pub fn tach_tu(truy_van: &str) -> Vec<Vec<u8>> {
@@ -116,11 +144,14 @@ pub fn tach_tu(truy_van: &str) -> Vec<Vec<u8>> {
     gon
 }
 
+/// One entry for reconciliation (no name, only the name's hash).
 /// Một mục để đối chiếu (không có tên, chỉ có băm của tên).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MucSo {
+    /// Full file ID (seq << 48 | idx).
     /// Mã tệp đầy đủ (seq << 48 | idx).
     pub frn: u64,
+    /// Record number of the parent directory.
     /// Số bản ghi của thư mục cha.
     pub cha: u64,
     pub bam_ten: u64,
@@ -129,21 +160,29 @@ pub struct MucSo {
 
 #[derive(Clone, Default)]
 pub struct Bang {
+    /// Drive, e.g. "C:".
     /// Ổ, ví dụ "C:".
     pub o: String,
+    /// USN journal ID and the position applied up to.
     /// Mã nhật ký USN và vị trí đã áp tới.
     pub ma_nk: u64,
     pub usn: i64,
+    /// Drive serial number at build time.
     /// Số sê-ri của ổ lúc lập.
     pub seri: u32,
+    // ---- per record ----
     // ---- theo bản ghi ----
     pub seq: Vec<u16>,
     pub co: Vec<u8>,
+    /// Primary entry of the record; KHONG if the record is not live.
     /// Mục chính của bản ghi; KHONG nếu bản ghi không sống.
     pub dau: Vec<u32>,
+    /// Entries of the additional hard links.
     /// Mục của các liên kết cứng thêm.
     pub phu: HashMap<u32, Vec<u32>>,
+    // ---- per entry ----
     // ---- theo mục ----
+    /// Record of the entry; KHONG = entry removed.
     /// Bản ghi của mục; KHONG = mục đã bỏ.
     pub m_bg: Vec<u32>,
     pub m_cha: Vec<u32>,
@@ -151,12 +190,16 @@ pub struct Bang {
     pub vt_gap: Vec<u32>,
     pub ten: Vec<u8>,
     pub gap: Vec<u8>,
+    // ---- counters ----
     // ---- đếm ----
     pub so_muc_song: u64,
     pub so_bg_song: u64,
     pub byte_chet: u64,
+    /// Incremented on every table change (to know whether a save is needed).
     /// Tăng mỗi lần bảng đổi (để biết có cần lưu).
     pub so_lan_doi: u64,
+    /// Directories in the $Extend tree (not counting $Extend itself): record -> sequence.
+    /// Every record whose primary link lies under this tree is excluded from the index.
     /// Thư mục trong cây $Extend (không kể chính $Extend): bản ghi -> lần dùng.
     /// Mọi bản ghi có liên kết chính nằm dưới cây này bị bỏ khỏi chỉ mục.
     pub extend: HashMap<u32, u16>,
@@ -167,6 +210,7 @@ impl Bang {
         Bang { o: o.to_string(), ..Default::default() }
     }
 
+    /// Reserve room for `n` records and about `muc` entries, `byte_ten` name bytes.
     /// Đặt sẵn chỗ cho `n` bản ghi và khoảng `muc` mục, `byte_ten` byte tên.
     pub fn dat_cho(&mut self, n: usize, muc: usize, byte_ten: usize) {
         self.dam_bao(n.saturating_sub(1) as u32);
@@ -178,17 +222,22 @@ impl Bang {
         self.gap.reserve(byte_ten);
     }
 
+    /// Whether directory `cha` is $Extend or lies inside the $Extend tree.
     /// Thư mục `cha` có phải $Extend hoặc nằm trong cây $Extend không.
     pub fn trong_extend(&self, cha: u32) -> bool {
         cha == EXTEND || self.extend.contains_key(&cha)
     }
 
+    /// Whether record `idx` with its primary link in directory `cha` should be
+    /// indexed (excludes system files and the whole $Extend tree).
     /// Bản ghi `idx` có liên kết chính trong thư mục `cha` có được đưa vào
     /// chỉ mục không (bỏ tệp hệ thống và cả cây $Extend).
     pub fn nhan(&self, idx: u32, cha: u32) -> bool {
         idx >= SO_HE_THONG && idx < TRAN_BAN_GHI && !self.trong_extend(cha)
     }
 
+    /// Record directory `idx` (sequence `seq`, primary link in `cha`):
+    /// into the $Extend tree if its parent belongs to the tree, out of it if moved away.
     /// Ghi nhận thư mục `idx` (lần dùng `seq`, liên kết chính trong `cha`):
     /// vào cây $Extend nếu cha thuộc cây, ra khỏi cây nếu đã chuyển đi.
     pub fn ghi_nhan_thu_muc(&mut self, idx: u32, seq: u16, cha: u32) {
@@ -199,6 +248,7 @@ impl Bang {
         }
     }
 
+    /// Record `idx` (sequence `seq`) was deleted: remove it from the $Extend tree if present.
     /// Bản ghi `idx` (lần dùng `seq`) bị xoá: bỏ khỏi cây $Extend nếu có.
     pub fn bo_khoi_extend(&mut self, idx: u32, seq: u16) {
         if self.extend.get(&idx) == Some(&seq) {
@@ -206,6 +256,10 @@ impl Bang {
         }
     }
 
+    /// After building from the MFT: `goc` are the direct child directories of $Extend
+    /// (already dropped by the parsing threads). Drop every record whose primary link lies
+    /// deeper in the tree (e.g. under $Extend\$Deleted), record the tree's directories in
+    /// `extend`. Returns the number of records dropped.
     /// Sau khi lập từ MFT: `goc` là các thư mục con trực tiếp của $Extend
     /// (đã bị luồng phân tích bỏ). Bỏ mọi bản ghi có liên kết chính nằm sâu hơn
     /// trong cây (vd. dưới $Extend\$Deleted), ghi các thư mục của cây vào
@@ -237,6 +291,7 @@ impl Bang {
         }
     }
 
+    /// Ensure the per-record arrays are long enough to hold `idx`.
     /// Bảo đảm mảng theo bản ghi đủ dài để chứa `idx`.
     pub fn dam_bao(&mut self, idx: u32) {
         let n = idx as usize + 1;
@@ -255,6 +310,7 @@ impl Bang {
         (idx as usize) < self.co.len() && self.co[idx as usize] & CO_SONG != 0
     }
 
+    /// Live and with the right sequence `seq`.
     /// Sống và đúng lần dùng `seq`.
     pub fn song_dung(&self, idx: u32, seq: u16) -> bool {
         self.song(idx) && self.seq[idx as usize] == seq
@@ -276,6 +332,7 @@ impl Bang {
         &khoi[o..o + j]
     }
 
+    /// Store the original name for the entry whose folded name is at `g0`: if equal, point into the folded block.
     /// Ghi tên gốc cho mục vừa có tên gập tại `g0`: trùng thì trỏ vào khối gập.
     fn dat_ten_goc(&mut self, ten: &[u8], g0: usize) {
         let g = &self.gap[g0..self.gap.len() - 1];
@@ -288,6 +345,7 @@ impl Bang {
         }
     }
 
+    /// Live entries of the record (primary entry first).
     /// Các mục sống của bản ghi (mục chính trước).
     pub fn muc_cua(&self, idx: u32) -> Vec<u32> {
         let mut v = Vec::new();
@@ -301,6 +359,7 @@ impl Bang {
         v
     }
 
+    /// Call `f` for each live entry of the record (primary entry first), without allocating.
     /// Gọi `f` cho từng mục sống của bản ghi (mục chính trước), không cấp phát.
     pub fn moi_muc(&self, idx: u32, mut f: impl FnMut(u32)) {
         if !self.song(idx) {
@@ -314,6 +373,7 @@ impl Bang {
         }
     }
 
+    /// Shrink the arrays' reserved capacity (after building from the MFT), leaving ~3 %.
     /// Thu gọn dung lượng dự trữ của các mảng (sau khi lập từ MFT), chừa ~3 %.
     pub fn thu_gon_bo_nho(&mut self) {
         fn gon<T>(v: &mut Vec<T>) {
@@ -332,6 +392,7 @@ impl Bang {
         self.phu.shrink_to_fit();
     }
 
+    /// The (parent, name) links of the record.
     /// Các liên kết (cha, tên) của bản ghi.
     pub fn lien_ket(&self, idx: u32) -> Vec<(u32, &[u8])> {
         self.muc_cua(idx).into_iter().map(|e| (self.m_cha[e as usize], self.ten_muc(e))).collect()
@@ -349,6 +410,7 @@ impl Bang {
         e
     }
 
+    /// Add an entry with an already-folded name (used when building from the MFT: folded in the parsing threads).
     /// Thêm mục với tên đã gập sẵn (dùng khi lập từ MFT: gập ở luồng phân tích).
     pub fn them_muc_da_gap(&mut self, bg: u32, cha: u32, ten: &[u8], gap: &[u8]) -> u32 {
         let e = self.m_bg.len() as u32;
@@ -378,6 +440,7 @@ impl Bang {
         self.so_muc_song -= 1;
     }
 
+    /// Remove a record (all of its links).
     /// Bỏ một bản ghi (mọi liên kết của nó).
     pub fn bo_ban_ghi(&mut self, idx: u32) {
         if !self.song(idx) {
@@ -393,6 +456,8 @@ impl Bang {
         self.so_lan_doi += 1;
     }
 
+    /// Set the full state of a record: sequence, directory or file, its
+    /// links (parent, UTF-8 name). The first link is the primary entry. Returns true if anything changed.
     /// Đặt trạng thái đầy đủ của một bản ghi: lần dùng, thư mục hay tệp, các
     /// liên kết (cha, tên UTF-8). Liên kết đầu là mục chính. Trả true nếu có đổi.
     pub fn dat_lien_ket(&mut self, idx: u32, seq: u16, tm: bool, ds: &[(u32, &[u8])]) -> bool {
@@ -431,11 +496,14 @@ impl Bang {
         true
     }
 
+    /// Set a record with exactly one link.
     /// Đặt bản ghi có đúng một liên kết.
     pub fn dat_mot_lien_ket(&mut self, idx: u32, seq: u16, cha: u32, ten: &[u8], tm: bool) -> bool {
         self.dat_lien_ket(idx, seq, tm, &[(cha, ten)])
     }
 
+    /// Full path of entry `e`; None if the upward walk is broken (parent no
+    /// longer in the index) or too deep.
     /// Đường dẫn đầy đủ của mục `e`; None nếu đường đi ngược bị đứt (cha không
     /// còn trong chỉ mục) hoặc quá sâu.
     pub fn duong_dan(&self, e: u32) -> Option<String> {
@@ -463,6 +531,7 @@ impl Bang {
         Some(s)
     }
 
+    /// All live entries whose name contains all the words (folded, longest first). Returns (sort key, entry).
     /// Mọi mục sống có tên chứa đủ các từ (đã gập, từ dài nhất đầu). Trả (khoá xếp, mục).
     pub fn quet(&self, tu: &[Vec<u8>]) -> Vec<(u64, u32)> {
         let mut ra = Vec::new();
@@ -470,6 +539,10 @@ impl Bang {
         ra
     }
 
+    /// Like `quet` but calls `f(sort key, entry)` for each matching entry, without collecting.
+    /// Matching names are found in increasing position order in the folded block, so entries
+    /// are looked up with a forward-moving cursor (exponential search) instead of binary search over the whole array:
+    /// fewer `vt_gap` pages are touched when memory has just been trimmed while idle.
     /// Như `quet` nhưng gọi `f(khoá xếp, mục)` cho từng mục khớp, không gom.
     /// Tên khớp tìm thấy theo thứ tự vị trí tăng dần trong khối gập, nên mục
     /// được tra bằng con trỏ chạy tới (dò mũ) thay vì tìm nhị phân cả mảng:
@@ -505,6 +578,9 @@ impl Bang {
         }
     }
 
+    /// Search: (total matching entries, at most `gioi_han` top entries as (path, is directory)).
+    /// Directories first, shorter names first. Entries with broken paths are left out of the returned list.
+    /// Keeps only a small heap of top entries (does not collect every match into one large array).
     /// Tìm: (tổng số mục khớp, tối đa `gioi_han` mục đầu dạng (đường dẫn, là thư mục)).
     /// Thư mục trước, tên ngắn trước. Mục có đường dẫn đứt bị bỏ khỏi danh sách trả.
     /// Chỉ giữ một đống nhỏ các mục đầu (không gom mọi mục khớp vào một mảng lớn).
@@ -512,6 +588,9 @@ impl Bang {
         self.tim_loc(truy_van, gioi_han, |_| true)
     }
 
+    /// Directory record for `thu_muc` (e.g. `C:\Users\a` or `C:`), walking each
+    /// component from the root, case-insensitive (like NTFS). `None` if the
+    /// directory is not on this drive, has a "." / ".." component, or is not in the index.
     /// Bản ghi thư mục ứng với `thu_muc` (ví dụ `C:\Users\a` hay `C:`), đi từng
     /// thành phần từ gốc, không phân biệt hoa thường (như NTFS). `None` nếu
     /// thư mục không thuộc ổ này, có thành phần "." / "..", hoặc không có trong chỉ mục.
@@ -556,6 +635,8 @@ impl Bang {
         Some(p)
     }
 
+    /// Whether directory (record) `p` is `tren` or lies under `tren`. `nho`
+    /// (as long as the record count; 0 unknown, 1 yes, 2 no) caches the results.
     /// Thư mục (bản ghi) `p` có phải `tren` hoặc nằm dưới `tren` không. `nho`
     /// (dài bằng số bản ghi; 0 chưa biết, 1 có, 2 không) giữ kết quả.
     fn nam_duoi(&self, p: u32, tren: u32, nho: &mut [u8]) -> bool {
@@ -588,6 +669,8 @@ impl Bang {
         kq
     }
 
+    /// Like `tim` but only within directory (record) `tm` and all its subdirectories. Files
+    /// with several hard links: each link under `tm` is one result.
     /// Như `tim` nhưng chỉ trong thư mục (bản ghi) `tm` và mọi thư mục con. Tệp
     /// có nhiều liên kết cứng: mỗi liên kết nằm dưới `tm` là một kết quả.
     pub fn tim_trong(&self, truy_van: &str, gioi_han: usize, tm: u32) -> (u64, Vec<(String, bool)>) {
@@ -598,12 +681,14 @@ impl Bang {
         self.tim_loc(truy_van, gioi_han, |e| self.nam_duoi(self.m_cha[e as usize], tm, &mut nho))
     }
 
+    /// Search, keeping only entries `e` for which `loc(e)` is true (the total also counts only those).
     /// Tìm, chỉ giữ mục `e` mà `loc(e)` đúng (tổng số cũng chỉ đếm các mục đó).
     fn tim_loc(&self, truy_van: &str, gioi_han: usize, mut loc: impl FnMut(u32) -> bool) -> (u64, Vec<(String, bool)>) {
         let tu = tach_tu(truy_van);
         if tu.is_empty() || gioi_han == 0 {
             return (0, Vec::new());
         }
+        // Fetch a few extra to make up for entries with broken paths.
         // Lấy dư một chút để bù mục có đường dẫn đứt.
         let lay = gioi_han + gioi_han / 8 + 8;
         let mut tong = 0u64;
@@ -634,11 +719,13 @@ impl Bang {
         (tong, ra)
     }
 
+    /// Whether the dead part is worth a rebuild yet.
     /// Phần chết đáng để dựng lại chưa.
     pub fn nen_gon(&self) -> bool {
         self.byte_chet > (8 << 20) && self.byte_chet * 4 > (self.ten.len() + self.gap.len()) as u64
     }
 
+    /// Rebuild the per-entry arrays, dropping dead entries (order: by record number).
     /// Dựng lại các mảng theo mục, bỏ mục chết (thứ tự: theo số bản ghi).
     pub fn gon(&mut self) {
         let n = self.so_muc_song as usize;
@@ -682,6 +769,7 @@ impl Bang {
         *self = m;
     }
 
+    /// Like `muc_cua` but without checking the live flag (used in `gon` once `co` has been moved out).
     /// Như `muc_cua` nhưng không kiểm cờ sống (dùng trong `gon` khi `co` đã chuyển đi).
     fn muc_cua_tho(&self, idx: u32) -> Vec<u32> {
         let mut v = vec![self.dau[idx as usize]];
@@ -691,6 +779,8 @@ impl Bang {
         v
     }
 
+    /// Build the folded-name block from the original-name block (after loading the file, when all
+    /// original names are still in `ten`), split across several threads.
     /// Dựng khối tên gập từ khối tên gốc (sau khi nạp tệp, khi mọi tên gốc
     /// còn nằm trong `ten`), chia nhiều luồng.
     pub fn dung_gap(&mut self) {
@@ -732,6 +822,8 @@ impl Bang {
         self.vt_gap = vt_gap;
     }
 
+    /// After `dung_gap` (when loading the file): if the original name equals the folded name, drop the
+    /// separate copy and point into the folded block; the original-name block keeps only the other names.
     /// Sau `dung_gap` (khi nạp tệp): tên gốc trùng tên gập thì bỏ bản riêng,
     /// trỏ vào khối gập; khối tên gốc chỉ còn các tên khác.
     pub fn chia_se_ten(&mut self) {
@@ -760,11 +852,14 @@ impl Bang {
         self.ten = moi;
     }
 
+    /// Bytes held for names (separate originals, folded).
     /// Byte đang giữ cho tên (gốc riêng, gập).
     pub fn byte_ten(&self) -> (usize, usize) {
         (self.ten.len(), self.gap.len())
     }
 
+    /// List for reconciliation: the primary entry of every live record, and the
+    /// secondary links (frn -> [(parent, name hash)]).
     /// Danh sách để đối chiếu: mục chính của mọi bản ghi sống, và các liên kết
     /// phụ (frn -> [(cha, băm tên)]).
     pub fn ds_so_khop(&self) -> (Vec<MucSo>, HashMap<u64, Vec<(u64, u64)>>) {
@@ -784,6 +879,7 @@ impl Bang {
         (v, phu)
     }
 
+    /// Link set (parent, name hash) of record `idx` if it is live with the right sequence `seq`.
     /// Tập liên kết (cha, băm tên) của bản ghi `idx` nếu đang sống đúng lần dùng `seq`.
     pub fn tap_lien_ket(&self, idx: u32, seq: u16) -> Vec<(u64, u64)> {
         if !self.song_dung(idx, seq) {
@@ -792,6 +888,7 @@ impl Bang {
         self.muc_cua(idx).into_iter().map(|e| (self.m_cha[e as usize] as u64, bam(self.ten_muc(e)))).collect()
     }
 
+    /// Number of entries whose path is broken (parent not in the index). Used for reporting.
     /// Số mục mà đường dẫn bị đứt (cha không có trong chỉ mục). Dùng để báo cáo.
     pub fn dem_mo_coi(&self) -> u64 {
         let mut n = 0u64;
@@ -842,9 +939,11 @@ mod kiem_thu {
         b.dat_mot_lien_ket(34, 1, 30, "Con".as_bytes(), true);
         b.dat_mot_lien_ket(35, 1, 34, "bao cao sau.pdf".as_bytes(), false);
         b.dat_mot_lien_ket(36, 1, 33, "bao cao he thong.log".as_bytes(), false);
+        // Same directory name (different case) in another branch: not mixed up.
         // Tên thư mục trùng (khác hoa thường) ở nhánh khác: không lẫn.
         b.dat_mot_lien_ket(37, 1, 33, "tài LIỆU".as_bytes(), true);
         b.dat_mot_lien_ket(38, 1, 37, b"bao cao gia.txt", false);
+        // Hard link: one of the two links lies under "Tài liệu".
         // Liên kết cứng: một trong hai liên kết nằm dưới "Tài liệu".
         let ds: [(u32, &[u8]); 2] = [(34, b"bao cao chung.txt"), (33, b"bao cao chung.txt")];
         b.dat_lien_ket(39, 1, false, &ds);
@@ -869,8 +968,10 @@ mod kiem_thu {
         );
         let (tong, ds) = b.tim_trong("bao cao", 100, 37);
         assert_eq!((tong, ds), (1, vec![(r"C:\Windows\tài LIỆU\bao cao gia.txt".to_string(), false)]));
+        // Drive root: same as searching the whole drive.
         // Gốc ổ: như tìm cả ổ.
         assert_eq!(b.tim_trong("bao cao", 100, GOC).0, b.tim("bao cao", 100).0);
+        // The limit still keeps the total correct.
         // Giới hạn vẫn giữ tổng đúng.
         let (tong, ds) = b.tim_trong("bao", 1, 30);
         assert_eq!((tong, ds.len()), (4, 1));
@@ -887,6 +988,7 @@ mod kiem_thu {
         assert_eq!(b.tim("moi", 10).0, 0);
         assert_eq!(b.so_muc_song, 3);
         assert_eq!(b.so_bg_song, 3);
+        // parent directory removed: the child becomes an orphan, not returned
         // thư mục cha bị bỏ: con thành mồ côi, không trả về
         b.bo_ban_ghi(30);
         assert_eq!(b.tim("nam", 10), (1, vec![]));
@@ -938,6 +1040,7 @@ mod kiem_thu {
         assert_eq!(b.ten, ["Hoa.TXT\0", "dấu.txt\0"].concat().as_bytes(), "chỉ tên khác tên gập mới lưu riêng");
         assert_eq!(b.duong_dan(b.dau[31]).unwrap(), "C:\\thu muc\\Hoa.TXT");
         assert_eq!(b.duong_dan(b.dau[32]).unwrap(), "C:\\thu muc\\dấu.txt");
+        // reload: dung_gap then chia_se_ten gives the same result
         // nạp lại: dung_gap rồi chia_se_ten cho cùng kết quả
         let mut c = b.clone();
         let ten: Vec<u8> = (0..c.m_bg.len() as u32).flat_map(|e| c.ten_muc(e).iter().copied().chain([0u8])).collect();
@@ -957,6 +1060,7 @@ mod kiem_thu {
         c.chia_se_ten();
         assert_eq!(c.ten, b.ten);
         assert_eq!(c.vt_ten, b.vt_ten);
+        // remove and compact still correct
         // bỏ và dọn vẫn đúng
         b.bo_ban_ghi(31);
         b.gon();
@@ -965,12 +1069,15 @@ mod kiem_thu {
 
     #[test]
     fn bo_ca_cay_extend_sau_khi_lap() {
+        // as after building from the MFT: $Extend\$Deleted (40) was already dropped by the parsing threads,
+        // its children and grandchildren remain in the table as orphans
         // như sau khi lập từ MFT: $Extend\$Deleted (40) đã bị luồng phân tích bỏ,
         // con và cháu của nó còn trong bảng thành mồ côi
         let mut b = bang_mau();
         b.dat_mot_lien_ket(60, 1, 40, b"0000000000abcd", false);
         b.dat_mot_lien_ket(41, 2, 40, b"thu muc an", true);
         b.dat_mot_lien_ket(62, 1, 41, b"chau.bin", false);
+        // the grandchild appears before its parent in record order
         // cháu xuất hiện trước cha trong thứ tự bản ghi
         b.dat_mot_lien_ket(25, 1, 63, b"chat.bin", false);
         b.dat_mot_lien_ket(63, 1, 41, b"sau hon", true);
@@ -988,6 +1095,7 @@ mod kiem_thu {
 
     #[test]
     fn tim_dong_nho_giong_cach_gom_het() {
+        // medium-sized table with dead entries and renames, compared with the old approach (collect all then pick)
         // bảng lớn vừa, có mục chết và đổi tên, so với cách cũ (gom hết rồi chọn)
         let mut b = bang_mau();
         for i in 0..3000u32 {
@@ -1015,6 +1123,7 @@ mod kiem_thu {
                 assert_eq!(b.tim(q, gh), (tong, cu), "{q} {gh}");
             }
         }
+        // exponential search: every position is found, unknown positions are not
         // dò mũ: mọi vị trí đều tìm được, vị trí lạ thì không
         let vt: Vec<u32> = (0..1000u32).map(|i| i * 3 + 1).collect();
         for tu in [0usize, 1, 17, 500, 999] {

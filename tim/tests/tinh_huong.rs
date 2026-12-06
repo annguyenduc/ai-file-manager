@@ -1,3 +1,6 @@
+//! Hard cases on a fake folder in `ung_dung/thu_nghiem/tam_kiem_thu/tim/`:
+//! lost journal track (background re-walk), unopenable folder (retry
+//! queue), root without a journal (periodic re-walk).
 //! Các tình huống khó trên thư mục giả trong `ung_dung/thu_nghiem/tam_kiem_thu/tim/`:
 //! mất dấu nhật ký (duyệt lại ở nền), thư mục không mở được (hàng chờ thử
 //! lại), gốc không có nhật ký (duyệt định kỳ).
@@ -51,6 +54,7 @@ fn mat_dau_nhat_ky_thi_duyet_lai_o_nen() {
     assert!(cm.doi_san_sang(Duration::from_secs(60)));
     cm.dong();
     drop(cm);
+    // Corrupt the journal ID in the save file (bytes 32..40): the next open treats it as lost track.
     // Làm hỏng mã nhật ký trong tệp lưu (byte 32..40): lần mở sau coi như mất dấu.
     let tep = tep_luu(&luu);
     let mut b = fs::read(&tep).unwrap();
@@ -60,6 +64,7 @@ fn mat_dau_nhat_ky_thi_duyet_lai_o_nen() {
 
     let cm = ChiMuc::mo(cau_hinh(&goc, &luu));
     assert!(cm.doi_san_sang(Duration::from_secs(60)));
+    // The old list is usable right away; after the re-walk the new file is there too.
     // Danh sách cũ dùng được ngay; sau khi duyệt lại thì có cả tệp mới.
     assert_eq!(cm.tim("co san", 10).tong_so, 1);
     cho(&cm, "tao luc dong", 1, 20);
@@ -68,6 +73,7 @@ fn mat_dau_nhat_ky_thi_duyet_lai_o_nen() {
         assert!(t.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(20));
     }
+    // After the re-walk the journal is still followed normally.
     // Sau khi duyệt lại vẫn theo nhật ký bình thường.
     fs::write(goc.join("sau duyet lai.txt"), b"x").unwrap();
     cho(&cm, "sau duyet lai", 1, 10);
@@ -77,6 +83,7 @@ fn mat_dau_nhat_ky_thi_duyet_lai_o_nen() {
     let _ = fs::remove_dir_all(&luu);
 }
 
+/// Remove the permission block when going out of scope, even if the test fails midway.
 /// Gỡ quyền chặn khi ra khỏi tầm, kể cả khi kiểm thử hỏng giữa chừng.
 struct ChanQuyen(PathBuf, String);
 impl Drop for ChanQuyen {
@@ -93,6 +100,7 @@ fn thu_muc_bi_chan_vao_hang_cho_thu_lai() {
     fs::create_dir_all(&bi_chan).unwrap();
     fs::write(bi_chan.join("an trong.txt"), b"x").unwrap();
     let nguoi = std::env::var("USERNAME").unwrap();
+    // Block the user's own list permission (RD) on the test folder.
     // Chặn quyền liệt kê (RD) của chính người dùng trên thư mục thử.
     let ra = Command::new("icacls").arg(&bi_chan).args(["/deny", &format!("{nguoi}:(RD)")]).output().unwrap();
     assert!(ra.status.success());
@@ -102,6 +110,8 @@ fn thu_muc_bi_chan_vao_hang_cho_thu_lai() {
     assert!(cm.doi_san_sang(Duration::from_secs(60)));
     assert_eq!(cm.tim("bi_chan", 10).tong_so, 1);
     assert_eq!(cm.tim("an trong", 10).tong_so, 0);
+    // Unblock: changing permissions does not produce a rename record in the journal, so only
+    // the retry queue can bring the files inside into the index.
     // Gỡ chặn: đổi quyền không sinh bản ghi đổi tên trong nhật ký, nên chỉ
     // hàng chờ thử lại mới đưa được tệp bên trong vào.
     drop(chan);
@@ -129,6 +139,7 @@ fn goc_khong_nhat_ky_duyet_dinh_ky() {
     cho(&cm, "tep dau", 0, 10);
     cm.dong();
     drop(cm);
+    // Reopen: the saved list is usable right away, then re-walked in the background.
     // Mở lại: danh sách đã lưu dùng được ngay, rồi duyệt lại ở nền.
     fs::write(goc.join("lúc đóng.txt"), b"x").unwrap();
     let cm = ChiMuc::mo(ch);

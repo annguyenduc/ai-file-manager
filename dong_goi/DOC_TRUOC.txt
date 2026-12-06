@@ -355,7 +355,6 @@ phiên ở thư mục có dữ liệu không được phép gửi ra ngoài.
 10. GIẤY PHÉP
 -------------
 - Giấy phép của các thư viện bên thứ ba: xem GIAY_PHEP_BEN_THU_BA.txt.
-- Giao diện dùng thư viện Slint, có ba lựa chọn giấy phép: GPL-3.0, Slint
-  Royalty-free 2.0, hoặc giấy phép thương mại của Slint. GIẤY PHÉP SLINT CHO
-  BẢN PHÁT HÀNH CHƯA ĐƯỢC CHỌN. Vì vậy bản này chỉ dùng thử nội bộ, không
-  phân phối ra ngoài.
+- Giao diện dùng thư viện Slint theo giấy phép Slint Royalty-free 2.0. Huy
+  hiệu "Made with Slint" mà giấy phép yêu cầu nằm ở trang tải công khai:
+  https://github.com/gabeohp91/ai-file-manager

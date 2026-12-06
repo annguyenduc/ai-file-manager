@@ -1,3 +1,6 @@
+// Three Windows 11-style window buttons: 46 wide, 40 tall, glyph size 10. Hover background is
+// 6% text color; the close button on hover has a red #c42b1c background and a white glyph. When the
+// window is inactive the glyphs are dimmed.
 // Ba nút cửa sổ kiểu Windows 11: rộng 46, cao 40, ký tự cỡ 10. Rê chuột nền
 // chữ 6%; nút đóng rê chuột nền đỏ #c42b1c ký tự trắng. Cửa sổ không hoạt
 // động thì ký tự mờ.
@@ -10,6 +13,7 @@ component NutCuaSo inherits Rectangle {
     in property <string> ky_hieu;
     in property <string> nhan;
     in property <bool> la_dong;
+    // State reported by Windows (maximize button while Windows holds the button area).
     // Trạng thái do Windows báo (nút phóng to khi Windows giữ vùng nút).
     in property <bool> ro_ngoai;
     in property <bool> nhan_ngoai;

@@ -1,16 +1,19 @@
+// Settings panel (opened with the gear button at the right end of the command bar; click outside
+// or press Esc to close). Three groups: Appearance, Window, Agent. Changes apply immediately and are written to
+// cai_dat.txt (Rust, cai_dat.rs); no need to restart the app.
 // Bảng Cài đặt (mở bằng nút bánh răng ở góc phải thanh lệnh, bấm ra ngoài
 // hoặc Esc để đóng). Ba nhóm: Giao diện, Cửa sổ, Agent. Đổi là áp ngay và ghi vào
 // cai_dat.txt (Rust, cai_dat.rs); không cần mở lại ứng dụng.
 
 import { Token } from "token.slint";
 import { KyHieu } from "bieu_tuong.slint";
-import { NutBieuTuong, VachNgang } from "co_ban.slint";
+import { NutBieuTuong, NutVien, VachNgang } from "co_ban.slint";
 import { PhanDoan } from "phan_doan.slint";
 import { GD } from "trang_thai.slint";
 import { AG } from "agent_tt.slint";
 import { DH } from "dieu_huong_tt.slint";
-import { AboutSlint } from "std-widgets.slint";
 
+// Group header: 12 bold text, text color 3.
 // Tiêu đề nhóm: chữ 12 đậm, màu chữ 3.
 component TieuDeNhom inherits Text {
     font-size: Token.co_nhan;
@@ -18,12 +21,14 @@ component TieuDeNhom inherits Text {
     color: Token.chu_3;
 }
 
+// One setting: name, segmented picker, note line (if any).
 // Một cài đặt: tên, phân đoạn chọn, dòng chú (nếu có).
 component MucCaiDat inherits VerticalLayout {
     in property <string> ten;
     in property <[string]> muc;
     in property <int> chon;
     in property <string> chu_thich;
+    // Not available yet: dimmed, clicks change nothing; the note line gives the reason.
     // Chưa dùng được: mờ, bấm không đổi; dòng chú ghi lý do.
     in property <bool> mo: false;
     callback doi(int);
@@ -57,9 +62,11 @@ component MucCaiDat inherits VerticalLayout {
 }
 
 export component BangCaiDat inherits Rectangle {
+    // Opacity percentage of the selected material, to show in the note line.
     // Phần trăm độ đục của chất liệu đang chọn, để ghi ở dòng chú.
     property <int> chat_lieu: Token.chat_lieu_dung;
     property <string> do_duc: @tr("Opacity: window background {0}%, frame {1}%, pane {2}%. Text always keeps 4.5:1 contrast.", round(Token.duc_nen[chat_lieu] * 100), round(Token.duc_khung[chat_lieu] * 100), round(Token.duc_ngan[chat_lieu] * 100));
+    // Maximum height (on a short window the panel can be scrolled with the mouse wheel).
     // Chiều cao tối đa (cửa sổ thấp thì bảng cuộn được bằng con lăn chuột).
     in property <length> cao_toi_da: 100000px;
     width: Token.rong_cai_dat;
@@ -74,6 +81,7 @@ export component BangCaiDat inherits Rectangle {
     clip: true;
     accessible-role: groupbox;
     accessible-label: @tr("Settings");
+    // Swallow the click so it doesn't fall through to the overlay that closes the panel.
     // Nuốt cú bấm để không rơi xuống lớp phủ đóng bảng.
     TouchArea { }
     Flickable {
@@ -95,6 +103,18 @@ export component BangCaiDat inherits Rectangle {
                     vertical-alignment: center;
                 }
 
+                // The full Settings page in its own tab.
+                // Trang Cài đặt đầy đủ trong tab riêng.
+                NutVien {
+                    chu: @tr("All settings");
+                    kieu: 3;
+                    le: Token.k2;
+                    bam => {
+                        GD.mo_trang_cai_dat();
+                    }
+                }
+
+                // Keyboard shortcuts panel (F1).
                 // Bảng phím tắt (F1).
                 NutBieuTuong {
                     width: Token.cao_nho;
@@ -280,8 +300,10 @@ export component BangCaiDat inherits Rectangle {
 
             VachNgang { }
 
-            // About: app name, version, Slint attribution (Royalty-free License).
-            // Giới thiệu: tên, phiên bản, ghi công Slint (giấy phép Royalty-free).
+            // About: app name, version, author. The Slint attribution its Royalty-free License asks
+            // for is the badge on the public download page (README of the GitHub repo).
+            // Giới thiệu: tên, phiên bản, tác giả. Phần ghi công mà giấy phép Royalty-free của Slint
+            // yêu cầu là huy hiệu ở trang tải công khai (README của repo GitHub).
             TieuDeNhom {
                 text: @tr("About");
             }
@@ -293,15 +315,10 @@ export component BangCaiDat inherits Rectangle {
             }
 
             Text {
-                text: @tr("The interface is built with Slint and used under the Slint Royalty-free License.");
+                text: @tr("Author: {}", "Nguyễn Duy Tùng (duytung.vn)");
                 font-size: Token.co_nhan;
                 color: Token.chu_3;
                 wrap: word-wrap;
-            }
-
-            HorizontalLayout {
-                alignment: center;
-                AboutSlint { }
             }
         }
     }

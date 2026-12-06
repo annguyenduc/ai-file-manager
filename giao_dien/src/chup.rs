@@ -1,3 +1,6 @@
+//! Captures the window contents using Slint's API and writes a PNG. No simulated keys
+//! or mouse, does not bring the window to the front. Can crop a region and
+//! scale it up 2x (to inspect the three window buttons).
 //! Tự chụp nội dung cửa sổ bằng API của Slint rồi ghi ra PNG. Không dùng
 //! phím hay chuột giả, không đưa cửa sổ lên trước. Có thể cắt một vùng và
 //! phóng to gấp đôi (để soi ba nút cửa sổ).
@@ -8,9 +11,11 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
+/// Crop region (x, y, width, height) in logical points; negative x counts from the right edge.
 /// Vùng cắt (x, y, rộng, cao) theo điểm lô-gíc; x âm tính từ mép phải.
 pub type VungChup = [f32; 4];
 
+/// Crops the region (physical px) then scales it up `he_so` times by pixel replication.
 /// Cắt vùng (điểm ảnh thật) rồi phóng to `he_so` lần bằng nhân điểm ảnh.
 fn cat_va_phong(diem: &[u8], rong: u32, cao: u32, vung: [u32; 4], he_so: u32) -> (Vec<u8>, u32, u32) {
     let [x0, y0, w, h] = vung;
@@ -27,6 +32,7 @@ fn cat_va_phong(diem: &[u8], rong: u32, cao: u32, vung: [u32; 4], he_so: u32) ->
     (ra, rr, cr)
 }
 
+/// Writes RGBA pixels to a PNG file.
 /// Ghi điểm ảnh RGBA ra tệp PNG.
 pub(crate) fn ghi_png(tep: &Path, diem: &[u8], rong: u32, cao: u32) -> Result<(), String> {
     if let Some(thu_muc) = tep.parent().filter(|t| !t.as_os_str().is_empty()) {
@@ -42,6 +48,7 @@ pub(crate) fn ghi_png(tep: &Path, diem: &[u8], rong: u32, cao: u32) -> Result<()
 }
 
 
+/// Captures the window and writes a PNG. Returns the image size (px).
 /// Chụp cửa sổ và ghi PNG. Trả về kích thước ảnh (điểm ảnh).
 pub fn chup(ui: &CuaSo, tep: &Path, vung: Option<VungChup>) -> Result<(u32, u32), String> {
     let anh = ui.window().take_snapshot().map_err(|loi| format!("Slint không chụp được cửa sổ: {loi}"))?;

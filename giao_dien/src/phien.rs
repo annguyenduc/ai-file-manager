@@ -1,3 +1,12 @@
+//! Restores the previous tabs. Each window (one process) on close writes its tabs
+//! to `<dữ liệu>\phien\cua_so_<ms>_<pid>.txt`; the next launch without a folder
+//! argument reads the group of files closed at the same time (no more than a few seconds
+//! from the newest file): the newest file reopens in this window, the other files open separate
+//! windows (`--cua-so-moi --mo-phien <tệp>`). Folders that no longer exist are skipped;
+//! virtual locations (Home, This PC) are always kept. Files are deleted once read.
+//!
+//! The "On reopen" setting (`mo_lai` in `cai_dat.txt`): `tab_cu` (default)
+//! or `trang_chu`.
 //! Mở lại các tab lần trước. Mỗi cửa sổ (một tiến trình) khi đóng ghi tab
 //! của nó vào `<dữ liệu>\phien\cua_so_<ms>_<pid>.txt`; lần mở sau không có
 //! thư mục truyền vào thì đọc nhóm tệp đóng cùng lúc (cách tệp mới nhất không
@@ -18,10 +27,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const THU_MUC: &str = "phien";
 const KHOA: &str = "mo_lai";
+/// Windows closed no more than this many ms apart count as closed at the same time.
 /// Các cửa sổ đóng cách nhau không quá ngần này (ms) thì coi là cùng một lần.
 const CUNG_LUC_MS: u64 = 15_000;
 const DAU: &str = "quanlytep-phien 1";
 
+/// Writes a window's tabs as text (one tab per line, columns separated by Tab;
+/// Windows file names contain no Tab or newline).
 /// Ghi tab của một cửa sổ thành văn bản (mỗi tab một dòng, cột cách bằng Tab;
 /// tên tệp Windows không chứa Tab, xuống dòng).
 pub fn chuoi_phien(ds: &[TabPhien], hien: usize) -> String {
@@ -33,6 +45,7 @@ pub fn chuoi_phien(ds: &[TabPhien], hien: usize) -> String {
     s
 }
 
+/// Reads back the text from [`chuoi_phien`]. Corrupt lines are dropped.
 /// Đọc lại văn bản của [`chuoi_phien`]. Dòng hỏng thì bỏ.
 pub fn doc_phien(van_ban: &str) -> (Vec<TabPhien>, usize) {
     let mut ds = Vec::new();
@@ -56,6 +69,8 @@ pub fn doc_phien(van_ban: &str) -> (Vec<TabPhien>, usize) {
     (ds, hien)
 }
 
+/// Drops tabs whose folder no longer exists (if the right pane's folder is gone, split view is
+/// turned off); virtual locations are always kept. If the viewed tab is dropped, view the tab before it.
 /// Bỏ tab có thư mục không còn (ngăn phải không còn thì tắt chia đôi); vị trí
 /// ảo luôn giữ. Tab đang xem bị bỏ thì xem tab đứng trước nó.
 pub fn bo_thu_muc_mat(ds: Vec<TabPhien>, hien: usize, con: impl Fn(&Path) -> bool) -> (Vec<TabPhien>, usize) {
@@ -78,6 +93,15 @@ pub fn bo_thu_muc_mat(ds: Vec<TabPhien>, hien: usize, con: impl Fn(&Path) -> boo
     (ra, hien_moi)
 }
 
+/// Whether a saved location can still be opened: a folder, a library (its file) or a network
+/// computer (not a folder, asked only when listed).
+/// Vị trí đã lưu còn mở được không: thư mục, thư viện (tệp của nó) hay một máy trong mạng (không
+/// phải thư mục, chỉ hỏi khi liệt kê).
+pub fn con_mo_duoc(d: &Path) -> bool {
+    vi_tri_ao::la_may_chu(d) || (vi_tri_ao::la_thu_vien(d) && d.is_file()) || d.is_dir()
+}
+
+/// Session file name: close time (ms) and process ID.
 /// Tên tệp phiên: thời điểm đóng (ms) và số tiến trình.
 fn ten_tep(ms: u64, pid: u32) -> String {
     format!("cua_so_{ms:013}_{pid}.txt")
@@ -87,6 +111,7 @@ fn ms_cua(ten: &str) -> Option<u64> {
     ten.strip_prefix("cua_so_")?.split('_').next()?.parse().ok()
 }
 
+/// Group of files closed together with the newest file (newest first).
 /// Nhóm tệp đóng cùng lúc với tệp mới nhất (mới nhất đứng đầu).
 pub fn nhom_moi_nhat(mut cac: Vec<(u64, PathBuf)>) -> Vec<PathBuf> {
     cac.sort_by(|a, b| b.0.cmp(&a.0));
@@ -98,11 +123,13 @@ fn bay_gio_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// The "On reopen" setting: true means restore the previous tabs.
 /// Cài đặt "Khi mở lại": true là mở lại các tab lần trước.
 pub fn mo_lai_tab() -> bool {
     du_lieu::doc_cai_dat(KHOA).as_deref() != Some("trang_chu")
 }
 
+/// Changes the setting from the Settings panel (1 = restore previous tabs, 0 = Home).
 /// Đổi cài đặt từ bảng Cài đặt (1 = mở lại tab cũ, 0 = Trang chủ).
 pub fn doi_cai_dat(ui: &CuaSo, gia_tri: i32) {
     let bat = gia_tri != 0;
@@ -112,6 +139,7 @@ pub fn doi_cai_dat(ui: &CuaSo, gia_tri: i32) {
     }
 }
 
+/// Saves this window's tabs on close (only when there is a data folder).
 /// Ghi tab của cửa sổ này khi đóng (chỉ khi có thư mục dữ liệu).
 pub fn luu(bo: &BoDieuKhien) {
     let Some(thu_muc) = du_lieu::duong(THU_MUC) else { return };
@@ -126,12 +154,13 @@ pub fn luu(bo: &BoDieuKhien) {
     }
 }
 
+/// Applies a session file to this window (skipping folders that no longer exist). Returns the number of tabs opened.
 /// Áp một tệp phiên vào cửa sổ này (bỏ thư mục không còn). Trả số tab đã mở.
 pub fn ap_tep(bo: &BoDieuKhien, tep: &Path) -> usize {
     let Ok(van_ban) = std::fs::read_to_string(tep) else { return 0 };
     let _ = std::fs::remove_file(tep);
     let (ds, hien) = doc_phien(&van_ban);
-    let (ds, hien) = bo_thu_muc_mat(ds, hien, Path::is_dir);
+    let (ds, hien) = bo_thu_muc_mat(ds, hien, con_mo_duoc);
     if ds.is_empty() {
         return 0;
     }
@@ -144,6 +173,8 @@ pub fn ap_tep(bo: &BoDieuKhien, tep: &Path) -> usize {
     ds.len()
 }
 
+/// First launch without a folder argument: restore the previous tabs (if the settings
+/// allow). Other windows closed at the same time open as separate windows.
 /// Lần mở đầu không có thư mục truyền vào: mở lại tab của lần trước (nếu cài
 /// đặt cho phép). Các cửa sổ khác cùng lần đóng thì mở thành cửa sổ riêng.
 pub fn khoi_phuc(bo: &BoDieuKhien) {
@@ -160,6 +191,7 @@ pub fn khoi_phuc(bo: &BoDieuKhien) {
         })
         .collect();
     let nhom = nhom_moi_nhat(cac.clone());
+    // Files older than the group (from an earlier close) are unused: delete them to tidy up.
     // Tệp cũ hơn nhóm (lần đóng trước nữa) không dùng tới: xoá cho gọn.
     for (_, d) in &cac {
         if !nhom.contains(d) {
@@ -200,6 +232,7 @@ mod kiem_thu {
         let ds = vec![tab(r"C:\a", None, 0), tab(r"C:\mat", None, 0), tab(r"C:\b", Some(r"C:\mat2"), 1), tab(vi_tri_ao::TRANG_CHU, None, 0)];
         let (ra, hien) = bo_thu_muc_mat(ds.clone(), 1, con);
         assert_eq!(ra, vec![tab(r"C:\a", None, 0), tab(r"C:\b", None, 0), tab(vi_tri_ao::TRANG_CHU, None, 0)]);
+        // The viewed tab was dropped: view the tab before it.
         // Tab đang xem bị bỏ: xem tab đứng trước nó.
         assert_eq!(hien, 0);
         assert_eq!(bo_thu_muc_mat(ds.clone(), 2, con).1, 1);
@@ -219,6 +252,7 @@ mod kiem_thu {
 
     #[test]
     fn luu_va_doc_tren_dia() {
+        // A private temp folder, doesn't touch the app's real data.
         // Thư mục tạm riêng, không đụng dữ liệu thật của ứng dụng.
         let goc = std::env::temp_dir().join(format!("qlt_phien_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&goc);

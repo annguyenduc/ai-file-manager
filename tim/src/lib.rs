@@ -1,5 +1,17 @@
+//! Find files and folders by name across whole drives, instantly, with normal user rights.
 //! Tìm tệp và thư mục theo tên trên cả ổ đĩa, tức thì, bằng quyền thường.
 //!
+//! Design follows the phase-1 summary (`2_XU_LY/nghien_cuu/phase_1.md`):
+//! - Build the first name list by walking the whole drive with many threads (drive C: 12 to 15 seconds).
+//! - Save to disk one file holding names, parent-child links, folder file IDs and the
+//!   USN journal position.
+//! - On each open: load the file, read the new part of the journal with normal rights (the journal
+//!   has no file names, only parent folder IDs), re-list exactly the changed folders.
+//! - While open: follow the journal continuously.
+//! - Lost track of the journal, over the cap on changed folders, or a drive without a journal
+//!   (FAT32...): re-walk the whole root in the background, still searching the old list meanwhile.
+//! - Retry queue for folders that cannot be opened.
+//! - Does not read the MFT, does not open the drive for raw data, does not require admin rights.
 //! Thiết kế theo tổng kết pha 1 (`2_XU_LY/nghien_cuu/phase_1.md`):
 //! - Lập danh sách tên lần đầu bằng duyệt cả ổ nhiều luồng (ổ C: 12 tới 15 giây).
 //! - Lưu xuống đĩa một tệp gồm tên, quan hệ cha con, mã tệp của thư mục và vị
@@ -12,6 +24,7 @@
 //! - Hàng chờ thử lại cho thư mục không mở được.
 //! - Không đọc MFT, không mở ổ để đọc dữ liệu thô, không đòi quyền quản trị.
 //!
+//! Usage:
 //! Dùng:
 //! ```no_run
 //! let chi_muc = tim::ChiMuc::mo(tim::CauHinh::default());
@@ -34,6 +47,7 @@ mod luu;
 mod nen;
 mod nhat_ky;
 mod o_dia;
+pub mod noi_dung;
 pub mod ong_chi_muc;
 pub mod tim_thu_muc;
 mod tim_kiem;

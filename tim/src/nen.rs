@@ -1,6 +1,10 @@
+//! Background thread of the index: load or build the tree, follow the journal continuously,
+//! re-walk on lost track, retry unopenable folders, save periodically and on close.
 //! Luồng nền của chỉ mục: nạp hoặc lập cây, theo nhật ký liên tục, duyệt lại
 //! khi mất dấu, thử lại thư mục không mở được, lưu định kỳ và khi đóng.
 //!
+//! This is the ONLY thread that writes to the tree. When walking a whole root it borrows
+//! extra temporary threads (`CauHinh::so_luong`) and then releases them.
 //! Đây là luồng DUY NHẤT ghi vào cây. Lúc duyệt cả gốc nó mượn thêm các luồng
 //! tạm (`CauHinh::so_luong`) rồi trả lại.
 
@@ -17,6 +21,7 @@ use crate::nhat_ky::{self, NhatKy};
 use crate::win::{mo_thu_muc, Tay};
 use crate::{luu, o_dia};
 
+/// A folder waiting to be retried.
 /// Một thư mục chờ thử lại.
 struct ChoThuLai {
     x: u32,
@@ -25,26 +30,32 @@ struct ChoThuLai {
     ke: Instant,
 }
 
+/// Background-thread-private state for one root.
 /// Trạng thái riêng của luồng nền cho một gốc.
 struct TheoDoi {
     ntfs: bool,
     nk: Option<NhatKy>,
     goi_y: Option<Tay>,
     thu_lai: Vec<ChoThuLai>,
+    /// The tree has unsaved changes.
     /// Cây có đổi chưa lưu.
     ban: bool,
+    /// A usable tree exists (loaded or built).
     /// Đã có cây dùng được (nạp hoặc lập xong).
     co_cay: bool,
     lan_duyet: Instant,
+    /// Reason the whole root must be re-walked in the next round.
     /// Lý do phải duyệt lại cả gốc ở vòng tới.
     can_duyet_lai: Option<String>,
 }
 
+/// Save file name of a root: "o_C.tim" for a drive, "thu_muc_<hash>.tim" for a folder.
 /// Tên tệp lưu của một gốc: "o_C.tim" cho ổ, "thu_muc_<băm>.tim" cho thư mục.
 pub(crate) fn ten_tep(goc: &str) -> String {
     if goc.len() == 2 {
         return format!("o_{}.tim", &goc[..1].to_ascii_uppercase());
     }
+    // 64-bit FNV-1a over the lowercased path.
     // FNV-1a 64 bit trên đường dẫn chữ thường.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in goc.to_lowercase().bytes() {
@@ -58,6 +69,7 @@ fn duong_tep(chung: &Chung, i: usize) -> PathBuf {
     chung.cau_hinh.thu_muc_luu.join(ten_tep(&chung.cac_goc[i].ten))
 }
 
+/// Open the journal and a root handle (hint for OpenFileById). If they cannot be opened, the root runs in periodic re-walk mode.
 /// Mở nhật ký và tay cầm gốc (gợi ý cho OpenFileById). Không mở được thì gốc chạy kiểu duyệt định kỳ.
 fn mo_nhat_ky(chung: &Chung, i: usize, td: &mut TheoDoi) {
     td.nk = None;
@@ -74,6 +86,7 @@ fn mo_nhat_ky(chung: &Chung, i: usize, td: &mut TheoDoi) {
     }
 }
 
+/// Load the saved file into the tree. Returns true if loaded and it belongs to this root.
 /// Nạp tệp đã lưu vào cây. Trả true nếu nạp được và đúng gốc.
 fn nap_tep(chung: &Chung, i: usize) -> bool {
     let tep = duong_tep(chung, i);
@@ -86,16 +99,18 @@ fn nap_tep(chung: &Chung, i: usize) -> bool {
             drop(cu);
             true
         }
-        _ => false, // tệp hỏng hoặc của gốc khác: lập lại
+        _ => false, // corrupt file or another root's: rebuild / tệp hỏng hoặc của gốc khác: lập lại
     }
 }
 
+/// Save a compacted copy of the tree, then replace the in-memory tree with that copy.
 /// Lưu bản gọn của cây rồi thay cây trong bộ nhớ bằng bản gọn đó.
 fn luu_goc(chung: &Chung, i: usize, td: &mut TheoDoi) {
     let goc = &chung.cac_goc[i];
     let tep = duong_tep(chung, i);
     let co_thu_muc = std::fs::create_dir_all(&chung.cau_hinh.thu_muc_luu).is_ok();
     {
+        // Tree already compact (just walked, unchanged): write directly under the read lock, no rebuild.
         // Cây đã gọn (vừa duyệt, chưa đổi gì): ghi thẳng dưới khoá đọc, khỏi dựng lại.
         let c = doc_khoa(&goc.cay);
         if c.them.is_empty() && c.so_song == c.vt_ten.len() as u64 {
@@ -111,6 +126,7 @@ fn luu_goc(chung: &Chung, i: usize, td: &mut TheoDoi) {
     }
     let cu = std::mem::replace(&mut *ghi_khoa(&goc.cay), gon);
     drop(cu);
+    // The compacted copy renumbers folders: re-resolve the retry queue by file ID.
     // Bản gọn đánh số lại thư mục: tra lại hàng chờ thử lại theo mã tệp.
     let c = doc_khoa(&goc.cay);
     td.thu_lai.retain_mut(|t| match c.tim_frn(t.frn) {
@@ -122,12 +138,15 @@ fn luu_goc(chung: &Chung, i: usize, td: &mut TheoDoi) {
     });
 }
 
+/// Walk the whole root (first time, or again after losing track / for a root without a journal).
+/// During a re-walk, the old tree stays in the lock so searching keeps working.
 /// Duyệt cả gốc (lần đầu, hoặc lại khi mất dấu / gốc không có nhật ký).
 /// Trong lúc duyệt lại, cây cũ vẫn nằm nguyên trong khoá nên tìm vẫn chạy.
 fn lap(chung: &Chung, i: usize, td: &mut TheoDoi) {
     let goc = &chung.cac_goc[i];
     goc.tien_do.store(0, Ordering::Relaxed);
     chung.dat_pha(i, if td.co_cay { Pha::DuyetLai } else { Pha::LapLanDau });
+    // Record the journal position BEFORE walking: changes during the walk will be read later.
     // Ghi nhận vị trí nhật ký TRƯỚC khi duyệt: thay đổi trong lúc duyệt sẽ được đọc lại sau.
     mo_nhat_ky(chung, i, td);
     let (ma_nk, usn) = td.nk.as_ref().map_or((0, 0), |n| (n.ma, n.ke));
@@ -157,11 +176,13 @@ fn lap(chung: &Chung, i: usize, td: &mut TheoDoi) {
     drop(cu);
     td.co_cay = true;
     td.ban = true;
+    // Report ready first, then save (the freshly walked tree is compact, written directly without rebuild).
     // Báo sẵn sàng trước, rồi mới lưu (cây vừa duyệt đã gọn, ghi thẳng không dựng lại).
     chung.dat_pha(i, Pha::SanSang);
     luu_goc(chung, i, td);
 }
 
+/// One journal round for root `i`.
 /// Một vòng theo nhật ký cho gốc `i`.
 fn vong(chung: &Chung, i: usize, td: &mut TheoDoi, dem: &mut [u8]) {
     let (Some(nk), Some(gy)) = (&td.nk, &td.goi_y) else { return };
@@ -171,6 +192,8 @@ fn vong(chung: &Chung, i: usize, td: &mut TheoDoi, dem: &mut [u8]) {
     match cap_nhat(&chung.cac_goc[i].cay, nk, gy.0, dem, &den_han, ch.tran_thu_muc_doi, ch.so_luong) {
         Ok(kq) => {
             td.ban |= kq.co_doi;
+            // Due folders were tried in this round: drop them from the queue; any that still
+            // fail (including first-time failures) are requeued with growing waits of 2, 8, 32 seconds.
             // Thư mục đến hạn đã được thử trong vòng này: bỏ khỏi hàng chờ; cái nào
             // vẫn hỏng (kể cả hỏng lần đầu) thì xếp lại với khoảng chờ dài dần 2, 8, 32 giây.
             let lan_cu: HashMap<u32, u32> = td.thu_lai.iter().map(|t| (t.x, t.lan)).collect();
@@ -209,6 +232,7 @@ pub(crate) fn chay(chung: Arc<Chung>) {
     let mut dem = vec![0u8; 1 << 16];
     let dung = || chung.dung.load(Ordering::SeqCst);
 
+    // 1. Load every root that has a save file and bring it up to date (fast), before building new roots (slow).
     // 1. Nạp mọi gốc đã có tệp lưu và đưa về hiện tại (nhanh), trước khi lập gốc mới (chậm).
     for i in 0..n {
         if dung() {
@@ -226,11 +250,13 @@ pub(crate) fn chay(chung: Arc<Chung>) {
                 continue;
             }
         } else {
+            // No journal: unknown what changed while closed, re-walk in the background.
             // Không có nhật ký: không biết gì đổi trong lúc đóng, duyệt lại ở nền.
             td[i].can_duyet_lai = Some("gốc không có nhật ký".into());
         }
         chung.dat_pha(i, Pha::DuyetLai);
     }
+    // 2. First build for roots without a save file.
     // 2. Lập lần đầu các gốc chưa có tệp lưu.
     for i in 0..n {
         if dung() {
@@ -240,6 +266,7 @@ pub(crate) fn chay(chung: Arc<Chung>) {
             lap(&chung, i, &mut td[i]);
         }
     }
+    // 3. Watch continuously.
     // 3. Theo dõi liên tục.
     let mut lan_luu = Instant::now();
     let ch = &chung.cau_hinh;
@@ -267,6 +294,7 @@ pub(crate) fn chay(chung: Arc<Chung>) {
         }
         chung.ngu(ch.chu_ky_theo_doi);
     }
+    // 4. Close: save the roots that changed.
     // 4. Đóng: lưu các gốc có đổi.
     for i in 0..n {
         if td[i].ban && td[i].co_cay {

@@ -1,3 +1,8 @@
+// 48-high navigation row: back, forward, up, refresh; pill-shaped address bar
+// like File Explorer (click a segment to jump up, middle-click opens a background tab; the arrow after
+// each segment opens a subfolder dropdown, the leading arrow opens the roots, the "…" segment opens the
+// hidden segments; clicking empty space, Alt+D, Ctrl+L, F4 turns it into a text box with suggestions); pill-shaped
+// search box 340 wide (filters the open folder or searches the whole PC) with a "Filter" button.
 // Hàng điều hướng cao 48: lùi, tới, lên, tải lại; ô địa chỉ dạng viên thuốc
 // như File Explorer (mảnh bấm để nhảy lên, chuột giữa mở tab nền; mũi tên sau
 // mỗi mảnh mở bảng thư mục con, mũi tên đầu mở các gốc, mảnh "…" mở các mảnh
@@ -12,6 +17,7 @@ import { GD } from "trang_thai.slint";
 import { GoiY } from "goi_y.slint";
 import { DH } from "dieu_huong_tt.slint";
 
+// 36-high pill shell of an input box: surface background, thin border, accent border while typing.
 // Vỏ viên thuốc cao 36 của ô nhập: nền mặt, viền mảnh, viền nhấn khi đang gõ.
 component VoONhap inherits Rectangle {
     in property <bool> dang_go;
@@ -26,6 +32,9 @@ component VoONhap inherits Rectangle {
 component ManhDuongDan inherits Rectangle {
     in property <string> ten;
     in property <bool> cuoi;
+    // Folder of the segment: dropping files on it moves / copies them there (like File Explorer).
+    // Thư mục của mảnh: thả tệp lên đó thì chuyển / chép vào đó (như File Explorer).
+    in property <string> duong_dan;
     callback bam();
     callback bam_giua();
     height: Token.cao_chip;
@@ -47,15 +56,32 @@ component ManhDuongDan inherits Rectangle {
         clicked => {
             root.bam();
         }
-        // Chuột giữa: mở thư mục của mảnh này trong tab nền.
+        // Middle-click: opens this segment's folder in a background tab. Right-click: the address menu.
+        // Chuột giữa: mở thư mục của mảnh này trong tab nền. Chuột phải: bảng chọn của ô địa chỉ.
         pointer-event(su_kien) => {
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
                 root.bam_giua();
+            }
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                DH.menu_dia_chi(root.ten == "…" ? "" : root.duong_dan);
+            }
+        }
+    }
+
+    // Drag and drop (src/keo_tha.rs): a drop target, except "…" and the open folder itself;
+    // only enabled while Rust is probing.
+    // Kéo thả (src/keo_tha.rs): là đích thả, trừ "…" và chính thư mục đang mở; chỉ bật trong lúc Rust dò.
+    TouchArea {
+        enabled: GD.keo_do == 1 && !root.cuoi && root.ten != "…";
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.move) {
+                GD.keo_qua(1, -1, -1, root.duong_dan);
             }
         }
     }
 }
 
+// Arrow after a segment (or at the start): clicking opens a dropdown right below it.
 // Mũi tên sau một mảnh (hoặc ở đầu): bấm thì mở bảng thả xuống ngay dưới nó.
 component MuiTen inherits Rectangle {
     in property <string> goi_y;
@@ -82,13 +108,17 @@ component MuiTen inherits Rectangle {
     }
 }
 
+// Pill that switches the search mode inside the search box: "Folder" (filter) or "Whole PC".
 // Viên đổi chế độ tìm trong ô tìm: "Thư mục" (lọc) hoặc "Cả máy".
 component NutCheDo inherits Rectangle {
+    // Inset 4 from the search box edge top and bottom (36 box gives a 28 pill, 24 in compact app mode).
     // Cách mép ô tìm 4 ở trên và dưới (ô 36 thì viên 28, gọn cả ứng dụng thì 24).
     height: Token.cao_o - Token.k2;
     width: noi_dung.preferred-width;
     border-radius: self.height / 2;
     background: GD.tim_ca_may ? Token.nhan_nhat : vung.has-hover ? Token.nhan_xuong : Token.ro;
+    border-width: GD.tim_ca_may ? Token.vien_dang_bat : 0px;
+    border-color: Token.nhan;
     accessible-role: button;
     accessible-label: GD.tim_ca_may ? @tr("Searching the whole PC; click to filter the open folder") : @tr("Filtering the folder; click to search the whole PC");
     noi_dung := HorizontalLayout {
@@ -126,8 +156,10 @@ component NutCheDo inherits Rectangle {
 }
 
 export component HangDieuHuong inherits HorizontalLayout {
+    // Typing in the address bar or search box.
     // Đang gõ ở ô địa chỉ hoặc ô tìm.
     out property <bool> dang_go: dia_chi.dang_go || tim.dang_go;
+    // Done typing (Enter in the address bar): the window returns focus to the list.
     // Gõ xong (Enter ở ô địa chỉ): cửa sổ trả tiêu điểm về danh sách.
     callback xong_nhap();
     public function vao_dia_chi() {
@@ -136,11 +168,13 @@ export component HangDieuHuong inherits HorizontalLayout {
     public function vao_tim() {
         tim.lay_tieu_diem();
     }
+    // Positions of the address bar and search box (for suggestions and the "Filter" panel in the overlay layer).
     // Vị trí ô địa chỉ, ô tìm (cho gợi ý và bảng "Bộ lọc" ở lớp nổi).
     out property <length> x_dia_chi: vo_dia_chi.absolute-position.x;
     out property <length> y_duoi: vo_dia_chi.absolute-position.y + vo_dia_chi.height + Token.k1;
     out property <length> rong_dia_chi: vo_dia_chi.width;
     out property <length> x_tim: vo_tim.absolute-position.x;
+    // Alt+D, Ctrl+E, F3, F4 (DH increments the counter), accepting a suggestion (caret moves to the end).
     // Alt+D, Ctrl+E, F3, F4 (DH tăng số đếm), nhận gợi ý (con trỏ về cuối).
     property <int> dem_dia_chi: DH.dem_dia_chi;
     changed dem_dia_chi => {
@@ -154,6 +188,7 @@ export component HangDieuHuong inherits HorizontalLayout {
     changed dem_cuoi => {
         dia_chi.ve_cuoi();
     }
+    // Just clicked a cell in the Filter panel: caret moves to the end of the search box to keep typing.
     // Vừa bấm một ô của bảng Bộ lọc: con trỏ về cuối ô tìm để gõ tiếp.
     property <int> dem_cuoi_tim: DH.dem_cuoi_tim;
     changed dem_cuoi_tim => {
@@ -171,6 +206,7 @@ export component HangDieuHuong inherits HorizontalLayout {
     padding-right: Token.k2;
     spacing: Token.k2;
 
+    // Navigation button group.
     // Cụm nút điều hướng.
     HorizontalLayout {
         spacing: Token.khe;
@@ -227,6 +263,8 @@ export component HangDieuHuong inherits HorizontalLayout {
         }
     }
 
+    // Address bar: when not typing, shows the last segments of the path; clicking
+    // empty space (or Ctrl+L) shows the full path for editing.
     // Ô địa chỉ: khi không gõ thì hiện các mảnh cuối của đường dẫn; bấm vào
     // chỗ trống (hoặc Ctrl+L) thì hiện cả đường dẫn để sửa.
     VerticalLayout {
@@ -244,6 +282,7 @@ export component HangDieuHuong inherits HorizontalLayout {
                     color: Token.chu_2;
                 }
 
+                // Leading arrow: Home, This PC, drives, common folders.
                 // Mũi tên đầu: Trang chủ, Máy này, ổ đĩa, thư mục quen thuộc.
                 if !dia_chi.dang_go: VerticalLayout {
                     alignment: center;
@@ -272,6 +311,19 @@ export component HangDieuHuong inherits HorizontalLayout {
                         }
                     }
 
+                    // Empty space while not typing: click to type, right-click for the address menu.
+                    // Chỗ trống khi không gõ: bấm để gõ, chuột phải mở bảng chọn của ô địa chỉ.
+                    if !dia_chi.dang_go: TouchArea {
+                        clicked => {
+                            dia_chi.lay_tieu_diem();
+                        }
+                        pointer-event(su_kien) => {
+                            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                                DH.menu_dia_chi("");
+                            }
+                        }
+                    }
+
                     if !dia_chi.dang_go: HorizontalLayout {
                         alignment: start;
                         spacing: 0;
@@ -281,8 +333,10 @@ export component HangDieuHuong inherits HorizontalLayout {
                                 alignment: center;
                                 ManhDuongDan {
                                     ten: manh.ten;
+                                    duong_dan: manh.duong_dan;
                                     cuoi: i == GD.manh_dia_chi.length - 1;
                                     bam => {
+                                        // "…": panel of the hidden segments, right below it.
                                         // "…": bảng các mảnh bị ẩn, ngay dưới nó.
                                         if (manh.ten == "…") {
                                             DH.x_ds = self.absolute-position.x;
@@ -315,11 +369,13 @@ export component HangDieuHuong inherits HorizontalLayout {
         }
     }
 
+    // Search box, two modes: search the open folder and all subfolders (Home,
+    // This PC: filter the shown items), or search by name across the whole PC (the `tim` index). The small pill on the left switches modes.
     // Ô tìm, hai chế độ: tìm trong thư mục đang mở và mọi thư mục con (Trang
     // chủ, Máy này: lọc mục đang hiện), hoặc tìm theo tên trên cả máy (chỉ mục của bộ `tim`). Viên nhỏ bên trái đổi chế độ.
     VerticalLayout {
         alignment: center;
-        width: Token.rong_tim;
+        width: GD.hep ? Token.rong_tim_hep : Token.rong_tim;
         vo_tim := VoONhap {
             dang_go: tim.dang_go;
             HorizontalLayout {
@@ -343,6 +399,7 @@ export component HangDieuHuong inherits HorizontalLayout {
                     }
                 }
 
+                // Drive settings for search (Whole PC mode only).
                 // Cài đặt ổ đĩa để tìm (chỉ ở chế độ Cả máy).
                 if GD.tim_ca_may: VerticalLayout {
                     alignment: center;
@@ -358,6 +415,7 @@ export component HangDieuHuong inherits HorizontalLayout {
                         }
                     }
                 }
+                // Filter (Type, Date modified, Size) when searching in a folder.
                 // Bộ lọc (Loại, Ngày sửa, Cỡ) khi tìm trong thư mục.
                 if !GD.tim_ca_may && (tim.dang_go || GD.loc != "" || DH.hien_bo_loc): VerticalLayout {
                     alignment: center;
@@ -373,6 +431,7 @@ export component HangDieuHuong inherits HorizontalLayout {
                         }
                     }
                 }
+                // Shortcut label.
                 // Nhãn phím tắt.
                 if GD.loc == "" && !GD.tim_ca_may && !tim.dang_go && !DH.hien_bo_loc: VerticalLayout {
                     alignment: center;

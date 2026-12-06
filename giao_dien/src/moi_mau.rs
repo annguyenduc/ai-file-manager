@@ -1,3 +1,21 @@
+//! "New ▸" like Explorer: besides the app's Folder, .txt, .md, .csv, adds the Windows file types
+//! registered in `HKCR\.ext\ShellNew` (Word, Excel, PowerPoint, Compressed (zipped) Folder, Rich Text
+//! Document, Bitmap image, Shortcut... depending on what is installed).
+//!
+//! - Extension list: the `Classes` value of `HKCU\Software\Microsoft\Windows\CurrentVersion\
+//!   Explorer\Discardable\PostSetup\ShellNew` (the very list Explorer shows under "New ▸");
+//!   if missing, try a list of common extensions.
+//! - ShellNew key: `HKCR\.ext\<default ProgID>\ShellNew` then `HKCR\.ext\ShellNew` (the order
+//!   Explorer uses). Usable values: `NullFile` (empty file), `Data` (binary content),
+//!   `FileName` (template file: absolute path, or a name in `%WINDIR%\ShellNew`, or the user's or
+//!   machine's Templates folder). `Command` (runs another program) and `Handler`
+//!   (custom creator) are not used, except Shortcut (.lnk): create an empty file then open the Windows
+//!   create-shortcut wizard (`rundll32 appwiz.cpl,NewLinkHere`), like Explorer.
+//! - Display name: the document type name Windows reports (`AssocQueryStringW`, ASSOCSTR_FRIENDLYDOCNAME).
+//!   New file name: "New <type name>.<ext>".
+//! - Created through `quy_tac` (step `TaoTepMau` / `TaoTep`): undo deletes the file if it was not modified.
+//!
+//! Only READS the registry, never writes.
 //! "Mới ▸" như Explorer: ngoài Thư mục, .txt, .md, .csv của ứng dụng, thêm các loại tệp Windows
 //! đăng ký trong `HKCR\.đuôi\ShellNew` (Word, Excel, PowerPoint, Thư mục nén ZIP, Văn bản RTF,
 //! Ảnh BMP, Lối tắt... tuỳ máy đã cài gì).
@@ -19,29 +37,37 @@
 
 use std::path::{Path, PathBuf};
 
+/// Content of the new file.
 /// Nội dung của tệp mới.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NguonMau {
+    /// Empty file (`NullFile`).
     /// Tệp rỗng (`NullFile`).
     Rong,
+    /// Predefined content (`Data`).
     /// Nội dung cho sẵn (`Data`).
     NoiDung(Vec<u8>),
+    /// Copy content from a template file (`FileName`).
     /// Chép nội dung từ tệp mẫu (`FileName`).
     Tep(PathBuf),
+    /// Shortcut: an empty .lnk file that the Windows wizard then fills in.
     /// Lối tắt: tệp .lnk rỗng rồi trình hướng dẫn của Windows điền vào.
     LoiTat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoaiMoi {
+    /// Text shown in the menu ("Microsoft Word Document").
     /// Chữ hiện trong bảng chọn ("Microsoft Word Document").
     pub ten: String,
+    /// Extension including the dot (".docx").
     /// Đuôi kèm dấu chấm (".docx").
     pub duoi: String,
     pub nguon: NguonMau,
 }
 
 impl LoaiMoi {
+    /// Default name of the new file.
     /// Tên mặc định của tệp mới.
     pub fn ten_tep(&self) -> String {
         if self.nguon == NguonMau::LoiTat {
@@ -50,6 +76,7 @@ impl LoaiMoi {
         loi::trf!("New {}{}", "{} mới{}", self.ten, self.duoi)
     }
 
+    /// Content of the new file (reads the template file if needed). Shortcut and empty file: empty.
     /// Nội dung tệp mới (đọc tệp mẫu nếu cần). Lối tắt và tệp rỗng: rỗng.
     pub fn noi_dung(&self) -> Result<Vec<u8>, String> {
         match &self.nguon {
@@ -60,8 +87,10 @@ impl LoaiMoi {
     }
 }
 
+/// Extensions already in the app's "New" menu, or unusable.
 /// Đuôi đã có sẵn trong bảng "Mới" của ứng dụng, hoặc không dùng được.
 const BO_QUA: &[&str] = &[".txt", ".md", ".csv", ".library-ms", ".contact"];
+/// Fallback list when Explorer's list cannot be read.
 /// Danh sách dự phòng khi không đọc được danh sách của Explorer.
 const DU_PHONG: &[&str] = &[".docx", ".xlsx", ".pptx", ".zip", ".rtf", ".bmp", ".lnk"];
 
@@ -72,17 +101,20 @@ mod reg {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    /// Reads a raw value: (type, data). An empty `ten` means the default value.
     /// Đọc thô một giá trị: (kiểu, dữ liệu). `ten` rỗng là giá trị mặc định.
     pub fn doc(goc: HKEY, khoa: &str, ten: &str) -> Option<(u32, Vec<u8>)> {
         let (k, t) = (rong(khoa), rong(ten));
         let mut kieu = 0u32;
         let mut co = 0u32;
+        // SAFETY: strings are null-terminated; the first call only asks for the size.
         // SAFETY: chuỗi kết thúc bằng 0; lần đầu chỉ hỏi cỡ.
         let r = unsafe { RegGetValueW(goc, k.as_ptr(), t.as_ptr(), RRF_RT_ANY, &mut kieu, std::ptr::null_mut(), &mut co) };
         if r != 0 {
             return None;
         }
         let mut dem = vec![0u8; co as usize];
+        // SAFETY: the buffer is exactly the size Windows just reported.
         // SAFETY: vùng đệm đúng cỡ Windows vừa báo.
         let r = unsafe { RegGetValueW(goc, k.as_ptr(), t.as_ptr(), RRF_RT_ANY, &mut kieu, dem.as_mut_ptr() as _, &mut co) };
         if r != 0 {
@@ -115,6 +147,7 @@ const REG_SZ: u32 = 1;
 const REG_EXPAND_SZ: u32 = 2;
 const REG_BINARY: u32 = 3;
 
+/// Finds a template file by the name stored in `FileName`.
 /// Tìm tệp mẫu theo tên ghi ở `FileName`.
 pub fn tim_tep_mau(ten: &str, cac_thu_muc: &[PathBuf]) -> Option<PathBuf> {
     let p = PathBuf::from(ten);
@@ -139,6 +172,7 @@ fn thu_muc_mau() -> Vec<PathBuf> {
     ds
 }
 
+/// Reads a ShellNew key into a template source; `None` when the key has no usable value.
 /// Đọc một khoá ShellNew thành nguồn mẫu; `None` khi khoá không có giá trị dùng được.
 fn doc_shell_new(khoa: &str, duoi: &str) -> Option<NguonMau> {
     let co = |ten: &str| reg::doc(reg::hkcr(), khoa, ten);
@@ -162,6 +196,7 @@ fn doc_shell_new(khoa: &str, duoi: &str) -> Option<NguonMau> {
     None
 }
 
+/// Replaces %VAR% in a REG_EXPAND_SZ registry string.
 /// Thay %BIẾN% trong chuỗi registry REG_EXPAND_SZ.
 pub fn mo_rong_bien(s: &str) -> String {
     let mut ra = String::new();
@@ -200,9 +235,11 @@ fn ten_loai(duoi: &str, progid: &str) -> String {
     let d: Vec<u16> = duoi.encode_utf16().chain(std::iter::once(0)).collect();
     let mut dem = vec![0u16; 260];
     let mut co = dem.len() as u32;
+    // SAFETY: the input string is null-terminated; the output buffer holds `co` characters.
     // SAFETY: chuỗi vào kết thúc bằng 0; vùng ra đủ `co` ký tự.
     let r = unsafe { AssocQueryStringW(ASSOCF_NONE as u32, ASSOCSTR_FRIENDLYDOCNAME, d.as_ptr(), std::ptr::null(), dem.as_mut_ptr(), &mut co) };
     let mut ten = if r == 0 { String::from_utf16_lossy(&dem[..dem.iter().position(|&c| c == 0).unwrap_or(0)]) } else { String::new() };
+    // Some types only return the ProgID ("Word.Document.12"): take the name stored in the ProgID key, like Explorer.
     // Có loại chỉ trả về ProgID ("Word.Document.12"): lấy tên ghi ở khoá ProgID như Explorer.
     if ten.is_empty() || ten.eq_ignore_ascii_case(progid) || (ten.contains('.') && !ten.contains(' ')) {
         let ten_progid = if progid.is_empty() { String::new() } else { reg::doc(reg::hkcr(), progid, "").map(|(_, dl)| reg::chu(&dl)).unwrap_or_default() };
@@ -217,6 +254,7 @@ fn ten_loai(duoi: &str, progid: &str) -> String {
     }
 }
 
+/// The new-file types Windows has registered on this machine (registry read only).
 /// Các loại tệp mới Windows đăng ký trên máy này (chỉ đọc registry).
 pub fn doc() -> Vec<LoaiMoi> {
     let ds_duoi: Vec<String> = reg::doc(reg::hkcu(), r"Software\Microsoft\Windows\CurrentVersion\Explorer\Discardable\PostSetup\ShellNew", "Classes")
@@ -241,11 +279,13 @@ pub fn doc() -> Vec<LoaiMoi> {
             ra.push(LoaiMoi { ten: ten_loai(&duoi, &progid), duoi: duoi.to_lowercase(), nguon });
         }
     }
+    // Shortcut comes first like Explorer, the rest by name.
     // Lối tắt đứng đầu như Explorer, còn lại theo tên.
     ra.sort_by(|a, b| (a.nguon != NguonMau::LoiTat).cmp(&(b.nguon != NguonMau::LoiTat)).then_with(|| a.ten.to_lowercase().cmp(&b.ten.to_lowercase())));
     ra
 }
 
+/// Opens the Windows create-shortcut wizard for the .lnk file just created (like Explorer).
 /// Mở trình hướng dẫn tạo lối tắt của Windows cho tệp .lnk vừa tạo (như Explorer).
 pub fn mo_trinh_tao_loi_tat(duong: &Path) -> Result<(), String> {
     let he_thong = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join(r"System32\rundll32.exe");
@@ -307,6 +347,7 @@ mod kiem_thu {
     fn tao_tu_mau_qua_quy_tac_roi_hoan_tac() {
         loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
         let tam = Tam::moi("tao");
+        // FileName-style template: the template file is looked up in the folder list.
         // Mẫu kiểu FileName: tệp mẫu tìm trong danh sách thư mục.
         let tm_mau = tam.0.join("ShellNew");
         std::fs::create_dir(&tm_mau).unwrap();
@@ -325,12 +366,14 @@ mod kiem_thu {
             let nk = quy_tac::ap_dung(&kh);
             assert!(nk.tron_ven(), "{:?}", nk.loi);
             assert_eq!(std::fs::read(&duong).unwrap(), nd);
+            // Create again: a non-conflicting name.
             // Tạo lần nữa: tên không trùng.
             let (_, lan2) = quy_tac::thao_tac::tao_tep_mau(&dich, &l.ten_tep(), nd);
             assert!(lan2.to_string_lossy().contains(" (2)"));
             assert!(quy_tac::hoan_tac(&nk).tron_ven());
             assert!(!duong.exists());
         }
+        // Template file no longer exists: report a clear error, create nothing.
         // Tệp mẫu không còn: báo lỗi rõ, không tạo gì.
         let mat = LoaiMoi { ten: "X".into(), duoi: ".x".into(), nguon: NguonMau::Tep(tam.0.join("mat.x")) };
         assert!(mat.noi_dung().unwrap_err().contains("không đọc được tệp mẫu"));

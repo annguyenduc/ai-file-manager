@@ -8,6 +8,8 @@ A fast, tabbed file manager for Windows 10/11, written in Rust with a [Slint](ht
 
 > Version **1.0.0** · Windows 10/11 64-bit · MIT License · UI built with Slint (Royalty-free license)
 
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+
 ## Contents
 
 1. [Features](#features)
@@ -287,7 +289,7 @@ Crate, module, function and variable names are Vietnamese; code comments are bei
 ## License
 
 - AI File Manager source code: [MIT License](LICENSE), © Nguyễn Duy Tùng (duytung.vn).
-- The user interface is built with **[Slint](https://slint.dev)**, used under the **Slint Royalty-free License 2.0**. As that license requires, the app shows a Slint attribution (in Settings). If you distribute a modified build, keep that attribution or obtain another Slint license (GPL-3.0 or commercial).
+- The user interface is built with **[Slint](https://slint.dev)**, used under the **Slint Royalty-free License 2.0**. The attribution that license requires is the “Made with Slint” badge at the top of this page. If you distribute a modified build, show that badge on your own public page, show Slint's `AboutSlint` widget in the app, or obtain another Slint license (GPL-3.0 or commercial).
 - Licenses of third-party libraries: `GIAY_PHEP_BEN_THU_BA.txt`, shipped with the installer and the zip.
 - Claude Code and Antigravity belong to their respective owners; this project is not affiliated with Anthropic or Google.
 
@@ -300,6 +302,8 @@ Crate, module, function and variable names are Vietnamese; code comments are bei
 **AI File Manager** (tên tiếng Việt: Quản lý tệp) là trình quản lý tệp nhanh, nhiều tab cho Windows 10/11, viết bằng Rust, giao diện [Slint](https://slint.dev). Giữ bố cục quen thuộc của File Explorer và thêm tab, chia đôi hai ngăn, tìm cả máy tức thì (chỉ mục MFT), hoàn tác / làm lại có nhật ký, và khung Agent chạy Claude Code hoặc Antigravity CLI ngay trong thư mục đang xem.
 
 > Phiên bản **1.0.0** · Windows 10/11 64 bit · Giấy phép MIT · Giao diện dùng Slint (giấy phép Royalty-free)
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
 
 ## Mục lục
 
@@ -578,6 +582,6 @@ Tên crate, module, hàm, biến bằng tiếng Việt; chú thích trong mã đ
 ## Giấy phép
 
 - Mã nguồn Quản lý tệp: [Giấy phép MIT](LICENSE), © Nguyễn Duy Tùng (duytung.vn).
-- Giao diện dựng bằng **[Slint](https://slint.dev)**, dùng theo **Giấy phép Slint Royalty-free 2.0**. Theo điều kiện của giấy phép đó, ứng dụng hiện dòng ghi công Slint (trong Cài đặt). Phân phối bản đã sửa thì phải giữ dòng ghi công đó hoặc dùng giấy phép Slint khác (GPL-3.0 hoặc thương mại).
+- Giao diện dựng bằng **[Slint](https://slint.dev)**, dùng theo **Giấy phép Slint Royalty-free 2.0**. Phần ghi công mà giấy phép đó yêu cầu là huy hiệu “Made with Slint” ở đầu trang này. Phân phối bản đã sửa thì phải đặt huy hiệu đó ở trang công khai của bạn, hiện thành phần `AboutSlint` của Slint trong ứng dụng, hoặc dùng giấy phép Slint khác (GPL-3.0 hoặc thương mại).
 - Giấy phép thư viện bên thứ ba: `GIAY_PHEP_BEN_THU_BA.txt`, kèm trong bộ cài và bản zip.
 - Claude Code và Antigravity thuộc chủ sở hữu tương ứng; dự án này không liên kết với Anthropic hay Google.

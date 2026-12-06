@@ -1,5 +1,9 @@
+//! Thin layer calling Windows APIs (kernel32), declared by hand like the phase-1 measurement code.
 //! Lớp mỏng gọi API của Windows (kernel32), khai báo tay như mã đo của pha 1.
 //!
+//! Only read operations: open folders for listing, open drives with SYNCHRONIZE |
+//! FILE_TRAVERSE to query and read the USN journal with normal rights. Never opens a drive
+//! for raw data, never reads the MFT.
 //! Chỉ dùng các lệnh đọc: mở thư mục để liệt kê, mở ổ ở mức SYNCHRONIZE |
 //! FILE_TRAVERSE để hỏi và đọc nhật ký USN bằng quyền thường. Không mở ổ để
 //! đọc dữ liệu thô, không đọc MFT.
@@ -9,6 +13,8 @@ use std::ffi::c_void;
 pub const INVALID_HANDLE: isize = -1;
 pub const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 pub const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+/// The "name surrogate" bit of a reparse tag: junction, symlink. When seen, record the name
+/// but do not go inside.
 /// Bit "name surrogate" của thẻ reparse: junction, symlink. Gặp thì ghi tên
 /// nhưng không đi vào trong.
 pub const THE_BI_DANH: u32 = 0x2000_0000;
@@ -22,7 +28,7 @@ pub struct FindData {
     pub ft: [u32; 6],
     pub size_hi: u32,
     pub size_lo: u32,
-    pub reserved0: u32, // thẻ reparse khi attrs có FILE_ATTRIBUTE_REPARSE_POINT
+    pub reserved0: u32, // reparse tag when attrs has FILE_ATTRIBUTE_REPARSE_POINT / thẻ reparse khi attrs có FILE_ATTRIBUTE_REPARSE_POINT
     pub reserved1: u32,
     pub name: [u16; 260],
     pub alt: [u16; 14],
@@ -93,6 +99,7 @@ extern "system" {
     ) -> i32;
 }
 
+/// Handle that closes itself when it goes out of scope.
 /// Tay cầm tự đóng khi ra khỏi tầm.
 pub struct Tay(pub isize);
 
@@ -110,6 +117,7 @@ impl Drop for Tay {
     }
 }
 
+// Windows kernel handle usable from other threads.
 // Tay cầm nhân Windows dùng được từ luồng khác.
 unsafe impl Send for Tay {}
 unsafe impl Sync for Tay {}
@@ -118,6 +126,7 @@ pub fn loi_cuoi() -> u32 {
     unsafe { GetLastError() }
 }
 
+/// Rust string to 0-terminated UTF-16.
 /// Chuỗi Rust sang UTF-16 kết thúc bằng 0.
 pub fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -133,12 +142,15 @@ pub fn u64_tai(b: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
 }
 
+/// Open a folder for listing (FILE_LIST_DIRECTORY | SYNCHRONIZE), not following
+/// reparse points. `duong_w` is UTF-16 WITHOUT a trailing 0 and without a trailing `\`.
 /// Mở một thư mục để liệt kê (FILE_LIST_DIRECTORY | SYNCHRONIZE), không đi
 /// theo điểm reparse. `duong_w` là UTF-16 KHÔNG có số 0 cuối, không có `\` cuối.
 pub fn mo_thu_muc(duong_w: &[u16]) -> Result<Tay, u32> {
     let mut p: Vec<u16> = Vec::with_capacity(duong_w.len() + 2);
     p.extend_from_slice(duong_w);
     p.extend_from_slice(&[b'\\' as u16, 0]);
+    // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT; share read/write/delete
     // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT; chia sẻ đọc/ghi/xoá
     let h = unsafe { CreateFileW(p.as_ptr(), 0x0010_0001, 7, std::ptr::null_mut(), 3, 0x0220_0000, 0) };
     if h == INVALID_HANDLE {
@@ -148,6 +160,7 @@ pub fn mo_thu_muc(duong_w: &[u16]) -> Result<Tay, u32> {
     }
 }
 
+/// File ID (FRN) of a folder by path; 0 if the query fails.
 /// Mã tệp (FRN) của một thư mục theo đường dẫn; 0 nếu không hỏi được.
 pub fn ma_tep_cua_duong(duong_w: &[u16]) -> u64 {
     let mut p: Vec<u16> = duong_w.to_vec();
@@ -167,6 +180,7 @@ pub fn ma_tep_cua_duong(duong_w: &[u16]) -> u64 {
     }
 }
 
+/// Append a UTF-16 name to the UTF-8 name block, terminated by a 0 byte.
 /// Thêm tên UTF-16 vào khối tên dạng UTF-8, kết thúc bằng byte 0.
 pub fn them_ten(dich: &mut Vec<u8>, ten: &[u16]) {
     let mut buf = [0u8; 4];

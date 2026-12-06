@@ -1,3 +1,10 @@
+// "Name conflict" dialog when pasting, dropping, moving / copying to the other pane (src/trung_ten.rs), like Explorer:
+// - Step 1: three large choices "Replace the files in the destination" / "Skip these files" / "Let me decide for
+//   each file", a "Do this for the next N conflicts" checkbox, Cancel button.
+// - Step 2 ("Let me decide for each file"): a two-column list (incoming file / destination file: date modified,
+//   size), a checkbox on each side, a column header checkbox selects the whole column; checking both keeps both.
+// Also the "Details" sheet of the running job (opened from the status bar).
+// Sizes and colors all come from tokens (width `rong_hop`, overlay `phu_nen`, radius `bo_tam`).
 // Hộp "trùng tên" khi dán, thả, chuyển / chép sang ngăn kia (src/trung_ten.rs), như Explorer:
 // - Bước 1: ba lựa chọn lớn "Thay các tệp ở đích" / "Bỏ qua các tệp này" / "Để tôi chọn từng
 //   tệp", ô "Làm tương tự cho N xung đột còn lại", nút Huỷ.
@@ -11,6 +18,7 @@ import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NutVien, VachNgang } from "co_ban.slint";
 import { GD, TrungTenGD } from "trang_thai.slint";
 
+// Small checkbox (o_chon / o_da_chon glyphs like the drive selection box).
 // Ô đánh dấu nhỏ (ký tự o_chon / o_da_chon như ô chọn ổ).
 component ODanh inherits Rectangle {
     in property <bool> bat;
@@ -32,6 +40,7 @@ component ODanh inherits Rectangle {
     }
 }
 
+// One large choice of step 1: icon, main line, secondary line.
 // Một lựa chọn lớn của bước 1: biểu tượng, câu chính, câu phụ.
 component LuaChon inherits Rectangle {
     in property <string> ky_hieu;
@@ -77,6 +86,7 @@ component LuaChon inherits Rectangle {
     }
 }
 
+// One row of the step 2 list.
 // Một hàng của danh sách bước 2.
 component HangTrung inherits VerticalLayout {
     in property <TrungTenGD> d;
@@ -165,6 +175,7 @@ export component HopTrungTen inherits Rectangle {
     property <bool> het_nguon: true;
     property <bool> het_dich: true;
     background: Token.phu_nen;
+    // Swallows every click outside the dialog.
     // Nuốt mọi cú bấm ngoài hộp.
     TouchArea { }
     Rectangle {
@@ -248,6 +259,7 @@ export component HopTrungTen inherits Rectangle {
 
             if root.danh_sach: VerticalLayout {
                 spacing: Token.khe;
+                // Header of the two columns: checkbox selecting the whole column.
                 // Đầu hai cột: ô chọn cả cột.
                 HorizontalLayout {
                     spacing: Token.k3;
@@ -336,6 +348,7 @@ export component HopTrungTen inherits Rectangle {
     }
 }
 
+// "Details" sheet of the running job: one fact per line (items, size, speed, remaining).
 // Bảng "Chi tiết" của việc đang chạy: mỗi dòng một ý (mục, dung lượng, tốc độ, còn lại).
 export component BangChiTietViec inherits Rectangle {
     width: Token.rong_bang_chon;

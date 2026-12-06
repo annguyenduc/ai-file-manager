@@ -1,5 +1,13 @@
+//! Save and load the tree to/from a binary file (format TIMCAY01).
 //! Lưu và nạp cây xuống một tệp nhị phân (định dạng TIMCAY01).
 //!
+//! Layout (little-endian integers, like the phase-1 DSCAY001 file, plus the length of
+//! the by-ID lookup table):
+//!   8-byte signature + 7 u64 values (entry count, folder count, name block bytes, journal ID,
+//!   journal position, root string bytes, by-ID lookup table length)
+//!   + root string padded to 8 bytes
+//!   + vt_ten, cha, tm (u32 x entry count) + d_muc, d_dau, d_so (u32 x folder count)
+//!   + name block + d_frn (u64 x folder count) + s_tm (u32 x element count)
 //! Bố cục (số nguyên little-endian, giống tệp DSCAY001 của pha 1, thêm độ dài
 //! bảng tra theo mã):
 //!   8 byte dấu + 7 số u64 (số mục, số thư mục, số byte khối tên, mã nhật ký,
@@ -8,6 +16,9 @@
 //!   + vt_ten, cha, tm (u32 x số mục) + d_muc, d_dau, d_so (u32 x số thư mục)
 //!   + khối tên + d_frn (u64 x số thư mục) + s_tm (u32 x số phần tử)
 //!
+//! The folded-name block is NOT saved: it is rebuilt on load (multi-threaded) to keep the file small.
+//! Writes to a temp file then renames it over the old file, so a power loss midway does not
+//! corrupt the existing file.
 //! Khối tên đã gập KHÔNG lưu: dựng lại lúc nạp (nhiều luồng) để tệp nhỏ hơn.
 //! Ghi ra tệp tạm rồi đổi tên đè lên tệp cũ, nên mất điện giữa chừng không
 //! làm hỏng tệp đang có.
@@ -22,15 +33,19 @@ const DAU_TEP: &[u8; 8] = b"TIMCAY01";
 const DAI_DAU: usize = 64;
 
 fn nhu_byte<T: Copy>(v: &[T]) -> &[u8] {
+    // Safety: T is a plain integer (u32/u64) with no padding bytes.
     // An toàn: T là số nguyên thuần (u32/u64), không có byte đệm.
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 
+/// Read `n` elements into a Vec with extra room reserved (about 1/32) for entries
+/// added after loading, so the first add does not trigger a doubling reallocation.
 /// Đọc `n` phần tử vào một Vec có chừa thêm chỗ (khoảng 1/32) cho các mục
 /// thêm sau khi nạp, để lần thêm đầu tiên không phải cấp phát lại gấp đôi.
 fn doc_mang<T: Copy + Default, R: Read>(f: &mut R, n: usize) -> std::io::Result<Vec<T>> {
     let mut v: Vec<T> = Vec::with_capacity(n + n / 32 + 1024);
     v.resize(n, T::default());
+    // Safety: T is a plain integer, every byte sequence is a valid value.
     // An toàn: T là số nguyên thuần, mọi dãy byte đều là giá trị hợp lệ.
     let b = unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, n * std::mem::size_of::<T>()) };
     f.read_exact(b)?;
@@ -41,6 +56,7 @@ fn sai(lo: &str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, format!("tệp chỉ mục hỏng: {lo}"))
 }
 
+/// Write the tree (must be compacted: no `them`, `frn_moi`) to `duong`.
 /// Ghi cây (phải là bản gọn: không có `them`, `frn_moi`) ra `duong`.
 pub fn ghi(c: &Cay, duong: &Path) -> std::io::Result<u64> {
     debug_assert!(c.them.is_empty());
@@ -79,6 +95,7 @@ pub fn ghi(c: &Cay, duong: &Path) -> std::io::Result<u64> {
     Ok(std::fs::metadata(duong).map(|m| m.len()).unwrap_or(0))
 }
 
+/// Load the tree from `duong`, validate it, build the folded-name block.
 /// Nạp cây từ `duong`, kiểm tính hợp lệ, dựng khối tên đã gập.
 pub fn nap(duong: &Path) -> std::io::Result<Cay> {
     let dai_tep = std::fs::metadata(duong)?.len();
@@ -119,6 +136,7 @@ pub fn nap(duong: &Path) -> std::io::Result<Cay> {
     Ok(c)
 }
 
+/// Check every index is in bounds, so a corrupt file cannot crash the background thread.
 /// Kiểm mọi chỉ số nằm trong giới hạn, để tệp hỏng không làm luồng nền đổ.
 fn kiem(c: &Cay) -> std::io::Result<()> {
     let n = c.vt_ten.len();

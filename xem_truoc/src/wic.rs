@@ -1,5 +1,11 @@
+//! Decode images with the Windows Imaging Component (Windows' built-in decoders).
 //! Giải mã ảnh bằng Windows Imaging Component (bộ giải mã có sẵn của Windows).
 //!
+//! Fast path: if the decoder supports IWICBitmapSourceTransform (JPEG does), request
+//! a small size while decoding (JPEG 4000×3000 → 500×375, 1/8 scale). This approach is taken
+//! from the phase 3 measurement code (do3\vong3\chuong_trinh\src\wic.rs).
+//! General path: convert to 32bppPRGBA; for large images let WIC's scaler (Fant)
+//! bring it down to about 2× the target size first so the whole large image is not kept in memory.
 //! Đường nhanh: nếu bộ giải mã hỗ trợ IWICBitmapSourceTransform (JPEG có), xin
 //! cỡ nhỏ ngay khi giải mã (JPEG 4000×3000 → 500×375, tỉ lệ 1/8). Cách này lấy
 //! từ mã đo pha 3 (do3\vong3\chuong_trinh\src\wic.rs).
@@ -12,6 +18,7 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
 
 thread_local! {
+    // One WIC factory per thread, created on first use.
     // Mỗi luồng một nhà máy WIC, tạo lần đầu dùng.
     static NHA_MAY: RefCell<Option<IWICImagingFactory>> = const { RefCell::new(None) };
 }
@@ -32,6 +39,7 @@ fn loi(buoc: &str) -> impl Fn(windows::core::Error) -> String + '_ {
     move |e| format!("WIC {buoc}: {e}")
 }
 
+/// Decode an image held in memory.
 /// Giải mã ảnh nằm trong bộ nhớ.
 pub(crate) fn giai_ma_byte(du_lieu: &[u8], co: u32) -> Result<Anh, String> {
     let f = nha_may()?;
@@ -42,6 +50,7 @@ pub(crate) fn giai_ma_byte(du_lieu: &[u8], co: u32) -> Result<Anh, String> {
     }
 }
 
+/// Decode an image from a file, WIC reading incrementally (used for very large files).
 /// Giải mã ảnh từ tệp, WIC tự đọc dần (dùng cho tệp rất lớn).
 pub(crate) fn giai_ma_tep(p: &std::path::Path, co: u32) -> Result<Anh, String> {
     let f = nha_may()?;
@@ -53,6 +62,7 @@ pub(crate) fn giai_ma_tep(p: &std::path::Path, co: u32) -> Result<Anh, String> {
     }
 }
 
+/// Decode from any IStream (also used for the PNG image rendered by Windows.Data.Pdf).
 /// Giải mã từ một IStream bất kỳ (cũng dùng cho ảnh PNG do Windows.Data.Pdf dựng ra).
 pub(crate) fn giai_ma_istream(luong: &IStream, co: u32) -> Result<Anh, String> {
     let f = nha_may()?;
@@ -75,6 +85,7 @@ unsafe fn giai_ma_luong(f: &IWICImagingFactory, luong: &IStream, co: u32) -> Res
     giai_ma_chung(f, &khung, r, c, co)
 }
 
+/// Multi-frame images: for ICO pick the largest frame, other types take the first frame.
 /// Ảnh có nhiều khung: ICO chọn khung lớn nhất, loại khác lấy khung đầu.
 unsafe fn chon_khung(bo: &IWICBitmapDecoder) -> Result<IWICBitmapFrameDecode, String> {
     let la_ico = bo.GetContainerFormat().map(|g| g == GUID_ContainerFormatIco).unwrap_or(false);
@@ -95,6 +106,7 @@ unsafe fn chon_khung(bo: &IWICBitmapDecoder) -> Result<IWICBitmapFrameDecode, St
     bo.GetFrame(chon).map_err(loi("GetFrame"))
 }
 
+/// Fast path: the decoder scales down itself (JPEG 1/2, 1/4, 1/8). Returns None if not usable.
 /// Đường nhanh: bộ giải mã tự thu nhỏ (JPEG 1/2, 1/4, 1/8). Trả None nếu không dùng được.
 unsafe fn thu_khi_giai_ma(khung: &IWICBitmapFrameDecode, r: u32, c: u32, co: u32) -> Option<Anh> {
     let bd: IWICBitmapSourceTransform = khung.cast().ok()?;
@@ -102,6 +114,7 @@ unsafe fn thu_khi_giai_ma(khung: &IWICBitmapFrameDecode, r: u32, c: u32, co: u32
     let (mut nr, mut nc) = (dr, dc);
     bd.GetClosestSize(&mut nr, &mut nc).ok()?;
     if nr < dr.min(r) || nc < dc.min(c) {
+        // Nearest size smaller than the target: request double so no upscaling is needed.
         // Cỡ gần nhất nhỏ hơn đích: xin gấp đôi để khỏi phải phóng to.
         (nr, nc) = (dr * 2, dc * 2);
         bd.GetClosestSize(&mut nr, &mut nc).ok()?;
@@ -110,7 +123,7 @@ unsafe fn thu_khi_giai_ma(khung: &IWICBitmapFrameDecode, r: u32, c: u32, co: u32
         }
     }
     if nr >= r {
-        return None; // không thu được, để đường chung làm
+        return None; // cannot downscale, leave it to the general path / không thu được, để đường chung làm
     }
     let mut dd: GUID = GUID_WICPixelFormat32bppRGBA;
     bd.GetClosestPixelFormat(&mut dd).ok()?;
@@ -127,6 +140,7 @@ unsafe fn thu_khi_giai_ma(khung: &IWICBitmapFrameDecode, r: u32, c: u32, co: u32
     Some(Anh { rong: nr, cao: nc, rgba: ve_rgba(&diem, dd), nhan_san: false })
 }
 
+/// Convert 24/32-bit pixels (BGR, RGB, BGRA, BGRx, RGBA) to RGBA.
 /// Đổi điểm ảnh 24/32 bit (BGR, RGB, BGRA, BGRx, RGBA) về RGBA.
 fn ve_rgba(d: &[u8], dd: GUID) -> Vec<u8> {
     let mut ra = Vec::with_capacity(d.len() / 3 * 4 + 4);
@@ -144,12 +158,14 @@ fn ve_rgba(d: &[u8], dd: GUID) -> Vec<u8> {
     ra
 }
 
-/// Đường chung: đổi sang PRGBA, thu sơ bộ bằng WIC nếu ảnh lớn hơn 4 lần đích.
+/// General path: pre-shrink with WIC if the image is more than 4× the target, then convert to
+/// PRGBA. The conversion comes last: the WIC scaler may hand back another byte order than its
+/// source (32bppPRGBA in gives BGRA out on Windows 11), only the converter's output is sure.
+/// Đường chung: thu sơ bộ bằng WIC nếu ảnh lớn hơn 4 lần đích, rồi đổi sang PRGBA. Bước đổi đặt
+/// cuối: bộ thu của WIC có thể trả thứ tự byte khác nguồn (vào 32bppPRGBA ra BGRA trên Windows
+/// 11), chỉ đầu ra của bộ đổi là chắc chắn.
 unsafe fn giai_ma_chung(f: &IWICImagingFactory, khung: &IWICBitmapFrameDecode, r: u32, c: u32, co: u32) -> Result<Anh, String> {
-    let doi = f.CreateFormatConverter().map_err(loi("CreateFormatConverter"))?;
-    doi.Initialize(khung, &GUID_WICPixelFormat32bppPRGBA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
-        .map_err(loi("FormatConverter.Initialize"))?;
-    let mut nguon: IWICBitmapSource = doi.cast().map_err(loi("IWICBitmapSource"))?;
+    let mut nguon: IWICBitmapSource = khung.cast().map_err(loi("IWICBitmapSource"))?;
     let (mut nr, mut nc) = (r, c);
     if r.max(c) > co * 4 {
         let (sr, sc) = co_dich(r, c, co * 2);
@@ -158,7 +174,10 @@ unsafe fn giai_ma_chung(f: &IWICImagingFactory, khung: &IWICBitmapFrameDecode, r
         nguon = thu.cast().map_err(loi("IWICBitmapSource"))?;
         (nr, nc) = (sr, sc);
     }
+    let doi = f.CreateFormatConverter().map_err(loi("CreateFormatConverter"))?;
+    doi.Initialize(&nguon, &GUID_WICPixelFormat32bppPRGBA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
+        .map_err(loi("FormatConverter.Initialize"))?;
     let mut diem = vec![0u8; (nr * nc * 4) as usize];
-    nguon.CopyPixels(std::ptr::null(), nr * 4, &mut diem).map_err(loi("CopyPixels"))?;
+    doi.CopyPixels(std::ptr::null(), nr * 4, &mut diem).map_err(loi("CopyPixels"))?;
     Ok(Anh { rong: nr, cao: nc, rgba: diem, nhan_san: true })
 }

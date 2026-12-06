@@ -1,9 +1,15 @@
+//! Slow-walk diagnosis: walk a whole root with many threads like `duyet.rs` (CreateFileW
+//! + GetFileInformationByHandleEx class 19, not following junctions/symlinks), time
+//! each folder, print the slowest folders.
+//! Does NOT print paths: each level is printed only if it is a well-known system name on
+//! the allowlist, otherwise `*`. Includes attributes, reparse tag, entry count, error code.
 //! Chẩn đoán duyệt chậm: duyệt cả gốc nhiều luồng giống `duyet.rs` (CreateFileW
 //! + GetFileInformationByHandleEx lớp 19, không đi theo junction/symlink), bấm
 //! giờ từng thư mục, in các thư mục chậm nhất.
 //! KHÔNG in đường dẫn: mỗi tầng chỉ in nếu là tên hệ thống quen thuộc trong danh
 //! sách trắng, còn lại in `*`. Kèm thuộc tính, thẻ reparse, số mục, mã lỗi.
 //!
+//! Usage: `cargo run --release --example do_cham -- [--goc C:] [--luong N] [--nguong-ms 200]`
 //! Dùng: `cargo run --release --example do_cham -- [--goc C:] [--luong N] [--nguong-ms 200]`
 
 use std::ffi::c_void;
@@ -32,7 +38,7 @@ const TRANG: &[&str] = &[
 
 struct Viec {
     duong: Vec<u16>,
-    hien: Vec<String>, // tên đã che theo danh sách trắng
+    hien: Vec<String>, // name masked by the allowlist / tên đã che theo danh sách trắng
     sau: u32,
     attrs: u32,
     the: u32,
@@ -83,8 +89,10 @@ fn main() {
     let t0 = Instant::now();
     let cham: Mutex<Vec<Cham>> = Mutex::new(Vec::new());
     let tong_ms_theo_the: Mutex<std::collections::HashMap<u32, (usize, f64)>> = Mutex::new(Default::default());
+    // Per ~5-second window: (entry count, folder count, summed ms across threads).
     // Theo khoảng 5 giây: (số mục, số thư mục, ms cộng dồn của các luồng).
     let dong_thoi_gian: Mutex<Vec<(usize, usize, f64)>> = Mutex::new(Vec::new());
+    // Per masked top-4 levels: (folder count, entry count, summed ms).
     // Theo 4 tầng đầu đã che: (số thư mục, số mục, ms cộng dồn).
     let theo_nhanh: Mutex<std::collections::HashMap<String, (usize, usize, f64)>> = Mutex::new(Default::default());
     std::thread::scope(|s| {

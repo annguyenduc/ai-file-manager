@@ -1,3 +1,8 @@
+// Cells of the views other than Details and Large icons (medium icons, small
+// icons / list, tiles), group headers (Group by), selection checkboxes, resizable column
+// header cells and the column menu of the Details view. Same visual language as the
+// list rows: hover overlays text at 6%, selected items get a light accent background with a gradient border,
+// hidden items dimmed by `mo_an`.
 // Các ô của kiểu xem ngoài Chi tiết và Hình lớn (biểu tượng vừa, biểu tượng
 // nhỏ / danh sách, ô), tiêu đề nhóm (Nhóm theo), ô đánh dấu để chọn, ô tiêu đề
 // cột kéo giãn được và bảng chọn cột của kiểu Chi tiết. Cùng ngôn ngữ với
@@ -8,9 +13,10 @@ import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NenChon } from "co_ban.slint";
 import { GD, HangTep, CotChonGD } from "trang_thai.slint";
-import { ODanhDau, ODoiTen } from "hang_tep.slint";
+import { ODanhDau, ODoiTen, ThuMucCoAnh } from "hang_tep.slint";
 import { DH } from "dieu_huong_tt.slint";
 
+// Header of one group: arrow (expand / collapse), name, item count, line to the end of the row.
 // Tiêu đề một nhóm: mũi tên (mở / thu gọn), tên, số mục, vạch kẻ hết hàng.
 export component TieuDeNhom inherits Rectangle {
     in property <string> nhan;
@@ -73,6 +79,8 @@ export component TieuDeNhom inherits Rectangle {
     }
 }
 
+// Shared part of all cells: hover / selected background, click, double-click, right-click, middle-click
+// (folder: open in a background tab, src/dieu_huong.rs).
 // Phần chung của mọi ô: nền rê / chọn, bấm, nháy đúp, chuột phải, chuột giữa
 // (thư mục: mở trong tab nền, src/dieu_huong.rs).
 component NenO inherits Rectangle {
@@ -108,6 +116,7 @@ component NenO inherits Rectangle {
     @children
 }
 
+// Medium icons: 48 thumbnail (or the large Windows icon), two-line name.
 // Biểu tượng vừa: hình thu nhỏ (hoặc biểu tượng lớn của Windows) 48, tên hai dòng.
 export component OVua inherits NenO {
     in property <bool> dang_doi_ten;
@@ -121,11 +130,18 @@ export component OVua inherits NenO {
         HorizontalLayout {
             alignment: center;
             height: Token.co_bt_tep_lon;
-            Image {
+            if !root.du_lieu.co_hinh_con: Image {
                 width: Token.co_bt_tep_lon;
                 height: Token.co_bt_tep_lon;
                 source: root.du_lieu.hinh;
                 image-fit: contain;
+                opacity: root.du_lieu.an ? Token.mo_an : 1;
+            }
+            // Folder with its first picture (src/dai_dien.rs).
+            // Thư mục có ảnh đầu tiên (src/dai_dien.rs).
+            if root.du_lieu.co_hinh_con: ThuMucCoAnh {
+                co: Token.co_bt_tep_lon;
+                anh: root.du_lieu.hinh_con;
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
         }
@@ -162,6 +178,7 @@ export component OVua inherits NenO {
     }
 }
 
+// Small icons and one cell of the List view: 16 icon, one-line name.
 // Biểu tượng nhỏ và một ô của kiểu Danh sách: biểu tượng 16, tên một hàng.
 export component ONho inherits NenO {
     in property <bool> dang_doi_ten;
@@ -208,6 +225,7 @@ export component ONho inherits NenO {
     }
 }
 
+// Tiles: 48 icon on the left; name, type, size on the right.
 // Ô (Tiles): biểu tượng 48 bên trái; tên, loại, kích thước bên phải.
 export component OTile inherits NenO {
     in property <bool> dang_doi_ten;
@@ -267,6 +285,99 @@ export component OTile inherits NenO {
     }
 }
 
+// Content view: one item per row across the pane, like File Explorer's Content: thumbnail (or
+// the large icon), name and type (and folder for search results), date modified and size on the right,
+// a faint line between rows.
+// Kiểu Nội dung: mỗi mục một hàng suốt bề ngang, như Content của File Explorer: hình thu nhỏ (hoặc
+// biểu tượng lớn), tên và loại (và thư mục với kết quả tìm), bên phải ngày sửa và kích thước,
+// vạch mờ giữa các hàng.
+export component ONoiDung inherits NenO {
+    in property <bool> dang_doi_ten;
+    in property <bool> o_danh_dau;
+    callback bam_o();
+    height: Token.cao_o_noi_dung;
+    bo: Token.bo_the;
+    Rectangle {
+        x: Token.k2;
+        y: root.height - Token.net;
+        width: root.width - 2 * Token.k2;
+        height: Token.net;
+        background: Token.vien;
+    }
+
+    HorizontalLayout {
+        padding-left: Token.k2;
+        padding-right: Token.k4;
+        spacing: Token.k3;
+        if root.o_danh_dau: ODanhDau {
+            bat: root.dang_chon;
+            opacity: root.ro || root.dang_chon ? 1 : 0;
+            bam => {
+                root.bam_o();
+            }
+        }
+        Rectangle {
+            width: Token.co_hinh_noi_dung;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: root.du_lieu.co_hinh ? Token.co_hinh_noi_dung : Token.co_bt_tep_lon;
+                        height: root.du_lieu.co_hinh ? Token.co_hinh_noi_dung : Token.co_bt_tep_lon;
+                        source: root.du_lieu.hinh;
+                        image-fit: contain;
+                        opacity: root.du_lieu.an ? Token.mo_an : 1;
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: Token.khe;
+            if !root.dang_doi_ten: Text {
+                text: root.du_lieu.ten;
+                font-size: Token.co_than;
+                color: Token.chu;
+                overflow: elide;
+                opacity: root.du_lieu.an ? Token.mo_an : 1;
+            }
+            if root.dang_doi_ten: ODoiTen {
+                height: Token.cao_nho;
+            }
+            Text {
+                text: root.du_lieu.vi_tri == "" ? root.du_lieu.loai : root.du_lieu.loai + "  ·  " + root.du_lieu.vi_tri;
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            width: Token.rong_cot_noi_dung;
+            spacing: Token.khe;
+            if root.du_lieu.ngay != "": Text {
+                text: @tr("Date modified: {}", root.du_lieu.ngay);
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                overflow: elide;
+            }
+            if root.du_lieu.kich_thuoc != "": Text {
+                text: @tr("Size: {}", root.du_lieu.kich_thuoc);
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Column header cell of the Details view: click to sort (arrow shows direction), right-click
+// opens the column menu. Secondary columns have a drag handle at the left edge (the line between it and the
+// column to its left): dragging left widens the column (columns shift right, the Name column fills the rest).
 // Ô tiêu đề cột của kiểu Chi tiết: bấm để sắp xếp (mũi tên chỉ chiều), chuột
 // phải mở bảng chọn cột. Cột phụ có tay kéo ở mép trái (vạch giữa nó và cột
 // bên trái): kéo sang trái thì cột rộng ra (các cột dồn phải, cột Tên giãn phần còn lại).
@@ -275,11 +386,29 @@ export component OTieuDeCot inherits Rectangle {
     in property <bool> dang_xep;
     in property <bool> giam;
     in property <bool> canh_phai;
+    // Has a resize handle (all columns except Name).
     // Có tay kéo giãn (mọi cột trừ Tên).
     in property <bool> keo_duoc;
+    // Column id (0 = Name); the header can be dragged to reorder (all columns except Name).
+    // Mã cột (0 = Tên); kéo được tiêu đề để đổi chỗ (mọi cột trừ Tên).
+    in property <int> ma;
+    in property <bool> doi_cho_duoc;
+    // While a header is dragged: the pointer is over this cell; drop code (id × 2, + 1 = after;
+    // nothing goes before Name).
+    // Trong lúc kéo một tiêu đề: con trỏ nằm trên ô này; mã thả (mã × 2, + 1 = sau; không gì đứng trước Tên).
+    property <bool> duoi: GD.keo_cot >= 0 && GD.keo_cot_x >= self.absolute-position.x && GD.keo_cot_x < self.absolute-position.x + self.width;
+    property <int> ma_duoi: !root.duoi ? -1 : root.ma == 0 ? 1 : root.ma * 2 + (GD.keo_cot_x >= self.absolute-position.x + self.width / 2 ? 1 : 0);
+    changed ma_duoi => {
+        if (root.ma_duoi >= 0) {
+            GD.keo_cot_den = root.ma_duoi;
+        }
+    }
+    opacity: GD.keo_cot == root.ma && GD.keo_cot >= 0 ? Token.mo_keo_cot : 1;
     callback bam();
+    // Right-click: coordinates within the cell (to position the column menu).
     // Chuột phải: toạ độ trong ô (để đặt bảng chọn cột).
     callback bam_phai(length, length);
+    // While dragging: the desired new width; on mouse release.
     // Đang kéo: bề rộng mới mong muốn; thả chuột.
     callback keo(length);
     callback tha();
@@ -304,17 +433,51 @@ export component OTieuDeCot inherits Rectangle {
         }
     }
 
+    // Drop marker: on the side of this cell where the dragged column will land.
+    // Vạch thả: ở phía của ô này nơi cột đang kéo sẽ vào.
+    if root.duoi && GD.keo_cot != root.ma && GD.keo_cot_den == root.ma_duoi: Rectangle {
+        x: Math.mod(root.ma_duoi, 2) == 1 ? root.width - Token.rong_vach_chen / 2 : -Token.rong_vach_chen / 2;
+        width: Token.rong_vach_chen;
+        border-radius: Token.rong_vach_chen / 2;
+        background: Token.nhan;
+    }
+
     vung := TouchArea {
+        // Dragged past the threshold: a reorder, not a click (sorting).
+        // Đã kéo quá ngưỡng: là đổi chỗ, không phải bấm (sắp xếp).
+        property <bool> vua_keo;
         pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                self.vua_keo = false;
+            }
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.left && self.vua_keo && GD.keo_cot == root.ma) {
+                GD.tha_cot(root.ma, GD.keo_cot_den);
+                GD.keo_cot = -1;
+                GD.keo_cot_den = -1;
+            }
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 root.bam_phai(self.mouse-x, self.mouse-y);
             }
         }
+        moved => {
+            // Any drag past the threshold is not a click (no sorting), even on Name, which stays in place.
+            // Kéo quá ngưỡng thì không phải bấm (không sắp xếp), kể cả cột Tên vốn đứng yên.
+            if (self.pressed && (self.vua_keo || abs(self.mouse-x - self.pressed-x) > 2 * Token.nguong_keo)) {
+                self.vua_keo = true;
+                if (root.doi_cho_duoc) {
+                    GD.keo_cot = root.ma;
+                    GD.keo_cot_x = self.absolute-position.x + self.mouse-x;
+                }
+            }
+        }
         clicked => {
-            root.bam();
+            if (!self.vua_keo) {
+                root.bam();
+            }
         }
     }
 
+    // Drag handle: sits on the divider with the left column (the gap between the two columns).
     // Tay kéo: nằm trên vạch ngăn với cột bên trái (khoảng cách giữa hai cột).
     if root.keo_duoc: keo := TouchArea {
         x: -Token.k3 / 2 - Token.rong_keo_cot / 2;
@@ -345,6 +508,7 @@ export component OTieuDeCot inherits Rectangle {
     }
 }
 
+// One row of the column menu: checkbox, name, two move up / down buttons.
 // Một hàng của bảng chọn cột: ô đánh dấu, tên, hai nút dời lên / xuống.
 component MucCot inherits Rectangle {
     in property <CotChonGD> cot;
@@ -380,6 +544,7 @@ component MucCot inherits Rectangle {
             vertical-alignment: center;
         }
 
+        // Move a column (change display order); the Name column always stays first.
         // Dời cột (đổi thứ tự hiện); cột Tên luôn đứng đầu.
         if root.cot.ma != 0: Rectangle {
             width: Token.cao_nho;
@@ -418,11 +583,16 @@ component MucCot inherits Rectangle {
     }
 }
 
+// Column menu (right-click the header row): show / hide, reorder columns,
+// "Size all columns to fit" (Ctrl + plus).
 // Bảng chọn cột (chuột phải vào hàng tiêu đề): bật / tắt, đổi thứ tự cột,
 // "Vừa nội dung mọi cột" (Ctrl + dấu cộng).
 export component BangCot inherits Rectangle {
+    // Height available below the header row: the column list scrolls when the menu would not fit.
+    // Chiều cao còn lại dưới hàng tiêu đề: danh sách cột cuộn khi bảng không vừa.
+    in property <length> cao_toi_da: 10000px;
     width: Token.rong_bang_chon;
-    height: ds.preferred-height;
+    height: min(ds.preferred-height, root.cao_toi_da);
     border-radius: Token.bo_the;
     background: Token.mat;
     border-width: Token.net;
@@ -444,11 +614,21 @@ export component BangCot inherits Rectangle {
             }
         }
 
-        for c[i] in GD.cot_tat_ca: MucCot {
-            cot: c;
-            dau: i <= 1;
-            cuoi: i == GD.cot_tat_ca.length - 1;
+        cuon := Flickable {
+            vertical-stretch: 1;
+            min-height: Token.cao_nut;
+            preferred-height: ds_cot.preferred-height;
+            content-height: ds_cot.preferred-height;
+            ds_cot := VerticalLayout {
+                spacing: Token.khe;
+                for c[i] in GD.cot_tat_ca: MucCot {
+                    cot: c;
+                    dau: i <= 1;
+                    cuoi: i == GD.cot_tat_ca.length - 1;
+                }
+            }
         }
+
         Rectangle {
             height: Token.net;
             background: Token.vien;

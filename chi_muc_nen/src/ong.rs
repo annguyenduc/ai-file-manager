@@ -1,5 +1,23 @@
+//! Named pipe through which the non-elevated app queries the elevated index. READ-ONLY.
 //! Ống có tên để ứng dụng quyền thường hỏi chỉ mục quyền cao. CHỈ ĐỌC.
 //!
+//! Security:
+//! - The pipe name contains the user's SID: `\\.\pipe\QuanLyTep.ChiMuc.<SID>`.
+//! - The DACL is protected (not inherited) and contains only:
+//!   deny all access to NETWORK (NU); grant exactly the user's SID
+//!   FILE_GENERIC_READ | FILE_WRITE_DATA (0x12008B): enough to connect, send requests
+//!   and read replies; NO FILE_CREATE_PIPE_INSTANCE (cannot create fake pipe
+//!   instances), no WRITE_DAC, no WRITE_OWNER. There is no ACE for
+//!   Administrators, Everyone, ALL APPLICATION PACKAGES or other users.
+//! - Medium integrity label, NO_WRITE_UP: Low-level (sandboxed) processes of the same
+//!   user cannot write to the pipe, i.e. cannot send requests.
+//! - PIPE_REJECT_REMOTE_CLIENTS; FILE_FLAG_FIRST_PIPE_INSTANCE (if someone
+//!   squatted the name first, do not run, log the error in the run log).
+//! - The client must be in the same logon session (GetNamedPipeClientSessionId).
+//! - During creation, the user's SID temporarily also has the create-instance right (0x4) so this
+//!   process itself can create all `SO_PHIEN_BAN` instances; right after that the DACL is tightened
+//!   to 0x12008B. Requests are limited to four read commands (see `tim::ong_chi_muc::giao_thuc`),
+//!   lengths are checked before allocating, reads and writes all have timeouts.
 //! An ninh:
 //! - Tên ống chứa SID người dùng: `\\.\pipe\QuanLyTep.ChiMuc.<SID>`.
 //! - DACL được bảo vệ (không kế thừa), chỉ có:
@@ -38,23 +56,29 @@ const DACL_SECURITY_INFORMATION: u32 = 4;
 const LABEL_SECURITY_INFORMATION: u32 = 0x10;
 const PROTECTED_DACL_SECURITY_INFORMATION: u32 = 0x8000_0000;
 
+/// The user's final access rights on the pipe.
 /// Quyền cuối cùng của người dùng trên ống.
 pub const QUYEN_KHACH: u32 = 0x0012_008B;
+/// Temporary rights while creating instances: FILE_GENERIC_READ | FILE_GENERIC_WRITE
+/// (including FILE_CREATE_PIPE_INSTANCE), because each later instance is opened duplex.
 /// Quyền tạm lúc tạo phiên bản: FILE_GENERIC_READ | FILE_GENERIC_WRITE
 /// (gồm FILE_CREATE_PIPE_INSTANCE), vì mỗi phiên bản sau được mở hai chiều.
 const QUYEN_LUC_TAO: u32 = 0x0012_019F;
 
+/// SDDL of the pipe. `luc_tao` = the instance-creation phase.
 /// SDDL của ống. `luc_tao` = giai đoạn tạo phiên bản.
 pub fn sddl(sid: &str, luc_tao: bool) -> String {
     let q = if luc_tao { QUYEN_LUC_TAO } else { QUYEN_KHACH };
     format!("D:P(D;;FA;;;NU)(A;;0x{q:x};;;{sid})S:(ML;;NW;;;ME)")
 }
 
+/// Only accept SIDs of the form "S-1-..." made of digits and dashes, so nothing can be injected into the SDDL.
 /// Chỉ nhận SID dạng "S-1-..." gồm số và gạch, để không chèn được gì vào SDDL.
 pub fn sid_hop_le(sid: &str) -> bool {
     sid.starts_with("S-1-") && sid.len() <= 184 && sid[2..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
 }
 
+/// Security descriptor built from SDDL (freed with LocalFree on drop).
 /// Mô tả an ninh dựng từ SDDL (giải phóng bằng LocalFree khi bỏ).
 pub struct MoTaAnNinh(pub *mut c_void);
 
@@ -84,6 +108,7 @@ struct SecAttr {
     ke_thua: i32,
 }
 
+/// Read the DACL and label of a handle as SDDL; the user's SID is replaced by `<SID_NGUOI_DUNG>`.
 /// Đọc DACL và nhãn của một tay cầm, dạng SDDL; SID người dùng thay bằng `<SID_NGUOI_DUNG>`.
 pub fn sddl_cua_tay(h: HANDLE, sid: &str) -> Result<String, u32> {
     let mut can = 0u32;
@@ -109,13 +134,16 @@ pub fn sddl_cua_tay(h: HANDLE, sid: &str) -> Result<String, u32> {
     Ok(if sid.is_empty() { s } else { s.replace(sid, "<SID_NGUOI_DUNG>") })
 }
 
+/// The side answering requests (read-only).
 /// Bên trả lời các yêu cầu (chỉ đọc).
 pub trait XuLy: Send + Sync {
     fn tra_loi(&self, y: YeuCau) -> (Ma, Vec<u8>);
+    /// Called as soon as a same-session client connects, before reading the request.
     /// Gọi ngay khi một khách đúng phiên vừa kết nối, trước khi đọc yêu cầu.
     fn khi_ket_noi(&self) {}
 }
 
+/// Pipe server counters (for the status command).
 /// Số đếm của máy chủ ống (cho lệnh trạng thái).
 #[derive(Default)]
 pub struct DemOng {
@@ -125,15 +153,19 @@ pub struct DemOng {
     pub yeu_cau_sai: AtomicU64,
 }
 
+/// The created pipe instances, DACL already tightened.
 /// Các phiên bản ống đã tạo, DACL đã siết.
 pub struct Ong {
     pub cac_tay: Vec<H>,
+    /// Error code when creating additional instances (0 = all created).
     /// Mã lỗi khi tạo phiên bản thêm (0 = tạo đủ).
     pub loi_phien_ban_them: u32,
+    /// SDDL read back after tightening (SID masked).
     /// SDDL đọc lại sau khi siết (SID đã che).
     pub sddl_thuc: String,
 }
 
+/// Create `SO_PHIEN_BAN` instances of pipe `ten` for user `sid`, then tighten the DACL.
 /// Tạo `SO_PHIEN_BAN` phiên bản ống `ten` cho người dùng `sid`, rồi siết DACL.
 pub fn tao(ten: &str, sid: &str) -> Result<Ong, String> {
     if !sid_hop_le(sid) {
@@ -154,7 +186,7 @@ pub fn tao(ten: &str, sid: &str) -> Result<Ong, String> {
                 return Err(format!("tao_ong loi={e}"));
             }
             loi_them = e;
-            break; // dùng số phiên bản đã có
+            break; // use the number of instances already created / dùng số phiên bản đã có
         }
         cac_tay.push(H(h));
     }
@@ -165,6 +197,7 @@ pub fn tao(ten: &str, sid: &str) -> Result<Ong, String> {
     Ok(Ong { cac_tay, loi_phien_ban_them: loi_them, sddl_thuc })
 }
 
+/// Run one serving thread per pipe instance until `dung`.
 /// Chạy một luồng phục vụ cho mỗi phiên bản ống tới khi `dung`.
 pub fn phuc_vu(ong: Ong, xu_ly: Arc<dyn XuLy>, dung: Arc<AtomicBool>, dem: Arc<DemOng>) -> Vec<std::thread::JoinHandle<()>> {
     let phien = phien_hien_tai();
@@ -220,6 +253,7 @@ fn vong_phien_ban(h: H, xu_ly: Arc<dyn XuLy>, dung: Arc<AtomicBool>, dem: Arc<De
     }
 }
 
+/// Serve at most 64 requests per connection; disconnect a client silent for more than 10 seconds.
 /// Phục vụ tối đa 64 yêu cầu trên một kết nối; khách im quá 10 giây thì ngắt.
 fn phuc_vu_mot_khach(h: HANDLE, xu_ly: &dyn XuLy, dem: &DemOng) {
     for _ in 0..64 {
@@ -232,7 +266,7 @@ fn phuc_vu_mot_khach(h: HANDLE, xu_ly: &dyn XuLy, dem: &DemOng) {
             Err(_) => {
                 dem.yeu_cau_sai.fetch_add(1, Ordering::Relaxed);
                 let _ = oio::ghi_du(h, &giao_thuc::ma_hoa_tra_loi(Ma::YeuCauSai, b""), Duration::from_secs(2));
-                return; // khung hỏng: không đọc tiếp được, ngắt
+                return; // malformed frame: cannot read further, disconnect / khung hỏng: không đọc tiếp được, ngắt
             }
         };
         let mut than = vec![0u8; dai as usize];
@@ -265,6 +299,7 @@ mod kiem_thu {
         let s = sddl("S-1-5-21-1-2-3-1001", false);
         assert_eq!(s, "D:P(D;;FA;;;NU)(A;;0x12008b;;;S-1-5-21-1-2-3-1001)S:(ML;;NW;;;ME)");
         assert!(!s.contains(";BA)") && !s.contains(";WD)") && !s.contains(";AC)") && !s.contains(";SY)"));
+        // client rights lack create-instance (0x4), WRITE_DAC, WRITE_OWNER, DELETE
         // quyền khách không có tạo phiên bản (0x4), WRITE_DAC, WRITE_OWNER, DELETE
         assert_eq!(QUYEN_KHACH & (0x4 | 0x0004_0000 | 0x0008_0000 | 0x0001_0000), 0);
         assert!(sddl("S-1-5-21-1", true).contains("0x12019f"));
@@ -285,6 +320,7 @@ mod kiem_thu {
                 YeuCau::Tim { gioi_han, .. } => (Ma::Duoc, giao_thuc::ma_hoa_ket_qua_tim(gioi_han as u64, [("C:\\x", false)])),
                 YeuCau::TrangThai => (Ma::Duoc, b"ok=1\n".to_vec()),
                 YeuCau::SoKhop => (Ma::Ban, Vec::new()),
+                // Directory "cu": simulates an old indexer that does not know this command.
                 // Thư mục "cu": giả bản chỉ mục cũ không biết lệnh này.
                 YeuCau::TimTrong { thu_muc, .. } if thu_muc == "cu" => (Ma::YeuCauSai, Vec::new()),
                 YeuCau::TimTrong { gioi_han, thu_muc, .. } => (Ma::Duoc, giao_thuc::ma_hoa_ket_qua_tim(gioi_han as u64, [(thu_muc.as_str(), true)])),
@@ -292,6 +328,7 @@ mod kiem_thu {
         }
     }
 
+    /// Real pipe (name unique to this test run): create, tighten the ACL, query through `tim`'s client.
     /// Ống thật (tên riêng của lần kiểm thử): tạo, siết ACL, hỏi qua khách của `tim`.
     #[test]
     fn ong_that_di_ve() {
@@ -302,6 +339,7 @@ mod kiem_thu {
         let o = tao(&ten, &sid).unwrap();
         assert_eq!(o.cac_tay.len(), SO_PHIEN_BAN as usize);
         assert!(o.sddl_thuc.starts_with("D:P(D;;FA;;;NU)(A;;0x12008b;;;<SID_NGUOI_DUNG>)"), "{}", o.sddl_thuc);
+        // name already taken: the second creation must fail (FIRST_PIPE_INSTANCE)
         // tên đã có người giữ: lần tạo thứ hai phải thất bại (FIRST_PIPE_INSTANCE)
         assert!(tao(&ten, &sid).is_err());
         let dung = Arc::new(AtomicBool::new(false));
@@ -315,9 +353,11 @@ mod kiem_thu {
         let k = oc::tim_trong_chi_tiet("x", 3, "C:/tm", Some(&hau_to)).unwrap();
         assert_eq!((k.tong_so, k.muc.len(), k.muc[0].la_thu_muc), (3, 1, true));
         assert_eq!(oc::tim_trong_chi_tiet("x", 3, "cu", Some(&hau_to)).unwrap_err(), oc::LoiKhach::TraLoi(Ma::YeuCauSai));
+        // Directory too long: the client blocks it, nothing is sent.
         // Thư mục quá dài: bên khách chặn, không gửi.
         let dai = "x".repeat(giao_thuc::TRAN_THU_MUC + 1);
         assert!(matches!(oc::tim_trong_chi_tiet("x", 3, &dai, Some(&hau_to)), Err(oc::LoiKhach::GiaoThuc(_))));
+        // malformed frame: rejected, the server stays alive
         // khung hỏng: bị từ chối, máy chủ vẫn sống
         let w = w(&ten);
         let h = unsafe { CreateFileW(w.as_ptr(), 0x8000_0002, 0, std::ptr::null_mut(), 3, 0x4000_0000 | 0x0010_0000, 0) };
@@ -332,6 +372,7 @@ mod kiem_thu {
         drop(h);
         assert!(oc::trang_thai(Some(&hau_to)).is_ok());
         assert!(dem.yeu_cau_sai.load(Ordering::Relaxed) >= 1);
+        // Unknown command (as when an old indexer receives TIM_TRONG): answer YeuCauSai, then disconnect.
         // Lệnh lạ (như bản chỉ mục cũ nhận TIM_TRONG): trả YeuCauSai rồi ngắt.
         let h = unsafe { CreateFileW(w.as_ptr(), 0x8000_0002, 0, std::ptr::null_mut(), 3, 0x4000_0000 | 0x0010_0000, 0) };
         assert_ne!(h, INVALID);

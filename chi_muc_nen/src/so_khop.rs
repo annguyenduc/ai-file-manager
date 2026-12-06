@@ -1,3 +1,5 @@
+//! Reconcile the held index with a freshly taken FSCTL_ENUM_USN_DATA snapshot.
+//! Counts only, never keeps or prints names: names are compared by hash.
 //! Đối chiếu chỉ mục đang giữ với một lần FSCTL_ENUM_USN_DATA mới chụp.
 //! Chỉ đếm, không giữ hay in tên: tên được so bằng băm.
 
@@ -8,6 +10,7 @@ use crate::bang::{bam, utf16_sang_utf8, MucSo, IDX, SO_HE_THONG};
 use crate::nhat_ky::{tach_lo, TT_THU_MUC};
 use crate::win::*;
 
+/// Snapshot ENUM_USN_DATA for the whole drive (needs drive read access). Returns the list and the time (seconds).
 /// Chụp ENUM_USN_DATA cả ổ (cần quyền đọc ổ). Trả danh sách và thời gian (giây).
 pub fn chup_enum(h: &H) -> Result<(Vec<MucSo>, f64), u32> {
     let t = Instant::now();
@@ -40,6 +43,7 @@ pub struct KetQuaSoKhop {
     pub chung: u64,
     pub chi_chi_muc: u64,
     pub chi_enum: u64,
+    /// In `chi_enum`: system records (< 24) and entries in the $Extend tree (deliberately left out of the index).
     /// Trong `chi_enum`: bản ghi hệ thống (< 24) và mục thuộc cây $Extend (chỉ mục cố ý bỏ).
     pub chi_enum_he_thong: u64,
     pub chi_enum_extend: u64,
@@ -47,26 +51,36 @@ pub struct KetQuaSoKhop {
     pub lech_cha: u64,
     pub lech_ca_hai: u64,
     pub lech_tm: u64,
+    /// ENUM returns a hard link other than the index's primary link, but it is still in the index.
     /// ENUM trả một liên kết cứng khác liên kết chính của chỉ mục nhưng vẫn có trong chỉ mục.
     pub khop_lien_ket_phu: u64,
+    /// Files changed during the snapshot (in the journal between start and finish), not compared.
     /// Tệp đổi trong lúc chụp (có trong nhật ký giữa lúc bắt đầu và lúc xong), không đem ra so.
     pub bo_qua_doi_trong_luc_chup: u64,
+    /// Full hard-link set reconciliation (ENUM gives only one name per record, so
+    /// compared against the raw-read MFT). Source: "mft" or "khong_so".
     /// Đối chiếu đủ tập liên kết cứng (ENUM chỉ cho một tên mỗi bản ghi, nên
     /// so với MFT đọc thô). Nguồn: "mft" hoặc "khong_so".
     pub lk_nguon: String,
+    /// Number of records with >= 2 links (in the index or the MFT) whose link sets were compared.
     /// Số bản ghi có >= 2 liên kết (ở chỉ mục hoặc MFT) đã so tập liên kết.
     pub lk_ban_ghi_so: u64,
     pub lk_ban_ghi_lech: u64,
+    /// Links in the index that the MFT does not have.
     /// Liên kết có trong chỉ mục mà MFT không có.
     pub lk_thua: u64,
+    /// Links in the MFT that the index does not have.
     /// Liên kết có trong MFT mà chỉ mục không có.
     pub lk_thieu: u64,
+    /// Differs from the on-disk MFT but matches the newest record (FSCTL): the disk was not yet written, not counted as a mismatch.
     /// Lệch so với MFT trên đĩa nhưng khớp bản ghi mới nhất (FSCTL): đĩa chưa ghi kịp, không tính lệch.
     pub lk_khop_sau_doc_lai: u64,
     pub lk_bo_qua_doi_trong_luc_chup: u64,
 }
 
 impl KetQuaSoKhop {
+    /// Total real mismatches (excluding what the index deliberately leaves out). Includes
+    /// directory/file mismatches and extra/missing hard links (one record may count several times).
     /// Tổng số lệch thật (không tính phần chỉ mục cố ý bỏ). Gồm cả lệch thư
     /// mục/tệp và liên kết cứng thừa/thiếu (một bản ghi có thể góp nhiều lần).
     pub fn tong_lech(&self) -> u64 {
@@ -81,6 +95,7 @@ impl KetQuaSoKhop {
         }
     }
 
+    /// "key=value" text (no file names).
     /// Văn bản "khoá=giá trị" (không có tên tệp).
     pub fn van_ban(&self) -> String {
         let pt = |n: u64| if self.tong_enum == 0 { 0.0 } else { n as f64 * 100.0 / self.tong_enum as f64 };
@@ -116,6 +131,9 @@ impl KetQuaSoKhop {
     }
 }
 
+/// Compare two lists by file ID. `phu`: the index's secondary hard links.
+/// `bo_qua`: file IDs changed during the snapshot. `trong_extend(cha)`: directory in the
+/// $Extend tree (the index deliberately leaves out everything under this tree).
 /// So hai danh sách theo mã tệp. `phu`: các liên kết cứng phụ của chỉ mục.
 /// `bo_qua`: mã tệp đổi trong lúc chụp. `trong_extend(cha)`: thư mục thuộc cây
 /// $Extend (chỉ mục cố ý bỏ mọi mục dưới cây này).
@@ -180,9 +198,13 @@ pub fn so_sanh(mut cm: Vec<MucSo>, phu: &HashMap<u64, Vec<(u64, u64)>>, mut en: 
     k
 }
 
+/// Link-set mismatch of one record: (file ID, extra count in the index, missing count).
 /// Lệch tập liên kết của một bản ghi: (mã tệp, số thừa trong chỉ mục, số thiếu).
 pub type LechLienKet = (u64, u64, u64);
 
+/// Compare link sets (parent, name hash) by file ID: `cm` from the index, `mft` from the raw
+/// read. A key present on one side but not the other counts as an empty set on the other side.
+/// Returns (records compared, records skipped because they changed during the snapshot, mismatched records).
 /// So tập liên kết (cha, băm tên) theo mã tệp: `cm` của chỉ mục, `mft` đọc
 /// thô. Khoá có ở một bên mà không có ở bên kia coi như tập rỗng ở bên kia.
 /// Trả (số bản ghi đã so, số bỏ qua vì đổi trong lúc chụp, các bản ghi lệch).
@@ -208,6 +230,7 @@ pub fn so_sanh_lien_ket(cm: &HashMap<u64, Vec<(u64, u64)>>, mft: &HashMap<u64, V
     (so, bo, lech)
 }
 
+/// (number of elements of `a` not in `b`, number of elements of `b` not in `a`).
 /// (số phần tử của `a` không có trong `b`, số phần tử của `b` không có trong `a`).
 pub fn hieu_tap(a: &[(u64, u64)], b: &[(u64, u64)]) -> (u64, u64) {
     let thua = a.iter().filter(|x| !b.contains(x)).count() as u64;
@@ -228,11 +251,11 @@ mod kiem_thu {
         let cm = vec![
             m(30, 1, 5, "a", true),
             m(31, 1, 30, "b.txt", false),
-            m(32, 1, 30, "c.txt", false), // chỉ trong chỉ mục
-            m(33, 1, 30, "d.txt", false), // lệch tên
-            m(34, 1, 30, "e.txt", false), // lệch cha
-            m(35, 1, 30, "x.dll", false), // ENUM trả liên kết phụ
-            m(36, 2, 30, "doi.txt", false), // đổi trong lúc chụp
+            m(32, 1, 30, "c.txt", false), // only in the index / chỉ trong chỉ mục
+            m(33, 1, 30, "d.txt", false), // name mismatch / lệch tên
+            m(34, 1, 30, "e.txt", false), // parent mismatch / lệch cha
+            m(35, 1, 30, "x.dll", false), // ENUM returns a secondary link / ENUM trả liên kết phụ
+            m(36, 2, 30, "doi.txt", false), // changed during the snapshot / đổi trong lúc chụp
         ];
         let en = vec![
             m(30, 1, 5, "a", true),
@@ -241,10 +264,10 @@ mod kiem_thu {
             m(34, 1, 5, "e.txt", false),
             m(35, 1, 40, "y.dll", false),
             m(36, 2, 5, "khac.txt", false),
-            m(37, 1, 30, "moi.txt", false), // chỉ trong ENUM
-            m(9, 9, 5, "$Secure", false),   // hệ thống
-            m(50, 1, 11, "$UsnJrnl", false), // dưới $Extend
-            m(51, 1, 40, "000000001234", false), // sâu trong cây $Extend ($Extend\$Deleted)
+            m(37, 1, 30, "moi.txt", false), // only in ENUM / chỉ trong ENUM
+            m(9, 9, 5, "$Secure", false),   // system / hệ thống
+            m(50, 1, 11, "$UsnJrnl", false), // under $Extend / dưới $Extend
+            m(51, 1, 40, "000000001234", false), // deep in the $Extend tree ($Extend\$Deleted) / sâu trong cây $Extend ($Extend\$Deleted)
         ];
         let mut phu = HashMap::new();
         phu.insert((1u64 << 48) | 35, vec![(40u64, bam(b"y.dll"))]);
@@ -283,17 +306,22 @@ mod kiem_thu {
         let f = |idx: u64| (1u64 << 48) | idx;
         let mut cm = HashMap::new();
         let mut mft = HashMap::new();
+        // full match, different order
         // khớp đủ, khác thứ tự
         cm.insert(f(100), vec![l(30, "x.dll"), l(40, "y.dll")]);
         mft.insert(f(100), vec![l(40, "y.dll"), l(30, "x.dll")]);
+        // index missing one link (keeps only the primary link)
         // chỉ mục thiếu một liên kết (chỉ giữ liên kết chính)
         cm.insert(f(101), vec![l(30, "a.dll")]);
         mft.insert(f(101), vec![l(30, "a.dll"), l(41, "a.dll"), l(42, "b.dll")]);
+        // index still has a removed link
         // chỉ mục còn liên kết đã gỡ
         cm.insert(f(102), vec![l(30, "c.dll"), l(43, "c.dll")]);
         mft.insert(f(102), vec![l(30, "c.dll")]);
+        // record no longer in the MFT: every link in the index is extra
         // bản ghi không còn trong MFT: mọi liên kết của chỉ mục là thừa
         cm.insert(f(103), vec![l(30, "d.dll"), l(44, "d.dll")]);
+        // changed during the snapshot: skipped
         // đổi trong lúc chụp: bỏ qua
         cm.insert(f(104), vec![l(30, "e.dll"), l(45, "e.dll")]);
         let bo: HashSet<u64> = [f(104)].into_iter().collect();

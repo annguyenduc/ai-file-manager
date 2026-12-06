@@ -1,3 +1,6 @@
+//! Wires the `DH` callbacks (ui/dieu_huong_tt.slint): tabs (Ctrl+Tab,
+//! Ctrl+number, drag to reorder, middle-click opens a background tab), address bar (dia_chi.rs),
+//! search box filters, keyboard shortcuts panel, full screen, Properties (Alt+Enter).
 //! Nối các lời gọi lại của `DH` (ui/dieu_huong_tt.slint): tab (Ctrl+Tab,
 //! Ctrl+số, kéo đổi chỗ, chuột giữa mở tab nền), ô địa chỉ (dia_chi.rs), bộ
 //! lọc của ô tìm, bảng phím tắt, toàn màn hình, Thuộc tính (Alt+Enter).
@@ -28,6 +31,7 @@ pub fn dat_ten_bo_loc(ui: &CuaSo) {
     dh.set_ten_co(mo_hinh_chu(CoTim::TAT_CA.iter().map(|l| l.ten())));
 }
 
+/// Attaches callbacks and the static models (filter names, keyboard shortcuts panel).
 /// Gắn lời gọi lại và các mô hình tĩnh (tên bộ lọc, bảng phím tắt).
 pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     let dh = ui.global::<DH>();
@@ -63,6 +67,7 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     let b = bo.clone();
     dh.on_mo_muc_tab_nen(move |ten, vi_tri| mo_muc_tab_nen(&b, ten.as_str(), vi_tri.as_str()));
 
+    // ----- Address bar -----
     // ----- Ô địa chỉ -----
     let b = bo.clone();
     dh.on_mo_ds(move |duong, kieu| dia_chi::mo_ds(&b, duong.as_str(), kieu));
@@ -70,6 +75,8 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     dh.on_chon_ds(move |duong, tab_moi| dia_chi::chon_ds(&b, duong.as_str(), tab_moi));
     let b = bo.clone();
     dh.on_sua_dia_chi(move |chu| dia_chi::sua(&b, chu.as_str()));
+    let b = bo.clone();
+    dh.on_menu_dia_chi(move |duong| crate::menu_phai::bam_phai_dia_chi(&b, duong.as_str()));
     let ui_yeu = ui.as_weak();
     dh.on_doi_goi_y(move |buoc| {
         if let Some(ui) = ui_yeu.upgrade() {
@@ -83,6 +90,7 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     let b = bo.clone();
     dh.on_di_toi_goi_y(move |duong| dia_chi::di_toi(&b, duong.as_str()));
 
+    // ----- Search box filters -----
     // ----- Bộ lọc của ô tìm -----
     let ui_yeu = ui.as_weak();
     dh.on_chon_bo_loc(move |nhom, gia_tri| {
@@ -91,6 +99,8 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         let cau = gd.get_loc().to_string();
         let moi = cau_sau_bo_loc(&cau, nhom, gia_tri);
         if moi.trim_end() != cau.trim_end() {
+            // Adds a trailing space: the search box puts the caret at the end (DH.bam_bo_loc),
+            // so further typing starts a new word instead of sticking to the filter just written.
             // Thêm một dấu cách cuối: ô tìm đặt con trỏ ở cuối (DH.bam_bo_loc), gõ
             // tiếp là thêm một từ mới chứ không dính vào bộ lọc vừa ghi.
             let moi = if moi.is_empty() { moi } else { format!("{} ", moi.trim_end()) };
@@ -99,10 +109,12 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         }
     });
 
+    // ----- Other keys -----
     // ----- Phím khác -----
     let ui_yeu = ui.as_weak();
     dh.on_toan_man_hinh(move || {
         if let Some(ui) = ui_yeu.upgrade() {
+            // Self-test mode: the window is off-screen, do not go full screen.
             // Chế độ tự chạy: cửa sổ nằm ngoài màn hình, không phóng ra toàn màn hình.
             if crate::bang_tam::la_noi_bo() {
                 return println!("[dieu_huong] toan_man_hinh (che do tu thu: khong doi)");
@@ -115,6 +127,8 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     dh.on_thuoc_tinh(move || menu_phai::thuoc_tinh(&b));
 }
 
+/// Query after clicking a tile in the "Filter" panel: group 0 Type, 1 Date modified, 2 Size
+/// (clicking the selected tile again clears it); group 3 clears all three groups.
 /// Câu tìm sau khi bấm một ô của bảng "Bộ lọc": nhóm 0 Loại, 1 Ngày sửa, 2 Cỡ
 /// (bấm lại ô đang chọn thì bỏ); nhóm 3 xoá cả ba nhóm.
 pub fn cau_sau_bo_loc(cau: &str, nhom: i32, gia_tri: i32) -> String {
@@ -134,6 +148,7 @@ pub fn cau_sau_bo_loc(cau: &str, nhom: i32, gia_tri: i32) -> String {
     truy_van::dat_nhom(cau, n, khoa)
 }
 
+/// Adds a new tab at the end but stays on the current tab (middle-click on a folder).
 /// Thêm tab mới ở cuối nhưng vẫn ở tab đang xem (chuột giữa vào thư mục).
 pub fn mo_tab_nen(bo: &BoDieuKhien, duong: PathBuf) {
     if duong.as_os_str().is_empty() {
@@ -144,6 +159,7 @@ pub fn mo_tab_nen(bo: &BoDieuKhien, duong: PathBuf) {
     bo.dong_bo();
 }
 
+/// Real path of an item in a pane (like menu_phai::duong_muc).
 /// Đường dẫn thật của một mục trong ngăn (như menu_phai::duong_muc).
 fn duong_muc(thu_muc: &Path, m: &loi::MucTep) -> Option<PathBuf> {
     match &m.phu {
@@ -154,6 +170,9 @@ fn duong_muc(thu_muc: &Path, m: &loi::MucTep) -> Option<PathBuf> {
     }
 }
 
+/// Middle-click on a row / tile (list, grid, Home, This PC): the row only knows
+/// the displayed name and location, so look the item up in the active pane, then the other one.
+/// Only folders (and drives) open a background tab.
 /// Chuột giữa vào một hàng / ô (danh sách, lưới, Trang chủ, Máy này): hàng chỉ
 /// biết tên và vị trí hiện ra, nên tìm mục đó ở ngăn hoạt động rồi ngăn kia.
 /// Chỉ thư mục (và ổ đĩa) mới mở tab nền.
@@ -178,6 +197,7 @@ fn mo_muc_tab_nen(bo: &BoDieuKhien, ten: &str, vi_tri: &str) {
     };
     let duong = match tim_thay {
         Some(d) => d,
+        // Whole-PC search results: the row carries its parent folder.
         // Kết quả tìm cả máy: hàng có thư mục chứa.
         None if !vi_tri.is_empty() => Some(Path::new(vi_tri).join(ten)).filter(|d| d.is_dir()),
         None => None,
@@ -187,6 +207,8 @@ fn mo_muc_tab_nen(bo: &BoDieuKhien, ten: &str, vi_tri: &str) {
     }
 }
 
+/// Called from `BoDieuKhien::dong_bo`: full paths of the tabs (hover tooltips),
+/// the selected group of the "Filter" panel according to the search box text.
 /// Gọi từ `BoDieuKhien::dong_bo`: đường dẫn đủ của các tab (gợi ý khi rê chuột),
 /// nhóm đang chọn của bảng "Bộ lọc" theo chữ ở ô tìm.
 pub fn dong_bo(ui: &CuaSo, trang_thai: &TrangThai) {
@@ -220,6 +242,7 @@ mod kiem_thu {
     #[test]
     fn bang_bo_loc_sua_cau_tim() {
         assert_eq!(cau_sau_bo_loc("bao cao", 0, 2), "bao cao kind:anh");
+        // Clicking the selected tile again: clears it.
         // Bấm lại ô đang chọn: bỏ.
         assert_eq!(cau_sau_bo_loc("bao cao kind:anh", 0, 2), "bao cao");
         assert_eq!(cau_sau_bo_loc("bao kind:anh", 0, 1), "bao kind:tai_lieu");

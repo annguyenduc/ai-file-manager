@@ -1,3 +1,5 @@
+//! Two processes open the same store and write at once: the store is not corrupted, no rows are lost.
+//! The child process is the test executable itself, running only the `con_ghi` function (skipped in normal runs).
 //! Hai tiến trình cùng mở một kho và cùng ghi: kho không hỏng, không mất dòng.
 //! Tiến trình con là chính tệp chạy kiểm thử, chạy riêng hàm `con_ghi` (bị bỏ qua khi chạy thường).
 use super::mau::*;
@@ -48,6 +50,8 @@ fn hai_tien_trinh_cung_ghi() {
     }
 }
 
+/// A child process's work: request 50 images at two sizes (overlapping with the other process)
+/// and raw-write 300 rows of its own, at the same time.
 /// Phần việc của một tiến trình con: xin 50 ảnh ở hai cỡ (trùng với tiến trình kia)
 /// và ghi thô 300 dòng riêng, cùng lúc.
 #[test]
@@ -61,6 +65,7 @@ fn con_ghi() {
     let tep: Vec<_> = (0..SO_ANH).map(|i| d.join(format!("t{i:02}.jpg"))).collect();
     kho.yeu_cau(&tep, 96, UuTien::Cao);
     kho.yeu_cau(&tep, 256, UuTien::Cao);
+    // A valid JPEG used as data for the raw-written rows.
     // Một JPEG hợp lệ dùng làm dữ liệu cho các dòng ghi thô.
     let mau = d.join("t00.jpg");
     let du = std::fs::read(&mau).unwrap();

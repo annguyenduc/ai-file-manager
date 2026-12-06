@@ -1,3 +1,5 @@
+# Library for creating and storing thumbnails for the file manager (Windows 11).
+# Member of the `ung_dung` workspace (release profile set in the root Cargo.toml).
 # Thư viện tạo và lưu hình thu nhỏ cho trình quản lý tệp (Windows 11).
 # Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
 [package]

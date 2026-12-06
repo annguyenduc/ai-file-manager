@@ -1,3 +1,19 @@
+//! Whole-PC search (crate `tim`): the second mode of the search box.
+//!
+//! - The index is opened only when the user first switches to "Whole PC" in the session
+//!   (not opened at startup). The first time on a drive it must build the index (drive C:
+//!   about 15 seconds): the left pane shows progress, then searches again automatically.
+//! - Defaults to drive C: only; other drives are enabled in the settings panel (saved in `cai_dat.txt`
+//!   in the data folder). The `--goc-tim` flag overrides settings (for testing on one folder).
+//! - Results show in the left pane, with an extra "Location" column. Opening a result: a file goes
+//!   to its containing folder with the file preselected; a folder opens that folder.
+//! - Fast index: if the elevated process `quanlytep_chimuc.exe` (installed by the
+//!   installer, run by a logon task) answers over a named pipe, the C: drive part
+//!   is searched through it (`tim::ong_chi_muc`) and the normal-privilege index only handles the other
+//!   drives. If it is absent, not ready or fails midway, quietly fall back to the
+//!   normal-privilege index as before. All pipe queries run on a background thread; only
+//!   one search runs at a time, queries typed meanwhile wait their turn (only the newest).
+//!   Status shows in the drive menu and the status bar.
 //! Tìm cả máy (crate `tim`): chế độ thứ hai của ô tìm.
 //!
 //! - Chỉ mục chỉ mở khi người dùng chuyển sang "Cả máy" lần đầu trong phiên
@@ -27,17 +43,23 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tim::{CauHinh, ChiMuc, TrangThai};
 
+/// Maximum number of results shown.
 /// Số kết quả tối đa hiện ra.
 const GIOI_HAN: usize = 300;
+/// How long after typing stops before searching.
 /// Gõ xong bao lâu thì tìm.
 const CHO_GO: Duration = Duration::from_millis(120);
+/// Polling interval for indexing progress.
 /// Chu kỳ xem tiến độ lập chỉ mục.
 const CHU_KY_THEO_DOI: Duration = Duration::from_millis(250);
+/// Interval for re-querying the fast index while it is not ready (in Whole PC mode).
 /// Chu kỳ hỏi lại chỉ mục nhanh khi nó chưa sẵn sàng (đang ở chế độ Cả máy).
 const CHU_KY_HOI_NHANH: Duration = Duration::from_secs(5);
+/// Drive indexed by the fast index (the task runs `--o C:`).
 /// Ổ mà chỉ mục nhanh lập (tác vụ chạy `--o C:`).
 const O_NHANH: &str = "C:";
 
+/// Fast index (elevated process) as of the last query.
 /// Chỉ mục nhanh (tiến trình quyền cao) theo lần hỏi gần nhất.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Nhanh {
@@ -58,6 +80,7 @@ impl Nhanh {
         }
     }
 
+    /// Text for the drive menu.
     /// Câu cho bảng chọn ổ.
     fn cau_bang(self) -> String {
         let them = match self {
@@ -70,6 +93,7 @@ impl Nhanh {
     }
 }
 
+/// Reads the fast index's status reply.
 /// Đọc trả lời trạng thái của chỉ mục nhanh.
 fn nhanh_tu_trang_thai(tl: Result<String, tim::ong_chi_muc::LoiKhach>) -> Nhanh {
     match tl {
@@ -79,6 +103,7 @@ fn nhanh_tu_trang_thai(tl: Result<String, tim::ong_chi_muc::LoiKhach>) -> Nhanh 
     }
 }
 
+/// A search via the fast index failed: if not ready, "building", otherwise "unavailable".
 /// Lần tìm qua chỉ mục nhanh hỏng: chưa sẵn sàng thì "đang lập", còn lại là "không có".
 fn nhanh_tu_loi(e: &tim::ong_chi_muc::LoiKhach) -> Nhanh {
     use tim::ong_chi_muc::{giao_thuc::Ma, LoiKhach};
@@ -88,12 +113,15 @@ fn nhanh_tu_loi(e: &tim::ong_chi_muc::LoiKhach) -> Nhanh {
     }
 }
 
+/// The path is on the fast index's drive.
 /// Đường dẫn nằm trên ổ của chỉ mục nhanh.
 fn tren_o_nhanh(p: &Path) -> bool {
     let s = p.to_string_lossy();
     s.get(..2).is_some_and(|o| o.eq_ignore_ascii_case(O_NHANH))
 }
 
+/// Merges results: the C: drive part from the fast index, then other drives from the
+/// normal-privilege index (dropping its C: part if any). Returns (items, total matches, whether the fast index was used).
 /// Gộp kết quả: phần ổ C: của chỉ mục nhanh, rồi các ổ khác của chỉ mục
 /// quyền thường (bỏ phần ổ C: của nó nếu có). Trả (mục, tổng số khớp, có dùng chỉ mục nhanh).
 fn gop(nhanh: Option<tim::KetQuaTim>, thuong: Option<tim::KetQuaTim>, thuong_co_c: bool, gioi_han: usize) -> (Vec<tim::MucTimThay>, usize, bool) {
@@ -113,6 +141,7 @@ fn gop(nhanh: Option<tim::KetQuaTim>, thuong: Option<tim::KetQuaTim>, thuong_co_
     }
 }
 
+/// A result with its attributes read.
 /// Một kết quả đã đọc thuộc tính.
 pub struct KetQuaMuc {
     pub duong_dan: PathBuf,
@@ -120,26 +149,32 @@ pub struct KetQuaMuc {
     pub vi_tri: String,
 }
 
+/// Measurements for self-measure mode.
 /// Số đo cho chế độ tự đo.
 #[derive(Default, Clone)]
 pub struct SoDo {
+    /// Memory (working set, private) right before and after opening the index, and when the index is ready.
     /// Bộ nhớ (working set, private) ngay trước và sau khi mở chỉ mục, và lúc chỉ mục sẵn sàng.
     pub ram_truoc: Option<(usize, usize)>,
     pub ram_sau_mo: Option<(usize, usize)>,
     pub ram_san_sang: Option<(usize, usize)>,
+    /// Time from opening until searchable.
     /// Thời gian từ lúc mở tới lúc tìm được.
     pub ms_san_sang: Option<f64>,
+    /// Last search: time in the index, time for the whole job (including reading attributes), result count, total matches.
     /// Lần tìm gần nhất: thời gian trong chỉ mục, thời gian cả việc (kể cả đọc thuộc tính), số kết quả, tổng số khớp.
     pub ms_tim: f64,
     pub ms_ca_viec: f64,
     pub so_ket_qua: usize,
     pub tong_so: usize,
+    /// Number of completed searches.
     /// Số lần tìm đã xong.
     pub so_lan: u64,
 }
 
 #[derive(Default)]
 struct TrangThaiTim {
+    /// The search box is in Whole PC mode.
     /// Ô tìm đang ở chế độ Cả máy.
     bat: bool,
     truy_van: String,
@@ -148,30 +183,41 @@ struct TrangThaiTim {
     chon: Option<usize>,
     chi_muc: Option<Arc<ChiMuc>>,
     mo_luc: Option<Instant>,
+    /// Incremented on each query change; stale results arriving late are dropped.
     /// Tăng mỗi lần đổi câu tìm; kết quả cũ về muộn thì bỏ.
     the_he: u64,
+    /// Test roots from `--goc-tim` (instead of the drives in settings).
     /// Gốc thử từ `--goc-tim` (thay cho ổ trong cài đặt).
     goc_thu: Vec<PathBuf>,
+    /// Drives enabled for search (e.g. "C:").
     /// Ổ đã bật để tìm (ví dụ "C:").
     o_bat: Vec<String>,
+    /// All fixed drives of the machine.
     /// Mọi ổ cố định của máy.
     tat_ca_o: Vec<String>,
+    /// Index progress or error message (empty when searchable).
     /// Câu tiến độ hoặc lỗi của chỉ mục (trống khi tìm được).
     cau_chi_muc: String,
     dang_tim: bool,
     so_do: SoDo,
+    /// Fast index as of the last query.
     /// Chỉ mục nhanh theo lần hỏi gần nhất.
     nhanh: Nhanh,
     dang_hoi_nhanh: bool,
+    /// Wait for the first fast index query to finish before opening the normal-privilege index.
     /// Chờ lần hỏi chỉ mục nhanh đầu tiên xong mới mở chỉ mục quyền thường.
     cho_mo: bool,
+    /// The normal-privilege index has been opened (or deemed unnecessary) in this session.
     /// Đã mở chỉ mục quyền thường (hoặc đã quyết không cần) trong phiên này.
     da_mo: bool,
+    /// Roots handled by the normal-privilege index.
     /// Các gốc chỉ mục quyền thường đang lo.
     goc_mo: Vec<PathBuf>,
+    /// A search is running on a background thread; `tim_lai`: a new query is waiting its turn.
     /// Một lần tìm đang chạy ở luồng nền; `tim_lai`: có câu mới chờ lượt.
     luong_dang_tim: bool,
     tim_lai: bool,
+    /// The results shown include a part from the fast index.
     /// Kết quả đang hiện có phần lấy từ chỉ mục nhanh.
     tu_nhanh: bool,
 }
@@ -185,6 +231,7 @@ thread_local! {
     static O_GD: Rc<VecModel<OTimGD>> = Rc::new(VecModel::default());
 }
 
+/// Result model for Slint: reads directly from the search state.
 /// Mô hình kết quả cho Slint: đọc thẳng từ trạng thái tìm.
 pub struct MoHinhTim {
     bao: ModelNotify,
@@ -207,7 +254,7 @@ impl Model for MoHinhTim {
                 ngay: dinh_dang::ngay_sua_muc(muc).into(),
                 loai: muc.loai.as_str().into(),
                 kich_thuoc: dinh_dang::kich_thuoc_muc(muc).into(),
-                bieu_tuong: bieu_tuong_tep::theo_muc(&muc.ten, muc.la_thu_muc, false),
+                bieu_tuong: bieu_tuong_tep::cua_muc(&kq.duong_dan, muc, false),
                 vi_tri: kq.vi_tri.as_str().into(),
                 chon: t.chon == Some(hang),
                 ..Default::default()
@@ -224,6 +271,7 @@ fn dat_lai_mo_hinh() {
     MO_HINH.with(|m| m.bao.reset());
 }
 
+/// Binds the model, reads the drive settings. Called at startup (does not open the index).
 /// Gắn mô hình, đọc cài đặt ổ đĩa. Gọi lúc khởi động (không mở chỉ mục).
 pub fn khoi_tao(ui: &CuaSo, goc_thu: Vec<PathBuf>) {
     let gd = ui.global::<GD>();
@@ -239,11 +287,13 @@ pub fn khoi_tao(ui: &CuaSo, goc_thu: Vec<PathBuf>) {
     nap_o_dia();
 }
 
+/// Whether in Whole PC mode (so the search box shows the right text).
 /// Đang ở chế độ Cả máy không (để ô tìm hiện đúng câu).
 pub fn bat() -> bool {
     TT.with(|t| t.borrow().bat)
 }
 
+/// The query being typed in Whole PC mode.
 /// Câu tìm đang gõ khi ở chế độ Cả máy.
 pub fn truy_van() -> Option<String> {
     TT.with(|t| {
@@ -252,6 +302,7 @@ pub fn truy_van() -> Option<String> {
     })
 }
 
+/// The left pane is showing search results.
 /// Ngăn trái đang hiện kết quả tìm.
 pub fn dang_hien() -> bool {
     TT.with(|t| {
@@ -264,17 +315,21 @@ pub fn so_do() -> SoDo {
     TT.with(|t| t.borrow().so_do.clone())
 }
 
+/// Current index progress message (empty means searchable).
 /// Câu tiến độ chỉ mục hiện tại (trống là tìm được).
 pub fn cau_chi_muc() -> String {
     TT.with(|t| t.borrow().cau_chi_muc.clone())
 }
 
+/// The normal-privilege index if opened in this session (the "Folder" search box reuses it for
+/// folders inside one of its roots; see `tim_thu_muc.rs`).
 /// Chỉ mục quyền thường nếu đã mở trong phiên (ô tìm "Thư mục" dùng lại cho
 /// thư mục nằm trong một gốc của nó; xem `tim_thu_muc.rs`).
 pub fn chi_muc_dang_mo() -> Option<Arc<ChiMuc>> {
     TT.with(|t| t.borrow().chi_muc.clone())
 }
 
+/// Combined index status, if opened.
 /// Trạng thái gộp của chỉ mục, nếu đã mở.
 pub fn trang_thai_chi_muc() -> Option<TrangThai> {
     let cm = TT.with(|t| t.borrow().chi_muc.clone())?;
@@ -283,6 +338,7 @@ pub fn trang_thai_chi_muc() -> Option<TrangThai> {
     Some(tt)
 }
 
+/// Records the time and memory when the index first becomes searchable (once).
 /// Ghi thời gian và bộ nhớ lúc chỉ mục vừa tìm được (một lần).
 fn ghi_luc_san_sang(tt: &TrangThai) {
     if !tt.tim_duoc() {
@@ -297,6 +353,7 @@ fn ghi_luc_san_sang(tt: &TrangThai) {
     });
 }
 
+/// Whether the current query has finished searching (for self-measure mode to wait).
 /// Đã tìm xong câu hiện tại chưa (để chế độ tự đo chờ).
 pub fn xong() -> bool {
     TT.with(|t| {
@@ -305,6 +362,7 @@ pub fn xong() -> bool {
     })
 }
 
+/// Switches the search box mode: Folder (filter) ⇄ Whole PC.
 /// Đổi chế độ ô tìm: Thư mục (lọc) ⇄ Cả máy.
 pub fn doi_che_do(bo: &BoDieuKhien) {
     let bat = TT.with(|t| {
@@ -317,6 +375,7 @@ pub fn doi_che_do(bo: &BoDieuKhien) {
         t.bat
     });
     if bat {
+        // Clear the open folder's filter: the search box is now the whole-PC search box.
         // Bỏ lọc của thư mục đang mở: ô tìm giờ là ô tìm cả máy.
         bo.sua(|t| t.ngan_hd_mut().dat_loc(""));
         bo.dat_lai_hang_hd();
@@ -330,6 +389,7 @@ pub fn doi_che_do(bo: &BoDieuKhien) {
     bo.dong_bo();
 }
 
+/// Roots to index: test roots if any, otherwise the enabled drives.
 /// Các gốc sẽ lập chỉ mục: gốc thử nếu có, không thì các ổ đã bật.
 fn cac_goc(t: &TrangThaiTim) -> Vec<PathBuf> {
     if !t.goc_thu.is_empty() {
@@ -338,11 +398,13 @@ fn cac_goc(t: &TrangThaiTim) -> Vec<PathBuf> {
     t.o_bat.iter().map(PathBuf::from).collect()
 }
 
+/// Whether the C: part can go through the fast index (searching drives, not test roots, C: enabled).
 /// Phần ổ C: đi qua chỉ mục nhanh được không (tìm trên ổ, không phải gốc thử, ổ C: đang bật).
 fn dung_nhanh_duoc(t: &TrangThaiTim) -> bool {
     t.goc_thu.is_empty() && t.o_bat.iter().any(|o| o.eq_ignore_ascii_case(O_NHANH))
 }
 
+/// Queries the fast index status on a background thread (one query at a time).
 /// Hỏi trạng thái chỉ mục nhanh ở luồng nền (một lần hỏi một lúc).
 fn hoi_nhanh() {
     let duoc = TT.with(|t| {
@@ -361,6 +423,8 @@ fn hoi_nhanh() {
     }
 }
 
+/// Timer in Whole PC mode: re-query only while the fast index is not ready
+/// (once ready, a search error will report it if it goes away).
 /// Hẹn giờ ở chế độ Cả máy: chỉ hỏi lại khi chỉ mục nhanh chưa sẵn sàng
 /// (đã sẵn sàng thì lỗi lúc tìm sẽ báo nếu nó mất).
 fn hoi_nhanh_dinh_ky() {
@@ -369,6 +433,7 @@ fn hoi_nhanh_dinh_ky() {
     }
 }
 
+/// A fast index query result arrived (UI thread).
 /// Có kết quả hỏi chỉ mục nhanh (luồng giao diện).
 fn nhan_nhanh(n: Nhanh) {
     let (cu, cho_mo) = TT.with(|t| {
@@ -386,6 +451,8 @@ fn nhan_nhanh(n: Nhanh) {
     }
 }
 
+/// Applies a new fast index status: shows it in the UI; if lost, reopen the
+/// normal-privilege index for the whole C: drive; if just ready, re-run the typed query.
 /// Áp trạng thái chỉ mục nhanh mới: hiện lên giao diện; mất thì mở lại chỉ
 /// mục quyền thường cho cả ổ C:; vừa sẵn sàng thì tìm lại câu đang gõ.
 fn dat_nhanh(n: Nhanh, cu: Nhanh) {
@@ -407,6 +474,7 @@ fn dat_nhanh(n: Nhanh, cu: Nhanh) {
         chay_tim();
     }
     if n != Nhanh::SanSang && TT.with(|t| t.borrow().bat) {
+        // Not ready: the re-query timer is running (restart it if stopped).
         // Chưa sẵn sàng: hẹn giờ hỏi lại đang chạy (bật lại nếu đã dừng).
         HEN_NHANH.with(|h| {
             if !h.running() {
@@ -416,6 +484,7 @@ fn dat_nhanh(n: Nhanh, cu: Nhanh) {
     }
 }
 
+/// Closes the open normal-privilege index (in the background) then reopens it for the current roots.
 /// Đóng chỉ mục quyền thường đang mở (ở nền) rồi mở lại theo các gốc hiện tại.
 fn mo_lai_chi_muc(bo: &BoDieuKhien) {
     let cu = TT.with(|t| {
@@ -426,6 +495,7 @@ fn mo_lai_chi_muc(bo: &BoDieuKhien) {
         t.chi_muc.take()
     });
     if let Some(cu) = cu {
+        // Saving to disk may take a moment.
         // Lưu xuống đĩa có thể mất một chút.
         std::thread::spawn(move || cu.dong());
     }
@@ -442,6 +512,7 @@ fn mo_chi_muc_neu_chua(bo: &BoDieuKhien) {
         if t.da_mo || t.chi_muc.is_some() {
             return (true, false);
         }
+        // First time: learn whether the fast index exists before opening (to avoid indexing C: twice).
         // Lần đầu: biết chỉ mục nhanh có không đã rồi mới mở (để khỏi lập ổ C: hai lần).
         let cho = dung_nhanh_duoc(&t) && t.nhanh == Nhanh::ChuaHoi;
         t.cho_mo |= cho;
@@ -457,6 +528,7 @@ fn mo_chi_muc_neu_chua(bo: &BoDieuKhien) {
     mo_chi_muc_that(bo);
 }
 
+/// Opens the normal-privilege index for the needed roots (skipping C: when the fast index is ready).
 /// Mở chỉ mục quyền thường cho các gốc cần (bỏ ổ C: khi chỉ mục nhanh sẵn sàng).
 fn mo_chi_muc_that(bo: &BoDieuKhien) {
     if TT.with(|t| {
@@ -479,6 +551,7 @@ fn mo_chi_muc_that(bo: &BoDieuKhien) {
     }
     let goc: Vec<PathBuf> = goc.into_iter().filter(|g| !(bo_c && tren_o_nhanh(g))).collect();
     if goc.is_empty() {
+        // Only C: and the fast index is ready: the normal-privilege index is not needed.
         // Chỉ ổ C: và chỉ mục nhanh đã sẵn sàng: không cần chỉ mục quyền thường.
         TT.with(|t| t.borrow_mut().da_mo = true);
         chay_tim();
@@ -537,17 +610,21 @@ mod kiem_thu {
 
     #[test]
     fn gop_ket_qua_nhanh_va_thuong() {
+        // The fast index handles C:, the normal index (without C:) handles D:.
         // Chỉ mục nhanh lo ổ C:, chỉ mục thường (không có C:) lo ổ D:.
         let (m, tong, nhanh) = gop(Some(kq(&[r"C:\a.txt"], 5)), Some(kq(&[r"D:\b.txt"], 2)), false, 300);
         assert_eq!((m.len(), tong, nhanh), (2, 7, true));
+        // The normal index still has C: (opened while the fast index was not ready): drop its C: part.
         // Chỉ mục thường vẫn còn ổ C: (mở lúc chỉ mục nhanh chưa sẵn sàng): bỏ phần C: của nó.
         let (m, tong, _) = gop(Some(kq(&[r"C:\a.txt"], 1)), Some(kq(&[r"c:\a.txt", r"D:\b.txt"], 2)), true, 300);
         assert_eq!(m.iter().map(|x| x.duong_dan.to_string_lossy().into_owned()).collect::<Vec<_>>(), vec![r"C:\a.txt", r"D:\b.txt"]);
         assert_eq!(tong, 2);
+        // No fast index: as before.
         // Không có chỉ mục nhanh: như cũ.
         let (m, tong, nhanh) = gop(None, Some(kq(&[r"C:\a.txt"], 9)), true, 300);
         assert_eq!((m.len(), tong, nhanh), (1, 9, false));
         assert_eq!(gop(None, None, false, 300).1, 0);
+        // Item count limit.
         // Giới hạn số mục.
         assert_eq!(gop(Some(kq(&[r"C:\1", r"C:\2"], 2)), Some(kq(&[r"D:\3"], 1)), false, 2).0.len(), 2);
     }
@@ -570,11 +647,13 @@ mod kiem_thu {
         let goc = PathBuf::from(r"C:\a\thu_nghiem");
         let tep = Path::new(r"C:\a\thu_nghiem\du_an\x.docx");
         assert_eq!(vi_tri(tep, std::slice::from_ref(&goc)), r"thu_nghiem\du_an");
+        // No test roots (searching drives): the full containing folder path.
         // Không có gốc thử (tìm trên ổ): cả đường dẫn thư mục chứa.
         assert_eq!(vi_tri(tep, &[]), r"C:\a\thu_nghiem\du_an");
     }
 }
 
+/// Number with dot thousands separators: 1.234.567.
 /// Số có dấu chấm ngăn nhóm nghìn: 1.234.567.
 fn so_nhom_nghin(so: u64) -> String {
     let chu = so.to_string();
@@ -591,6 +670,7 @@ fn so_nhom_nghin(so: u64) -> String {
     ra
 }
 
+/// Reads index progress; once searchable, re-run the typed query.
 /// Đọc tiến độ chỉ mục; vừa tìm được thì tìm lại câu đang gõ.
 fn theo_doi(bo: &BoDieuKhien) {
     let Some(cm) = TT.with(|t| t.borrow().chi_muc.clone()) else { return };
@@ -620,12 +700,14 @@ fn theo_doi(bo: &BoDieuKhien) {
     if vua_xong {
         bo.dong_bo();
     }
+    // Searchable and nothing left to watch: stop the timer (the index updates itself in the background).
     // Đã tìm được và không còn gì để theo dõi thì thôi hẹn giờ (chỉ mục tự cập nhật ở nền).
     if tt.tim_duoc() || matches!(tt, TrangThai::Loi(_) | TrangThai::DaDong) {
         HEN_THEO_DOI.with(|h| h.stop());
     }
 }
 
+/// The user types in the search box in Whole PC mode.
 /// Người dùng gõ vào ô tìm ở chế độ Cả máy.
 pub fn dat_truy_van(bo: &BoDieuKhien, van_ban: &str) {
     TT.with(|t| {
@@ -641,6 +723,7 @@ pub fn dat_truy_van(bo: &BoDieuKhien, van_ban: &str) {
     if van_ban.trim().is_empty() {
         dat_lai_mo_hinh();
     } else {
+        // Results show in the left pane.
         // Kết quả hiện ở ngăn trái.
         bo.sua(|t| t.kich_hoat_ngan(0));
         HEN_GO.with(|h| h.start(TimerMode::SingleShot, CHO_GO, chay_tim));
@@ -648,6 +731,8 @@ pub fn dat_truy_van(bo: &BoDieuKhien, van_ban: &str) {
     bo.dong_bo();
 }
 
+/// Searches the current query on a background thread; results return to the UI thread. Only one
+/// search runs at a time; queries typed meanwhile wait their turn (only the newest is searched).
 /// Tìm câu hiện tại ở luồng nền; kết quả về luồng giao diện. Mỗi lúc chỉ một
 /// lần tìm chạy; câu gõ thêm trong lúc đó chờ lượt (chỉ câu mới nhất được tìm).
 fn chay_tim() {
@@ -694,6 +779,7 @@ fn chay_tim() {
     });
 }
 
+/// Reads a result's attributes into a `MucTep` (files that have disappeared are skipped).
 /// Đọc thuộc tính một kết quả thành `MucTep` (tệp đã mất thì bỏ).
 fn doc_muc(duong: &Path, la_thu_muc: bool, goc_thu: &[PathBuf]) -> Option<KetQuaMuc> {
     let ten = duong.file_name()?.to_string_lossy().into_owned();
@@ -710,6 +796,8 @@ fn doc_muc(duong: &Path, la_thu_muc: bool, goc_thu: &[PathBuf]) -> Option<KetQua
     Some(KetQuaMuc { vi_tri: vi_tri(duong, goc_thu), duong_dan: duong.to_path_buf(), muc })
 }
 
+/// "Location" column: the item's containing folder. When searching a (test) root folder, only
+/// show the part starting from the root's parent folder, without revealing the path above it.
 /// Cột "Vị trí": thư mục chứa mục. Khi tìm trên một thư mục gốc (thử), chỉ
 /// hiện phần tính từ thư mục cha của gốc, không lộ đường dẫn phía trên.
 fn vi_tri(duong: &Path, goc_thu: &[PathBuf]) -> String {
@@ -732,6 +820,7 @@ fn nhan(the_he: u64, ds: Vec<KetQuaMuc>, tong_so: usize, ms_tim: f64, ms_ca_viec
         std::mem::take(&mut t.tim_lai) || t.the_he != the_he
     });
     if let Some(n) = loi_nhanh {
+        // The fast index failed midway: fall back to the normal-privilege index (no error shown).
         // Chỉ mục nhanh hỏng giữa chừng: quay về chỉ mục quyền thường (không báo lỗi).
         let cu = TT.with(|t| t.borrow().nhanh);
         dat_nhanh(n, cu);
@@ -767,6 +856,7 @@ fn nhan(the_he: u64, ds: Vec<KetQuaMuc>, tong_so: usize, ms_tim: f64, ms_ca_viec
     }
 }
 
+/// Closes the index (on exit): saves and stops the background thread.
 /// Đóng chỉ mục (lúc thoát): lưu và dừng luồng nền.
 pub fn dong() {
     HEN_THEO_DOI.with(|h| h.stop());
@@ -777,8 +867,10 @@ pub fn dong() {
     }
 }
 
+// ----- Select, open results -----
 // ----- Chọn, mở kết quả -----
 
+/// Changes the selected row of the search results and reports both rows (old, new) to the list to redraw.
 /// Đổi hàng chọn của kết quả tìm và báo hai hàng (cũ, mới) cho danh sách vẽ lại.
 fn dat_chon_tim(moi: Option<usize>) {
     let cu = TT.with(|t| std::mem::replace(&mut t.borrow_mut().chon, moi));
@@ -814,6 +906,8 @@ pub fn doi_chon(buoc: isize) {
     }
 }
 
+/// Path and is-folder flag of a result (the selected row if `None`),
+/// for the context menu (src/menu_phai.rs).
 /// Đường dẫn và có phải thư mục không của một kết quả (hàng đang chọn nếu `None`),
 /// cho bảng chọn chuột phải (src/menu_phai.rs).
 pub fn duong_ket_qua(hang: Option<usize>) -> Option<(PathBuf, bool)> {
@@ -824,6 +918,7 @@ pub fn duong_ket_qua(hang: Option<usize>) -> Option<(PathBuf, bool)> {
     })
 }
 
+/// Opens a result: a file goes to its containing folder with it preselected, a folder is entered.
 /// Mở một kết quả: tệp thì tới thư mục chứa nó và chọn sẵn, thư mục thì vào.
 pub fn mo(bo: &BoDieuKhien, hang: Option<usize>) {
     let dich = TT.with(|t| {
@@ -854,8 +949,10 @@ pub fn mo(bo: &BoDieuKhien, hang: Option<usize>) {
     bo.dong_bo();
 }
 
+// ----- Sync to the UI -----
 // ----- Đồng bộ sang giao diện -----
 
+/// State of the results pane.
 /// Trạng thái ngăn kết quả.
 pub fn ngan_gd() -> NganGD {
     TT.with(|t| {
@@ -883,6 +980,7 @@ pub fn ngan_gd() -> NganGD {
     })
 }
 
+/// Status bar line while results are shown.
 /// Dòng thanh trạng thái khi đang hiện kết quả.
 pub fn dong_trang_thai() -> Vec<SharedString> {
     TT.with(|t| {
@@ -905,6 +1003,7 @@ pub fn dong_trang_thai() -> Vec<SharedString> {
     })
 }
 
+/// "Preview" pane for the selected result.
 /// Khung "Xem trước" cho kết quả đang chọn.
 pub fn xem_truoc() -> Option<XemTruocGD> {
     TT.with(|t| {
@@ -919,7 +1018,7 @@ pub fn xem_truoc() -> Option<XemTruocGD> {
             loai: muc.loai.as_str().into(),
             kich_thuoc: dinh_dang::kich_thuoc_muc(muc).into(),
             ngay: dinh_dang::ngay_sua_muc(muc).into(),
-            bieu_tuong: bieu_tuong_tep::theo_muc(&muc.ten, muc.la_thu_muc, true),
+            bieu_tuong: bieu_tuong_tep::cua_muc(&kq.duong_dan, muc, true),
             hinh,
             co_hinh,
             chu_hinh: chu_hinh.into(),
@@ -928,8 +1027,10 @@ pub fn xem_truoc() -> Option<XemTruocGD> {
     })
 }
 
+// ----- Drive settings -----
 // ----- Cài đặt ổ đĩa -----
 
+/// Drive list for the settings panel (re-read each time the panel opens).
 /// Danh sách ổ cho bảng cài đặt (đọc lại mỗi lần mở bảng).
 pub fn nap_o_dia() {
     let tat_ca = tim::cac_o_co_dinh();
@@ -941,6 +1042,7 @@ pub fn nap_o_dia() {
     O_GD.with(|m| m.set_vec(ds));
 }
 
+/// Toggles a drive; saves settings; if the index is open, reopens it with the new drives.
 /// Bật tắt một ổ; lưu cài đặt; chỉ mục đang mở thì mở lại với các ổ mới.
 pub fn bat_tat_o(bo: &BoDieuKhien, vi_tri: usize) {
     let doi = TT.with(|t| {
@@ -959,6 +1061,7 @@ pub fn bat_tat_o(bo: &BoDieuKhien, vi_tri: usize) {
         bo.bao(&loi::trf!("Couldn't save the setting: {e}", "Chưa lưu được cài đặt: {e}"));
     }
     nap_o_dia();
+    // With test roots (--goc-tim), drive settings do not change the index in use.
     // Gốc thử (--goc-tim) thì cài đặt ổ không đổi chỉ mục đang dùng.
     let mo_lai = TT.with(|t| {
         let t = t.borrow();

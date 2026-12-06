@@ -1,5 +1,8 @@
+//! Time the core's listing plus sorting (no UI).
 //! Đo thời gian liệt kê cộng sắp xếp của lõi (không giao diện).
 //!
+//! Usage: `cargo run --release -p loi --example do_liet_ke -- <directory> [runs]`
+//! Prints only the entry count and time, never any file name.
 //! Dùng: `cargo run --release -p loi --example do_liet_ke -- <thư mục> [số lần]`
 //! Chỉ in số mục và thời gian, không in tên tệp nào.
 

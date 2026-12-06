@@ -1,3 +1,5 @@
+//! Asks Windows for icons by file type and converts HICON to RGBA pixels.
+//! Can run on a background thread (that thread must call CoInitializeEx first).
 //! Hỏi Windows biểu tượng theo loại tệp và chuyển HICON ra điểm ảnh RGBA.
 //! Chạy được trên luồng nền (luồng đó phải gọi CoInitializeEx trước).
 
@@ -14,6 +16,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICO
 
 pub type DiemAnh = SharedPixelBuffer<Rgba8Pixel>;
 
+/// Icon for a fake name carrying the right extension (`duoi` empty: file without
+/// extension). The USEFILEATTRIBUTES flag means Windows does not touch the disk.
 /// Biểu tượng cho một tên giả mang đúng đuôi tệp (`duoi` trống: tệp không
 /// đuôi). Cờ USEFILEATTRIBUTES nghĩa là Windows không chạm tới đĩa.
 pub fn lay(duoi: &str, la_thu_muc: bool, lon: bool) -> Option<DiemAnh> {
@@ -21,6 +25,7 @@ pub fn lay(duoi: &str, la_thu_muc: bool, lon: bool) -> Option<DiemAnh> {
     let ten_rong: Vec<u16> = ten_gia.encode_utf16().chain(std::iter::once(0)).collect();
     let thuoc_tinh = if la_thu_muc { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL };
     let co = if lon { SHGFI_LARGEICON } else { SHGFI_SMALLICON };
+    // SAFETY: SHFILEINFOW is all numbers and arrays so zeroing is valid; the string is NUL-terminated.
     // SAFETY: SHFILEINFOW toàn số và mảng nên để 0 là hợp lệ; chuỗi kết thúc bằng 0.
     let hicon = unsafe {
         let mut thong_tin: SHFILEINFOW = std::mem::zeroed();
@@ -37,11 +42,15 @@ pub fn lay(duoi: &str, la_thu_muc: bool, lon: bool) -> Option<DiemAnh> {
         thong_tin.hIcon
     };
     let diem = diem_anh(hicon);
+    // SAFETY: the HICON was issued by SHGetFileInfoW, we own it and destroy it exactly once.
     // SAFETY: HICON do SHGetFileInfoW cấp, ta sở hữu và huỷ đúng một lần.
     unsafe { DestroyIcon(hicon) };
     diem
 }
 
+/// Reads the 32-bit BGRA pixels of a bitmap (top-down).
+///
+/// SAFETY: `bitmap` must be a valid HBITMAP.
 /// Đọc các điểm ảnh 32 bit BGRA của một bitmap (từ trên xuống).
 ///
 /// SAFETY: `bitmap` phải là HBITMAP hợp lệ.
@@ -66,8 +75,10 @@ unsafe fn doc_bitmap(bitmap: *mut core::ffi::c_void, rong: i32, cao: i32) -> Opt
     (so_dong == cao).then_some(diem)
 }
 
+/// Converts an HICON to RGBA pixels (straight alpha).
 /// Chuyển HICON thành điểm ảnh RGBA (alpha thẳng).
 fn diem_anh(hicon: HICON) -> Option<DiemAnh> {
+    // SAFETY: `hicon` is valid; the bitmaps GetIconInfo issues are deleted at the end of the function.
     // SAFETY: `hicon` hợp lệ; các bitmap GetIconInfo cấp được xoá ở cuối hàm.
     unsafe {
         let mut icon: ICONINFO = std::mem::zeroed();
@@ -87,6 +98,7 @@ fn diem_anh(hicon: HICON) -> Option<DiemAnh> {
                 return None;
             }
             let mut mau = doc_bitmap(icon.hbmColor, rong, cao)?;
+            // Old icons have no alpha channel: take transparency from the mask.
             // Biểu tượng cũ không có kênh alpha: lấy độ trong suốt từ mặt nạ.
             if mau.chunks_exact(4).all(|p| p[3] == 0) {
                 let mat_na = if icon.hbmMask.is_null() { None } else { doc_bitmap(icon.hbmMask, rong, cao) };
@@ -108,5 +120,234 @@ fn diem_anh(hicon: HICON) -> Option<DiemAnh> {
             DeleteObject(icon.hbmMask);
         }
         ket_qua
+    }
+}
+
+/// What to ask Windows the icon of.
+/// Hỏi Windows biểu tượng của cái gì.
+pub enum NguonBieuTuong<'a> {
+    /// By extension only (no disk access): every `.docx` gets the same icon.
+    /// Chỉ theo đuôi (không chạm đĩa): mọi `.docx` cùng một biểu tượng.
+    Duoi { duoi: &'a str, la_thu_muc: bool },
+    /// The real item: its own icon (`.exe`, `.lnk`, `.ico`, customized folders, drives) and
+    /// its overlays (shortcut arrow, OneDrive / cloud status, shared, locked), like File Explorer.
+    /// Mục thật: biểu tượng riêng của nó (`.exe`, `.lnk`, `.ico`, thư mục tuỳ biến, ổ đĩa) và
+    /// lớp phủ (mũi tên lối tắt, trạng thái OneDrive / đám mây, chia sẻ, khoá), như File Explorer.
+    Duong(&'a std::path::Path),
+}
+
+/// System image list icon (the same images File Explorer draws), with overlays for real items.
+/// `lon` = false: small list icon (SHIL_SMALL, already scaled to the system DPI);
+/// `lon` = true: taken from the 256 list (SHIL_JUMBO) and shrunk to `px_lon` pixels, or from
+/// the 48 list when the item has no real large image (old icons sit small in a corner of the 256 list).
+/// Biểu tượng trong danh sách hình của hệ thống (đúng hình File Explorer vẽ), kèm lớp phủ với mục thật.
+/// `lon` = false: biểu tượng nhỏ của danh sách (SHIL_SMALL, đã theo DPI hệ thống);
+/// `lon` = true: lấy từ danh sách 256 (SHIL_JUMBO) rồi thu về `px_lon` điểm ảnh, hoặc từ danh sách
+/// 48 khi mục không có hình lớn thật (biểu tượng cũ nằm nhỏ ở góc danh sách 256).
+pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<DiemAnh> {
+    use windows::Win32::UI::Controls::IImageList;
+    use windows::Win32::UI::Shell::{SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_SMALL};
+    use windows_sys::Win32::UI::Shell::{SHGFI_OVERLAYINDEX, SHGFI_SYSICONINDEX};
+    let (ten_rong, thuoc_tinh, co): (Vec<u16>, u32, u32) = match nguon {
+        NguonBieuTuong::Duoi { duoi, la_thu_muc } => {
+            let ten_gia = if la_thu_muc || duoi.is_empty() { "a".to_string() } else { format!("a.{duoi}") };
+            (
+                ten_gia.encode_utf16().chain(std::iter::once(0)).collect(),
+                if la_thu_muc { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL },
+                SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES,
+            )
+        }
+        NguonBieuTuong::Duong(duong) => {
+            use std::os::windows::ffi::OsStrExt;
+            (
+                duong.as_os_str().encode_wide().chain(std::iter::once(0)).collect(),
+                0,
+                // SHGFI_OVERLAYINDEX only works together with SHGFI_ICON (the HICON is destroyed right after).
+                // SHGFI_OVERLAYINDEX chỉ chạy khi có SHGFI_ICON (HICON bị huỷ ngay sau đó).
+                SHGFI_SYSICONINDEX | SHGFI_OVERLAYINDEX | SHGFI_ICON | SHGFI_SMALLICON,
+            )
+        }
+    };
+    // SAFETY: SHFILEINFOW is all numbers and arrays so zeroing is valid; the string is NUL-terminated.
+    // SAFETY: SHFILEINFOW toàn số và mảng nên để 0 là hợp lệ; chuỗi kết thúc bằng 0.
+    let chi_so = unsafe {
+        let mut thong_tin: SHFILEINFOW = std::mem::zeroed();
+        let ok = SHGetFileInfoW(ten_rong.as_ptr(), thuoc_tinh, &mut thong_tin, std::mem::size_of::<SHFILEINFOW>() as u32, co);
+        if !thong_tin.hIcon.is_null() {
+            DestroyIcon(thong_tin.hIcon);
+        }
+        if ok == 0 {
+            return None;
+        }
+        thong_tin.iIcon
+    };
+    // Low 24 bits: image index; high 8 bits: overlay index (SHGFI_OVERLAYINDEX), drawn with INDEXTOOVERLAYMASK.
+    // 24 bit thấp: chỉ số hình; 8 bit cao: chỉ số lớp phủ (SHGFI_OVERLAYINDEX), vẽ bằng INDEXTOOVERLAYMASK.
+    let hinh = chi_so & 0x00FF_FFFF;
+    let phu = ((chi_so as u32) >> 24) & 0xFF;
+    const ILD_TRANSPARENT: u32 = 0x1;
+    let ve = |danh_sach: u32| -> Option<DiemAnh> {
+        // SAFETY: COM is initialized on this thread (STA); the HICON from GetIcon is ours and destroyed once.
+        // SAFETY: COM đã khởi tạo trên luồng này (STA); HICON từ GetIcon là của ta và huỷ đúng một lần.
+        unsafe {
+            let ds: IImageList = SHGetImageList(danh_sach as i32).ok()?;
+            let hicon = ds.GetIcon(hinh, ILD_TRANSPARENT | (phu << 8)).ok()?;
+            let hicon = hicon.0 as HICON;
+            let diem = diem_anh(hicon);
+            DestroyIcon(hicon);
+            diem
+        }
+    };
+    if !lon {
+        return ve(SHIL_SMALL);
+    }
+    // The 256 list; an item without a real large image sits small in its top-left corner: cut to the
+    // content so it fills the tile (slightly soft rather than a dot in the corner), then fit to px_lon.
+    // Danh sách 256; mục không có hình lớn thật nằm nhỏ ở góc trên trái: cắt sát nội dung để phủ ô
+    // (hơi mềm còn hơn một chấm ở góc), rồi đưa về px_lon.
+    let to = ve(SHIL_JUMBO).or_else(|| ve(SHIL_EXTRALARGE))?;
+    let (trai, tren, phai, duoi) = khung_noi_dung(&to);
+    let canh = phai.saturating_sub(trai).max(duoi.saturating_sub(tren));
+    let to = if canh > 0 && canh * 2 < to.width() { cat_vuong(&to, trai, tren, canh) } else { to };
+    Some(if to.width() > px_lon {
+        thu_nho(&to, px_lon)
+    } else if to.width() < px_lon {
+        phong_to(&to, px_lon)
+    } else {
+        to
+    })
+}
+
+/// Square crop starting at (x, y) with side `canh` (clamped to the image).
+/// Cắt một hình vuông bắt đầu tại (x, y) cạnh `canh` (giới hạn trong hình).
+fn cat_vuong(anh: &DiemAnh, x: u32, y: u32, canh: u32) -> DiemAnh {
+    let (rong, cao) = (anh.width(), anh.height());
+    let canh = canh.min(rong - x.min(rong)).min(cao - y.min(cao)).max(1);
+    let mut ra = DiemAnh::new(canh, canh);
+    let nguon = anh.as_slice();
+    for (i, dich) in ra.make_mut_slice().iter_mut().enumerate() {
+        let (cx, cy) = (x + i as u32 % canh, y + i as u32 / canh);
+        if cx < rong && cy < cao {
+            *dich = nguon[(cy * rong + cx) as usize];
+        }
+    }
+    ra
+}
+
+/// Enlarges a small image to `co` pixels (bilinear on premultiplied alpha), for icons that only exist small.
+/// Phóng một hình nhỏ lên `co` điểm ảnh (song tuyến trên alpha nhân sẵn), cho biểu tượng chỉ có cỡ nhỏ.
+pub fn phong_to(anh: &DiemAnh, co: u32) -> DiemAnh {
+    let (rong, cao) = (anh.width(), anh.height());
+    if rong == 0 || cao == 0 || co <= rong.max(cao) {
+        return anh.clone();
+    }
+    let ti_le = co as f32 / rong.max(cao) as f32;
+    let (moi_r, moi_c) = (((rong as f32 * ti_le).round() as u32).max(1), ((cao as f32 * ti_le).round() as u32).max(1));
+    let nguon = anh.as_slice();
+    let lay = |x: i32, y: i32| -> [f32; 4] {
+        let p = nguon[(y.clamp(0, cao as i32 - 1) as u32 * rong + x.clamp(0, rong as i32 - 1) as u32) as usize];
+        let a = p.a as f32 / 255.0;
+        [p.r as f32 * a, p.g as f32 * a, p.b as f32 * a, p.a as f32]
+    };
+    let mut ra = DiemAnh::new(moi_r, moi_c);
+    for (i, dich) in ra.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i as u32 % moi_r, i as u32 / moi_r);
+        let fx = (x as f32 + 0.5) / ti_le - 0.5;
+        let fy = (y as f32 + 0.5) / ti_le - 0.5;
+        let (x0, y0) = (fx.floor() as i32, fy.floor() as i32);
+        let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+        let (a, b, c, d) = (lay(x0, y0), lay(x0 + 1, y0), lay(x0, y0 + 1), lay(x0 + 1, y0 + 1));
+        let mut k = [0f32; 4];
+        for j in 0..4 {
+            k[j] = (a[j] * (1.0 - tx) + b[j] * tx) * (1.0 - ty) + (c[j] * (1.0 - tx) + d[j] * tx) * ty;
+        }
+        if k[3] > 0.0 {
+            let al = k[3] / 255.0;
+            *dich = Rgba8Pixel {
+                r: (k[0] / al).round().min(255.0) as u8,
+                g: (k[1] / al).round().min(255.0) as u8,
+                b: (k[2] / al).round().min(255.0) as u8,
+                a: k[3].round().min(255.0) as u8,
+            };
+        }
+    }
+    ra
+}
+
+/// Bounding box (left, top, right, bottom; exclusive) of the non-transparent pixels.
+/// Khung bao (trái, trên, phải, dưới; không gồm biên) của các điểm ảnh không trong suốt.
+fn khung_noi_dung(anh: &DiemAnh) -> (u32, u32, u32, u32) {
+    let (rong, cao) = (anh.width(), anh.height());
+    let (mut trai, mut tren, mut phai, mut duoi) = (rong, cao, 0, 0);
+    for (i, p) in anh.as_slice().iter().enumerate() {
+        if p.a > 8 {
+            let (x, y) = (i as u32 % rong, i as u32 / rong);
+            trai = trai.min(x);
+            tren = tren.min(y);
+            phai = phai.max(x + 1);
+            duoi = duoi.max(y + 1);
+        }
+    }
+    (trai, tren, phai, duoi)
+}
+
+/// Shrinks a square image to `co` pixels by area averaging on premultiplied alpha (no dark fringes).
+/// Thu nhỏ một hình vuông về `co` điểm ảnh bằng trung bình vùng trên alpha nhân sẵn (không viền tối).
+pub fn thu_nho(anh: &DiemAnh, co: u32) -> DiemAnh {
+    let (rong, cao) = (anh.width(), anh.height());
+    if co == 0 || (rong <= co && cao <= co) {
+        return anh.clone();
+    }
+    let ti_le = rong.max(cao) as f32 / co as f32;
+    let (moi_r, moi_c) = (((rong as f32 / ti_le).round() as u32).max(1), ((cao as f32 / ti_le).round() as u32).max(1));
+    let nguon = anh.as_slice();
+    let mut ra = DiemAnh::new(moi_r, moi_c);
+    for (i, dich) in ra.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i as u32 % moi_r, i as u32 / moi_r);
+        let (x0, x1) = ((x as f32 * ti_le) as u32, (((x + 1) as f32 * ti_le).ceil() as u32).min(rong));
+        let (y0, y1) = ((y as f32 * ti_le) as u32, (((y + 1) as f32 * ti_le).ceil() as u32).min(cao));
+        let (mut r, mut g, mut b, mut a, mut n) = (0f32, 0f32, 0f32, 0f32, 0f32);
+        for yy in y0..y1 {
+            for xx in x0..x1 {
+                let p = nguon[(yy * rong + xx) as usize];
+                let al = p.a as f32 / 255.0;
+                r += p.r as f32 * al;
+                g += p.g as f32 * al;
+                b += p.b as f32 * al;
+                a += p.a as f32;
+                n += 1.0;
+            }
+        }
+        if n > 0.0 && a > 0.0 {
+            let al = a / 255.0;
+            *dich = Rgba8Pixel {
+                r: (r / al).round().min(255.0) as u8,
+                g: (g / al).round().min(255.0) as u8,
+                b: (b / al).round().min(255.0) as u8,
+                a: (a / n).round().min(255.0) as u8,
+            };
+        }
+    }
+    ra
+}
+
+#[cfg(test)]
+mod kiem_thu {
+    use super::*;
+
+    #[test]
+    fn thu_nho_giu_mau_va_trong_suot() {
+        let mut anh = DiemAnh::new(4, 4);
+        for (i, p) in anh.make_mut_slice().iter_mut().enumerate() {
+            // Left half opaque red, right half fully transparent black.
+            // Nửa trái đỏ đặc, nửa phải đen trong suốt hẳn.
+            *p = if i % 4 < 2 { Rgba8Pixel { r: 255, g: 0, b: 0, a: 255 } } else { Rgba8Pixel { r: 0, g: 0, b: 0, a: 0 } };
+        }
+        let nho = thu_nho(&anh, 2);
+        assert_eq!((nho.width(), nho.height()), (2, 2));
+        let s = nho.as_slice();
+        assert_eq!(s[0], Rgba8Pixel { r: 255, g: 0, b: 0, a: 255 });
+        assert_eq!(s[1].a, 0);
+        assert_eq!(khung_noi_dung(&anh), (0, 0, 2, 4));
     }
 }

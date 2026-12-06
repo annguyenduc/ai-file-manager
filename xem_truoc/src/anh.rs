@@ -1,7 +1,10 @@
+//! Intermediate RGBA image in the background threads: scale to the target size, rotate per EXIF, un-premultiply alpha.
 //! Ảnh RGBA trung gian trong luồng nền: thu về cỡ đích, xoay theo EXIF, bỏ nhân sẵn alpha.
 use crate::hinh::Hinh;
 use fast_image_resize as fr;
 
+/// 8-bit RGBA image. `nhan_san` = true if the colour channels are premultiplied by alpha
+/// (output of GetImage and of WIC's PRGBA format converter).
 /// Ảnh RGBA 8 bit. `nhan_san` = true nếu kênh màu đã nhân sẵn với alpha
 /// (đầu ra GetImage và bộ đổi định dạng PRGBA của WIC).
 pub(crate) struct Anh {
@@ -11,6 +14,7 @@ pub(crate) struct Anh {
     pub nhan_san: bool,
 }
 
+/// Target size keeping the aspect ratio, long side equal to `co` (4000×3000, 256 → 256×192).
 /// Cỡ đích giữ tỉ lệ, cạnh dài bằng `co` (4000×3000, 256 → 256×192).
 pub(crate) fn co_dich(rong: u32, cao: u32, co: u32) -> (u32, u32) {
     let (r, c) = (rong.max(1) as f64, cao.max(1) as f64);
@@ -22,11 +26,13 @@ pub(crate) fn co_dich(rong: u32, cao: u32, co: u32) -> (u32, u32) {
 }
 
 impl Anh {
+    /// Every pixel is opaque (alpha 255).
     /// Mọi điểm ảnh đều đục (alpha 255).
     pub fn duc(&self) -> bool {
         self.rgba.chunks_exact(4).all(|p| p[3] == 255)
     }
 
+    /// Scale down (or up) so the long side equals `co`, Lanczos3 filter, then un-premultiply.
     /// Thu (hoặc phóng) về cạnh dài bằng `co`, bộ lọc Lanczos3, rồi bỏ nhân sẵn.
     pub fn thu_ve(self, co: u32) -> Result<Anh, String> {
         let (r, c) = co_dich(self.rong, self.cao, co);
@@ -47,6 +53,7 @@ impl Anh {
         Ok(ra)
     }
 
+    /// Divide the colour channels by alpha if premultiplied.
     /// Chia kênh màu cho alpha nếu đang nhân sẵn.
     fn bo_nhan_san(&mut self) {
         if !self.nhan_san {
@@ -63,6 +70,7 @@ impl Anh {
         self.nhan_san = false;
     }
 
+    /// Rotate/flip per the EXIF orientation value (1 to 8). Other values are left unchanged.
     /// Xoay, lật theo giá trị hướng EXIF (1 tới 8). Giá trị khác thì giữ nguyên.
     pub fn xoay_exif(self, huong: u16) -> Anh {
         if !(2..=8).contains(&huong) {
@@ -74,6 +82,7 @@ impl Anh {
         let mut ra = vec![0u8; self.rgba.len()];
         for y2 in 0..h2 {
             for x2 in 0..w2 {
+                // (x, y) in the source image corresponding to (x2, y2) in the rotated image.
                 // (x, y) trong ảnh nguồn ứng với (x2, y2) trong ảnh đã xoay.
                 let (x, y) = match huong {
                     2 => (w - 1 - x2, y2),
@@ -102,6 +111,7 @@ mod kiem_thu {
     use super::*;
 
     fn anh_2x1() -> Anh {
+        // Left red, right blue.
         // Trái đỏ, phải xanh lam.
         Anh { rong: 2, cao: 1, rgba: vec![255, 0, 0, 255, 0, 0, 255, 255], nhan_san: false }
     }
@@ -115,10 +125,10 @@ mod kiem_thu {
 
     #[test]
     fn xoay_6_va_8() {
-        let a = anh_2x1().xoay_exif(6); // xoay 90 độ chiều kim đồng hồ: trái lên trên
+        let a = anh_2x1().xoay_exif(6); // rotate 90 degrees clockwise: left goes to the top / xoay 90 độ chiều kim đồng hồ: trái lên trên
         assert_eq!((a.rong, a.cao), (1, 2));
         assert_eq!(&a.rgba[0..3], &[255, 0, 0]);
-        let b = anh_2x1().xoay_exif(8); // ngược chiều: phải lên trên
+        let b = anh_2x1().xoay_exif(8); // counterclockwise: right goes to the top / ngược chiều: phải lên trên
         assert_eq!(&b.rgba[0..3], &[0, 0, 255]);
         let c = anh_2x1().xoay_exif(3);
         assert_eq!(&c.rgba[0..3], &[0, 0, 255]);

@@ -1,3 +1,14 @@
+//! Draws the context menu (Windows Win32 menu) in the app's style:
+//! surface-color background, Segoe UI Variable text at button size, rounded hover items, thin separators,
+//! check marks and submenu arrows from the icon font, like the app's popup menus
+//! (TamNoi / MucXem in ui/thanh_lenh.slint).
+//!
+//! How: before the menu (or a submenu) shows, turn the plain text items into owner-drawn
+//! items (MFT_OWNERDRAW), keeping the strings (screen readers, mnemonics) and command ids. Items with
+//! `dwItemData` equal to 0 get our marker written there; items that already carry Windows data (the "New"
+//! submenu) keep their data, recognized by the (command id, data) pair. Items that an extension
+//! draws itself (MFT_OWNERDRAW, HBMMENU_CALLBACK) are left to it (draw messages are still forwarded
+//! to IContextMenu3 as before).
 //! Vẽ bảng chọn chuột phải (bảng chọn Win32 của Windows) theo giao diện của ứng dụng:
 //! nền màu mặt, chữ Segoe UI Variable cỡ nút, mục di chuột bo góc, vạch ngăn mảnh, dấu
 //! chọn và mũi tên bảng con bằng phông biểu tượng, như các bảng chọn bật lên của ứng dụng
@@ -15,10 +26,12 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{HBRUSH, HFONT};
 use windows_sys::Win32::UI::WindowsAndMessaging::HMENU;
 
+/// Marks the `dwItemData` of items we draw (the high bits cannot be a valid pointer).
 /// Đánh dấu `dwItemData` của mục do ta vẽ (bit cao không thể là con trỏ hợp lệ).
 const DAU: usize = 0x7154_0000_0000_0000;
 const MAT_NA: usize = 0xffff_0000_0000_0000;
 
+/// Colors (COLORREF) taken from the app's Token.
 /// Màu (COLORREF) lấy từ Token của ứng dụng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MauMenu {
@@ -35,6 +48,7 @@ pub fn mau_win(c: slint::Color) -> u32 {
     u32::from(c.red()) | u32::from(c.green()) << 8 | u32::from(c.blue()) << 16
 }
 
+/// Blends `tren` (opacity `a`) over `duoi`, giving a solid color.
 /// Trộn `tren` (độ đục `a`) lên `duoi`, ra màu đặc.
 pub fn tron(duoi: u32, tren: u32, a: f32) -> u32 {
     let kenh = |m: u32, dich: u32| ((m >> dich) & 0xff) as f32;
@@ -46,6 +60,7 @@ pub fn tron(duoi: u32, tren: u32, a: f32) -> u32 {
     ra
 }
 
+/// Strips mnemonic markers: "&Mở" → "Mở", "A && B" → "A & B".
 /// Bỏ dấu chữ tắt: "&Mở" → "Mở", "A && B" → "A & B".
 pub fn bo_and(s: &str) -> String {
     let mut ra = String::with_capacity(s.len());
@@ -63,6 +78,7 @@ pub fn bo_and(s: &str) -> String {
     ra
 }
 
+/// The label's mnemonic (the character after a single "&"), lowercase.
 /// Chữ tắt của nhãn (ký tự sau "&" đơn), viết thường.
 pub fn chu_tat(s: &str) -> Option<char> {
     let mut it = s.chars().peekable();
@@ -78,10 +94,11 @@ pub fn chu_tat(s: &str) -> Option<char> {
     None
 }
 
+/// Item sizes (logical points), multiplied by the DPI scale when drawing.
 /// Kích thước (điểm lô-gíc) của mục, nhân tỉ lệ DPI khi vẽ.
 const CAO_MUC: f32 = 28.0;
 const CAO_VACH: f32 = 9.0;
-const LE_NGOAI: f32 = 4.0; // k1: mục di chuột cách mép bảng chọn
+const LE_NGOAI: f32 = 4.0; // k1: hovered item's inset from the menu edge / k1: mục di chuột cách mép bảng chọn
 const LE_TRONG: f32 = 12.0; // k3
 const O_BIEU_TUONG: f32 = 16.0;
 const BO_GOC: f32 = 6.0;
@@ -89,6 +106,7 @@ const CO_CHU: f32 = 13.0; // co_nut
 const CO_BT: f32 = 12.0; // co_bt_nho
 
 struct Muc {
+    /// Icon character (icon font) when the item has no Windows image.
     /// Ký tự biểu tượng (phông biểu tượng) khi mục không có hình của Windows.
     ky_hieu: Option<&'static str>,
     chu: String,
@@ -106,9 +124,11 @@ struct Ve {
     bt: HFONT,
     bt_lon: HFONT,
     nen: HBRUSH,
+    /// Underline mnemonics (when opened by keyboard, like Explorer); hidden when opened by mouse.
     /// Gạch chân chữ tắt (mở bằng bàn phím, như Explorer); mở bằng chuột thì ẩn.
     hien_and: bool,
     muc: Vec<Muc>,
+    /// Items holding Windows data: (command id, data) → index in `muc`.
     /// Mục giữ dữ liệu của Windows: (mã lệnh, dữ liệu) → chỉ số trong `muc`.
     ngoai: std::collections::HashMap<(u32, usize), usize>,
 }
@@ -116,6 +136,7 @@ struct Ve {
 impl Drop for Ve {
     fn drop(&mut self) {
         use windows_sys::Win32::Graphics::Gdi::DeleteObject;
+        // SAFETY: the GDI objects are ours; the menu is closed.
         // SAFETY: các đối tượng GDI do ta tạo; bảng chọn đã đóng.
         unsafe {
             for h in [self.chu as isize, self.chu_dam as isize, self.bt as isize, self.bt_lon as isize, self.nen as isize] {
@@ -134,6 +155,7 @@ thread_local! {
 fn phong(ten: &str, cao: i32, dam: i32) -> HFONT {
     use windows_sys::Win32::Graphics::Gdi::{CreateFontW, CLEARTYPE_QUALITY, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_PITCH};
     let ten: Vec<u16> = ten.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: the name is null-terminated.
     // SAFETY: tên kết thúc bằng 0.
     unsafe {
         CreateFontW(
@@ -155,10 +177,12 @@ fn phong(ten: &str, cao: i32, dam: i32) -> HFONT {
     }
 }
 
+/// Starts one menu opening: creates the fonts and background brush for the window's DPI.
 /// Bắt đầu một lần mở bảng chọn: tạo phông, bút nền theo DPI của cửa sổ.
 pub fn bat_dau(hwnd: isize, mau: MauMenu, phong_chu: &str, phong_bt: &str, hien_and: bool) {
     use windows_sys::Win32::Graphics::Gdi::CreateSolidBrush;
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    // SAFETY: the app's window is alive.
     // SAFETY: cửa sổ của ứng dụng còn sống.
     let dpi = unsafe { GetDpiForWindow(hwnd as HWND) };
     let ti_le = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
@@ -171,6 +195,7 @@ pub fn bat_dau(hwnd: isize, mau: MauMenu, phong_chu: &str, phong_bt: &str, hien_
         bt: phong(phong_bt, co(CO_BT), 400),
         bt_lon: phong(phong_bt, co(O_BIEU_TUONG), 400),
         hien_and,
+        // SAFETY: no pointer parameters.
         // SAFETY: không tham số con trỏ.
         nen: unsafe { CreateSolidBrush(mau.mat) },
         muc: Vec::new(),
@@ -179,11 +204,15 @@ pub fn bat_dau(hwnd: isize, mau: MauMenu, phong_chu: &str, phong_bt: &str, hien_
     VE.with(|v| *v.borrow_mut() = Some(ve));
 }
 
+/// The menu has closed: destroys the fonts and brush.
 /// Bảng chọn đã đóng: huỷ phông, bút.
 pub fn ket_thuc() {
     VE.with(|v| v.borrow_mut().take());
 }
 
+/// Turns the items of `hmenu` (non-recursive: a submenu is converted when it is about to show) into owner-drawn items,
+/// sets the menu background to the surface color. `ky_hieu` gives an icon by command id (items without
+/// a Windows image).
 /// Đổi các mục của `hmenu` (không đệ quy: bảng con đổi lúc nó sắp hiện) thành mục tự vẽ,
 /// đặt nền bảng chọn bằng màu mặt. `ky_hieu` cho biểu tượng theo mã lệnh (mục không có
 /// hình của Windows).
@@ -195,6 +224,8 @@ pub fn doi(hmenu: HMENU, ky_hieu: &dyn Fn(u32) -> Option<&'static str>) {
     VE.with(|v| {
         let mut v = v.borrow_mut();
         let Some(ve) = v.as_mut() else { return };
+        // SAFETY: the menu is alive (open or about to open); the struct is large enough; strings are read
+        // into a buffer long enough (cch + 1).
         // SAFETY: bảng chọn đang sống (đang mở hoặc sắp mở); cấu trúc đủ cỡ; chuỗi đọc
         // vào bộ đệm đủ dài (cch + 1).
         unsafe {
@@ -236,6 +267,8 @@ pub fn doi(hmenu: HMENU, ky_hieu: &dyn Fn(u32) -> Option<&'static str>) {
                 let co_hinh = hinh > 11 || hinh < -1;
                 let ky_hieu = if vach || co_hinh || !mi.hSubMenu.is_null() { None } else { ky_hieu(mi.wID) };
                 ve.muc.push(Muc { ky_hieu, chu, phim, hinh, vach, con: !mi.hSubMenu.is_null() });
+                // Remove the image from the item (we draw it ourselves): with an image, Windows measures the height from the image
+                // and does not send WM_MEASUREITEM. The image is still owned by the extension, alive until the menu closes.
                 // Bỏ hình khỏi mục (ta tự vẽ nó): còn hình thì Windows tự đo chiều cao theo hình,
                 // không hỏi WM_MEASUREITEM. Hình vẫn do phần mở rộng giữ, sống tới khi bảng chọn đóng.
                 let mut dat: MENUITEMINFOW = std::mem::zeroed();
@@ -259,11 +292,13 @@ fn cua_ta(du_lieu: usize) -> Option<usize> {
     (du_lieu & MAT_NA == DAU).then_some(du_lieu & !MAT_NA)
 }
 
+/// Index of our item by the (command id, data) of the measure / draw message.
 /// Chỉ số mục của ta theo (mã lệnh, dữ liệu) của thông điệp đo / vẽ.
 fn tim(ve: &Ve, id: u32, du_lieu: usize) -> Option<usize> {
     cua_ta(du_lieu).or_else(|| ve.ngoai.get(&(id, du_lieu)).copied())
 }
 
+/// Text width (physical px) for a font.
 /// Bề rộng chữ (điểm ảnh thật) theo phông.
 fn rong_chu(phong: HFONT, s: &str) -> i32 {
     use windows_sys::Win32::Graphics::Gdi::{GetDC, GetTextExtentPoint32W, ReleaseDC, SelectObject};
@@ -271,6 +306,7 @@ fn rong_chu(phong: HFONT, s: &str) -> i32 {
         return 0;
     }
     let w: Vec<u16> = s.encode_utf16().collect();
+    // SAFETY: the screen DC is released right away; the font is alive.
     // SAFETY: DC của màn hình, trả lại ngay; phông còn sống.
     unsafe {
         let dc = GetDC(std::ptr::null_mut());
@@ -283,6 +319,10 @@ fn rong_chu(phong: HFONT, s: &str) -> i32 {
     }
 }
 
+/// WM_MEASUREITEM: returns `true` if it is our item (size filled in).
+///
+/// # Safety
+/// `lparam` is the MEASUREITEMSTRUCT of the message being handled.
 /// WM_MEASUREITEM: trả `true` nếu là mục của ta (đã điền kích thước).
 ///
 /// # Safety
@@ -308,6 +348,7 @@ pub unsafe fn do_kich(lparam: isize) -> bool {
             let trai = co(LE_NGOAI + LE_TRONG + O_BIEU_TUONG + LE_TRONG);
             let phai = co(LE_TRONG + O_BIEU_TUONG + LE_TRONG + LE_NGOAI);
             let khe_phim = if phim > 0 { co(LE_TRONG * 2.0) + phim } else { 0 };
+            // Windows adds the check mark width to owner-drawn items; subtract it to balance.
             // Windows tự cộng thêm bề rộng dấu chọn vào mục tự vẽ; trừ bớt cho cân.
             let du = windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows_sys::Win32::UI::WindowsAndMessaging::SM_CXMENUCHECK);
             mis.itemWidth = (trai + chu + khe_phim + phai - du).max(co(120.0)) as u32;
@@ -321,6 +362,10 @@ fn chu_w(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
+/// WM_DRAWITEM: returns `true` if it is our item (drawn).
+///
+/// # Safety
+/// `lparam` is the DRAWITEMSTRUCT of the message being handled.
 /// WM_DRAWITEM: trả `true` nếu là mục của ta (đã vẽ).
 ///
 /// # Safety
@@ -365,6 +410,7 @@ pub unsafe fn ve(lparam: isize) -> bool {
             let x_bt = rc.left + co(LE_NGOAI + LE_TRONG);
             let o = co(O_BIEU_TUONG);
             let y_bt = (rc.top + rc.bottom - o) / 2;
+            // Windows icon (32-bit HBITMAP with alpha); skip the small HBMMENU_* codes.
             // Biểu tượng của Windows (HBITMAP 32 bit có alpha); bỏ các mã HBMMENU_* nhỏ.
             let co_hinh = m.hinh > 11 || m.hinh < -1;
             if co_hinh {
@@ -408,12 +454,14 @@ pub unsafe fn ve(lparam: isize) -> bool {
             }
         }
         RestoreDC(dc, luu);
+        // Do not let Windows draw its old-style submenu arrow on top.
         // Không để Windows vẽ thêm mũi tên bảng con kiểu cũ đè lên.
         ExcludeClipRect(dc, rc.left, rc.top, rc.right, rc.bottom);
         true
     })
 }
 
+/// Draws the item's HBITMAP (usually 32-bit, premultiplied alpha) into an `o`×`o` box, keeping the aspect ratio.
 /// Vẽ HBITMAP của mục (thường 32 bit, alpha nhân sẵn) vào ô `o`×`o`, giữ tỉ lệ.
 unsafe fn ve_hinh(dc: windows_sys::Win32::Graphics::Gdi::HDC, hinh: isize, x: i32, y: i32, o: i32, mo: bool) {
     use windows_sys::Win32::Graphics::Gdi::*;
@@ -439,6 +487,8 @@ unsafe fn ve_hinh(dc: windows_sys::Win32::Graphics::Gdi::HDC, hinh: isize, x: i3
     DeleteDC(mdc);
 }
 
+/// WM_MENUCHAR for our items: finds the item with a matching mnemonic. Returns the message result, or
+/// `None` if no item matches.
 /// WM_MENUCHAR cho mục của ta: tìm mục có chữ tắt khớp. Trả kết quả thông điệp, hoặc
 /// `None` nếu không có mục nào khớp.
 pub fn phim_tat(hmenu: HMENU, ky_tu: u16) -> Option<isize> {
@@ -449,6 +499,7 @@ pub fn phim_tat(hmenu: HMENU, ky_tu: u16) -> Option<isize> {
         let ve = v.as_ref()?;
         let mut khop = Vec::new();
         let mut dang = None;
+        // SAFETY: the menu is open; the struct is large enough.
         // SAFETY: bảng chọn đang mở; cấu trúc đủ cỡ.
         unsafe {
             let n = GetMenuItemCount(hmenu).max(0) as u32;

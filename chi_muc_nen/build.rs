@@ -1,3 +1,6 @@
+// Windows resources for quanlytep_chimuc.exe and quanlytep_chimuc_kiem.exe:
+// the app icon and version info (so Task Manager and Windows Settings
+// show the right name). Reuses giao_dien's .res builder, no rc.exe needed.
 // Tài nguyên Windows cho quanlytep_chimuc.exe và quanlytep_chimuc_kiem.exe:
 // biểu tượng của ứng dụng và thông tin phiên bản (để Task Manager, Cài đặt
 // Windows hiện đúng tên). Dùng chung bộ dựng .res của giao_dien, không cần rc.exe.

@@ -1,10 +1,26 @@
+//! Protocol between the application (normal rights) and the background index process (elevated)
+//! over a named pipe. READ-ONLY: query names, view status, request a cross-check. There is
+//! no command that writes, deletes, runs programs or touches the registry.
 //! Giao thức giữa ứng dụng (quyền thường) và tiến trình chỉ mục nền (quyền
 //! cao) qua ống có tên. CHỈ ĐỌC: hỏi tên, xem trạng thái, xin đối chiếu. Không
 //! có lệnh nào ghi, xoá, chạy chương trình hay đụng registry.
 //!
+//! Message frame (little-endian integers):
+//!   4-byte signature | version u8 | command or reply code u8 | 0u16 | body length u32 | body
 //! Khung tin (số nguyên little-endian):
 //!   dấu 4 byte | phiên bản u8 | lệnh hoặc mã trả lời u8 | 0u16 | độ dài thân u32 | thân
 //!
+//! Request (signature "QLTC"), body at most `TRAN_YEU_CAU` bytes:
+//!   1 TIM        : limit u32 | UTF-8 query (1..=`TRAN_TRUY_VAN` bytes)
+//!   2 TRANG_THAI : empty body
+//!   3 SO_KHOP    : empty body (the index side takes its own ENUM snapshot, returns counts only)
+//!   4 TIM_TRONG  : limit u32 | query length u16 | UTF-8 query | UTF-8 folder
+//!                  (the rest, 1..=`TRAN_THU_MUC` bytes): search in that folder and
+//!                  all subfolders. Older index builds do not know this command, reply
+//!                  `YeuCauSai` and close the pipe; the app side treats that as "unavailable".
+//! Reply (signature "QLTR"), body at most `TRAN_TRA_LOI` bytes:
+//!   TIM, TIM_TRONG : total matches u64 | entry count u32 | per entry: flags u8 (bit 0 = folder) | length u16 | UTF-8 path
+//!   TRANG_THAI, SO_KHOP : UTF-8 text, one "key=value" per line (no file names)
 //! Yêu cầu (dấu "QLTC"), thân tối đa `TRAN_YEU_CAU` byte:
 //!   1 TIM        : giới hạn u32 | truy vấn UTF-8 (1..=`TRAN_TRUY_VAN` byte)
 //!   2 TRANG_THAI : thân rỗng
@@ -21,12 +37,16 @@ pub const DAU_YEU_CAU: [u8; 4] = *b"QLTC";
 pub const DAU_TRA_LOI: [u8; 4] = *b"QLTR";
 pub const PHIEN_BAN: u8 = 1;
 pub const DAI_DAU: usize = 12;
+/// Longest request body (bytes).
 /// Thân yêu cầu dài nhất (byte).
 pub const TRAN_YEU_CAU: u32 = 4096;
+/// Longest query (UTF-8 bytes).
 /// Truy vấn dài nhất (byte UTF-8).
 pub const TRAN_TRUY_VAN: usize = 1024;
+/// Most results per query.
 /// Số kết quả nhiều nhất một lần hỏi.
 pub const TRAN_GIOI_HAN: u32 = 10_000;
+/// Longest reply body (bytes).
 /// Thân trả lời dài nhất (byte).
 pub const TRAN_TRA_LOI: u32 = 64 << 20;
 
@@ -34,20 +54,25 @@ pub const LENH_TIM: u8 = 1;
 pub const LENH_TRANG_THAI: u8 = 2;
 pub const LENH_SO_KHOP: u8 = 3;
 pub const LENH_TIM_TRONG: u8 = 4;
+/// Longest folder path for TIM_TRONG (UTF-8 bytes). Longer ones are rejected
+/// (`QuaDai`) and the app side walks the folder itself.
 /// Đường dẫn thư mục dài nhất của TIM_TRONG (byte UTF-8). Dài hơn thì bị từ
 /// chối (`QuaDai`), bên ứng dụng tự duyệt thư mục.
 pub const TRAN_THU_MUC: usize = 2048;
 
+/// A validated request.
 /// Yêu cầu đã kiểm hợp lệ.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum YeuCau {
     Tim { truy_van: String, gioi_han: u32 },
+    /// Search in `thu_muc` and all subfolders.
     /// Tìm trong `thu_muc` và mọi thư mục con.
     TimTrong { truy_van: String, gioi_han: u32, thu_muc: String },
     TrangThai,
     SoKhop,
 }
 
+/// Reply code.
 /// Mã trả lời.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ma {
@@ -96,6 +121,8 @@ fn dau(dau: [u8; 4], so: u8, dai: u32) -> [u8; DAI_DAU] {
     d
 }
 
+/// Encode a request (app side). Empty or overly long queries are rejected
+/// right here; the limit is clamped to 1..=`TRAN_GIOI_HAN`.
 /// Mã hoá một yêu cầu (bên ứng dụng). Truy vấn rỗng hoặc quá dài bị từ chối
 /// ngay tại đây, giới hạn bị kẹp vào 1..=`TRAN_GIOI_HAN`.
 pub fn ma_hoa_yeu_cau(y: &YeuCau) -> Result<Vec<u8>, LoiGiaoThuc> {
@@ -136,6 +163,8 @@ pub fn ma_hoa_yeu_cau(y: &YeuCau) -> Result<Vec<u8>, LoiGiaoThuc> {
     Ok(ra)
 }
 
+/// Read a request frame header (index side): returns (command, body length). The length is checked
+/// before allocating the body buffer.
 /// Đọc đầu khung yêu cầu (bên chỉ mục): trả (lệnh, độ dài thân). Độ dài bị kiểm
 /// trước khi cấp phát vùng đệm cho thân.
 pub fn doc_dau_yeu_cau(d: &[u8; DAI_DAU]) -> Result<(u8, u32), LoiGiaoThuc> {
@@ -155,6 +184,7 @@ pub fn doc_dau_yeu_cau(d: &[u8; DAI_DAU]) -> Result<(u8, u32), LoiGiaoThuc> {
     Ok((d[5], dai))
 }
 
+/// Read a request body (index side), checking every limit.
 /// Đọc thân yêu cầu (bên chỉ mục), kiểm mọi giới hạn.
 pub fn doc_than_yeu_cau(lenh: u8, than: &[u8]) -> Result<YeuCau, LoiGiaoThuc> {
     if than.len() > TRAN_YEU_CAU as usize {
@@ -209,6 +239,7 @@ pub fn doc_than_yeu_cau(lenh: u8, than: &[u8]) -> Result<YeuCau, LoiGiaoThuc> {
     }
 }
 
+/// Reply frame (index side). An overly long body is turned into an error reply.
 /// Khung trả lời (bên chỉ mục). Thân quá dài bị cắt thành trả lời lỗi.
 pub fn ma_hoa_tra_loi(ma: Ma, than: &[u8]) -> Vec<u8> {
     if than.len() > TRAN_TRA_LOI as usize {
@@ -219,6 +250,7 @@ pub fn ma_hoa_tra_loi(ma: Ma, than: &[u8]) -> Vec<u8> {
     ra
 }
 
+/// Read a reply frame header (app side): (code, body length).
 /// Đọc đầu khung trả lời (bên ứng dụng): (mã, độ dài thân).
 pub fn doc_dau_tra_loi(d: &[u8; DAI_DAU]) -> Result<(Ma, u32), LoiGiaoThuc> {
     if d[0..4] != DAU_TRA_LOI {
@@ -235,6 +267,8 @@ pub fn doc_dau_tra_loi(d: &[u8; DAI_DAU]) -> Result<(Ma, u32), LoiGiaoThuc> {
     Ok((ma, dai))
 }
 
+/// TIM reply body. Entries with paths longer than 65535 bytes are dropped; stops adding when
+/// the body is about to exceed `TRAN_TRA_LOI`.
 /// Thân trả lời TIM. Mục có đường dẫn dài quá 65535 byte bị bỏ; dừng thêm khi
 /// thân sắp vượt `TRAN_TRA_LOI`.
 pub fn ma_hoa_ket_qua_tim<'a>(tong_so: u64, muc: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<u8> {
@@ -259,6 +293,7 @@ pub fn ma_hoa_ket_qua_tim<'a>(tong_so: u64, muc: impl IntoIterator<Item = (&'a s
     v
 }
 
+/// Read a TIM reply body: (total matches, [(path, is folder)]).
 /// Đọc thân trả lời TIM: (tổng số khớp, [(đường dẫn, là thư mục)]).
 pub fn doc_ket_qua_tim(than: &[u8]) -> Result<(u64, Vec<(String, bool)>), LoiGiaoThuc> {
     if than.len() < 12 {
@@ -321,6 +356,7 @@ mod kiem_thu {
         let (d, than) = tach(&k);
         let (l, _) = doc_dau_yeu_cau(&d).unwrap();
         assert_eq!(doc_than_yeu_cau(l, than).unwrap(), YeuCau::Tim { truy_van: "a".into(), gioi_han: 1 });
+        // the index side also clamps when the sender does not
         // bên chỉ mục cũng kẹp khi bên gửi không kẹp
         let mut than = u32::MAX.to_le_bytes().to_vec();
         than.extend_from_slice(b"x");
@@ -336,10 +372,12 @@ mod kiem_thu {
         let mut d = dau(DAU_YEU_CAU, LENH_TIM, 10);
         d[4] = 2;
         assert_eq!(doc_dau_yeu_cau(&d), Err(LoiGiaoThuc::SaiPhienBan));
+        // command not on the read-only list
         // lệnh không có trong danh sách chỉ đọc
         for l in [0u8, 5, 9, 255] {
             assert_eq!(doc_dau_yeu_cau(&dau(DAU_YEU_CAU, l, 0)), Err(LoiGiaoThuc::LenhLa));
         }
+        // over-cap length is blocked before allocating
         // độ dài vượt trần bị chặn trước khi cấp phát
         assert_eq!(doc_dau_yeu_cau(&dau(DAU_YEU_CAU, LENH_TIM, TRAN_YEU_CAU + 1)), Err(LoiGiaoThuc::QuaDai));
         assert_eq!(doc_dau_yeu_cau(&dau(DAU_YEU_CAU, LENH_TIM, u32::MAX)), Err(LoiGiaoThuc::QuaDai));
@@ -363,6 +401,7 @@ mod kiem_thu {
         assert_eq!(doc_than_yeu_cau(LENH_TRANG_THAI, &[0]), Err(LoiGiaoThuc::ThuaDuLieu));
         assert_eq!(doc_than_yeu_cau(LENH_SO_KHOP, &[0]), Err(LoiGiaoThuc::ThuaDuLieu));
         assert_eq!(doc_than_yeu_cau(7, &[]), Err(LoiGiaoThuc::LenhLa));
+        // the sender blocks it too
         // bên gửi cũng chặn
         assert_eq!(ma_hoa_yeu_cau(&YeuCau::Tim { truy_van: "  ".into(), gioi_han: 1 }), Err(LoiGiaoThuc::TruyVanRong));
         assert_eq!(ma_hoa_yeu_cau(&YeuCau::Tim { truy_van: "a".repeat(TRAN_TRUY_VAN + 1), gioi_han: 1 }), Err(LoiGiaoThuc::QuaDai));
@@ -371,15 +410,18 @@ mod kiem_thu {
     #[test]
     fn tim_trong_than_sai() {
         let tt = |truy_van: &str, thu_muc: &str| YeuCau::TimTrong { truy_van: truy_van.into(), gioi_han: 5, thu_muc: thu_muc.into() };
+        // The sender blocks overly long folders (the app side falls back to walking itself) and empty strings.
         // Bên gửi chặn thư mục quá dài (bên ứng dụng chuyển sang tự duyệt) và chuỗi rỗng.
         assert_eq!(ma_hoa_yeu_cau(&tt("a", &"x".repeat(TRAN_THU_MUC + 1))), Err(LoiGiaoThuc::QuaDai));
         assert_eq!(ma_hoa_yeu_cau(&tt("a", " ")), Err(LoiGiaoThuc::TruyVanRong));
         assert_eq!(ma_hoa_yeu_cau(&tt(" ", "C:")), Err(LoiGiaoThuc::TruyVanRong));
+        // Folder cap + query cap still fit within the request body cap.
         // Trần thư mục + trần truy vấn vẫn nằm trong trần thân yêu cầu.
         let k = ma_hoa_yeu_cau(&tt(&"q".repeat(TRAN_TRUY_VAN), &"x".repeat(TRAN_THU_MUC))).unwrap();
         let (d, than) = tach(&k);
         let (l, _) = doc_dau_yeu_cau(&d).unwrap();
         assert!(doc_than_yeu_cau(l, than).is_ok());
+        // The index side blocks malformed bodies.
         // Bên chỉ mục chặn thân sai.
         let than_cua = |gh: u32, dai: u16, q: &[u8], tm: &[u8]| {
             let mut v = gh.to_le_bytes().to_vec();
@@ -417,22 +459,27 @@ mod kiem_thu {
     #[test]
     fn ket_qua_tim_noi_doi_do_dai() {
         let than = ma_hoa_ket_qua_tim(1, [("abc", false)]);
+        // truncated
         // cắt cụt
         for n in 0..than.len() {
             assert!(doc_ket_qua_tim(&than[..n]).is_err(), "cắt ở {n}");
         }
+        // lying path length
         // độ dài đường dẫn nói dối
         let mut x = than.clone();
         x[13] = 200;
         assert_eq!(doc_ket_qua_tim(&x), Err(LoiGiaoThuc::ThieuDuLieu));
+        // lying entry count
         // số mục nói dối
         let mut y = than.clone();
         y[8..12].copy_from_slice(&(TRAN_GIOI_HAN + 1).to_le_bytes());
         assert_eq!(doc_ket_qua_tim(&y), Err(LoiGiaoThuc::QuaDai));
+        // extra bytes
         // thừa byte
         let mut z = than.clone();
         z.push(0);
         assert_eq!(doc_ket_qua_tim(&z), Err(LoiGiaoThuc::ThuaDuLieu));
+        // an overly long path is dropped rather than corrupting the frame
         // đường dẫn quá dài bị bỏ chứ không làm hỏng khung
         let dai = "x".repeat(70_000);
         let t = ma_hoa_ket_qua_tim(2, [(dai.as_str(), false), ("ok", true)]);

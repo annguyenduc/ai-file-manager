@@ -1,80 +1,119 @@
+//! Reads command-line arguments.
 //! Đọc tham số dòng lệnh.
 
 use std::path::PathBuf;
 
+/// Slint renderer.
 /// Bộ vẽ của Slint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoVe {
+    /// FemtoVG on OpenGL, letting Slint fall back to another renderer if the machine lacks OpenGL.
     /// FemtoVG trên OpenGL, để Slint tự lùi về bộ vẽ khác nếu máy thiếu OpenGL.
     Femtovg,
+    /// FemtoVG, OpenGL required (faster startup, no fallback).
     /// FemtoVG, bắt buộc OpenGL (khởi động nhanh hơn, không có đường lùi).
     FemtovgGl,
+    /// Software (CPU) renderer.
     /// Bộ vẽ phần mềm (CPU).
     Software,
 }
 
 #[derive(Debug, Default)]
 pub struct ThamSo {
+    /// Folder opened at start; if absent, the home folder.
     /// Thư mục mở lúc đầu; không có thì là thư mục nhà.
     pub thu_muc: Option<PathBuf>,
+    /// Right pane folder (also enables split view).
     /// Thư mục của ngăn phải (kèm bật chia đôi).
     pub thu_muc_phai: Option<PathBuf>,
     pub chia_doi: bool,
     pub hien_agent: bool,
+    /// Captures the window contents to a PNG file, then exits.
     /// Tự chụp nội dung cửa sổ ra tệp PNG rồi thoát.
     pub tu_chup: Option<PathBuf>,
+    /// Capture only a region (logical x, y, width, height; negative x measured from the right edge), scaled 2×.
     /// Chỉ chụp một vùng (x, y, rộng, cao lô-gíc; x âm tính từ mép phải), phóng to gấp đôi.
     pub vung_chup: Option<crate::chup::VungChup>,
+    /// Prints the time to the first frame, then exits.
     /// In thời gian tới khung hình đầu tiên rồi thoát.
     pub do_khoi_dong: bool,
+    /// Prints the memory in use while idle, then exits.
     /// In bộ nhớ đang dùng khi đứng yên rồi thoát.
     pub do_bo_nho: bool,
+    /// Scrolls the list continuously, prints each frame's draw time, then exits.
     /// Cuộn danh sách liên tục, in thời gian vẽ từng khung hình rồi thoát.
     pub do_cuon: bool,
     pub bo_ve: Option<BoVe>,
+    /// Window size (logical points).
     /// Kích thước cửa sổ (điểm lô-gíc).
     pub kich_thuoc: Option<(f32, f32)>,
+    /// Window top-left corner on the screen (physical pixels): a tab torn off lands under the mouse.
+    /// Góc trên trái cửa sổ trên màn hình (điểm ảnh thật): tab kéo tách ra nằm dưới chuột.
+    pub vi_tri: Option<(i32, i32)>,
+    /// Self-test steps, separated by semicolons.
     /// Các bước tự thử, cách nhau bằng dấu chấm phẩy.
     pub kich_ban: Vec<String>,
+    /// Shows the window without activating it, off-screen.
     /// Hiện cửa sổ không kích hoạt, ngoài màn hình.
     pub ngam: bool,
+    /// App data folder (preview image cache, search index, settings,
+    /// rule logs). Default `%LOCALAPPDATA%\QuanLyTep`.
     /// Thư mục dữ liệu của ứng dụng (kho hình xem trước, chỉ mục tìm, cài
     /// đặt, nhật ký quy tắc). Mặc định `%LOCALAPPDATA%\QuanLyTep`.
     pub du_lieu: Option<PathBuf>,
+    /// Preview image cache file (default `<dữ liệu>\xem_truoc.sqlite`).
     /// Tệp kho hình xem trước (mặc định `<dữ liệu>\xem_truoc.sqlite`).
     pub kho: Option<PathBuf>,
+    /// Index roots for whole-machine search (instead of the drives in settings; for testing).
     /// Gốc lập chỉ mục cho tìm cả máy (thay cho ổ đĩa trong cài đặt; để thử).
     pub goc_tim: Vec<PathBuf>,
+    /// Private mutex / pipe name for "single window" testing (doesn't touch the real instance).
     /// Tên mutex / pipe riêng cho thử nghiệm "một cửa sổ" (không đụng bản thật).
     pub ten_phien: Option<String>,
+    /// Opens a separate window, not forwarded to the running instance (Ctrl+N uses this flag).
     /// Mở cửa sổ riêng, không gửi sang bản đang chạy (Ctrl+N dùng cờ này).
     pub cua_so_moi: bool,
+    /// Restores the tabs of a previous window (a file in `<dữ liệu>\phien`), paired with `--cua-so-moi`.
     /// Mở lại các tab của một cửa sổ lần trước (tệp trong `<dữ liệu>\phien`), đi kèm `--cua-so-moi`.
     pub mo_phien: Option<PathBuf>,
+    /// Only forwards the path to the running instance, then exits; if there's none,
+    /// exits with code 4 without opening a window (so tests never show a window).
     /// Chỉ gửi đường dẫn sang bản đang chạy rồi thoát; không có bản nào thì
     /// thoát với mã 4, không mở cửa sổ (để thử không bao giờ hiện cửa sổ).
     pub chi_gui: bool,
+    /// Large agent for this run (overrides settings, not saved): claude | antigravity | tat.
+    /// Automated mode without this flag turns the large agent off (no usage spent while testing).
     /// Agent lớn cho lần chạy này (thay cài đặt, không ghi lại): claude | antigravity | tat.
     /// Chế độ tự chạy mà không có cờ này thì agent lớn tắt (không tốn lượt dùng khi thử).
     pub agent: Option<String>,
+    /// Program run instead of `claude` / `agy` (fake agent for testing).
     /// Chương trình chạy thay cho `claude` / `agy` (agent giả để thử).
     pub agent_chuong_trinh: Option<PathBuf>,
+    /// Level for this run: nhanh | ky.
     /// Mức cho lần chạy này: nhanh | ky.
     pub agent_muc: Option<String>,
+    /// Invoked by Windows (double-clicking a folder / drive, Win+E when "Open folders with
+    /// File Manager" is enabled). If the app can't build its window, open with File Explorer.
     /// Windows gọi (bấm đúp thư mục / ổ đĩa, Win+E khi đã bật "Mở thư mục bằng
     /// Quản lý tệp"). Ứng dụng không dựng được cửa sổ thì mở bằng File Explorer.
     pub tu_windows: bool,
+    /// Enables (`true`) / disables the "Open folders with File Manager" option, then exits without opening a window.
     /// Bật (`true`) / tắt tuỳ chọn "Mở thư mục bằng Quản lý tệp" rồi thoát, không mở cửa sổ.
     pub dat_mo_thu_muc: Option<bool>,
 }
 
 impl ThamSo {
+    /// Automated run-then-exit mode (capture, measure, script): the window is not
+    /// activated and no files are opened.
     /// Chế độ tự chạy rồi tự thoát (chụp, đo, kịch bản): cửa sổ không được
     /// kích hoạt và không mở tệp nào.
     pub fn tu_dong(&self) -> bool {
         self.ngam || self.tu_chup.is_some() || self.do_khoi_dong || self.do_bo_nho || self.do_cuon || !self.kich_ban.is_empty()
     }
 
+    /// The actual data folder used for this run. Automated mode without
+    /// `--du-lieu` uses no folder (doesn't write to
+    /// `%LOCALAPPDATA%` when testing): no image cache, no index, no logs.
     /// Thư mục dữ liệu thật dùng cho lần chạy này. Chế độ tự chạy mà không
     /// có `--du-lieu` thì không dùng thư mục nào (không ghi vào
     /// `%LOCALAPPDATA%` khi thử): không kho hình, không chỉ mục, không nhật ký.
@@ -97,6 +136,7 @@ Trình quản lý tệp (bản chạy thử)
   --hien-agent                 mở khung bên phải ở mục Agent
   --bo-ve <software|femtovg|femtovg-gl>   mặc định software; femtovg cần bản dựng --features femtovg
   --kich-thuoc <RỘNGxCAO>      kích thước cửa sổ
+  --vi-tri <X,Y>               góc trên trái cửa sổ trên màn hình (điểm ảnh thật; tab kéo tách ra)
   --tu-chup <tệp.png>          tự chụp cửa sổ rồi thoát (cửa sổ không kích hoạt)
   --vung-chup <x,y,rộng,cao>   chỉ chụp một vùng (x âm tính từ mép phải), phóng to gấp đôi
   --do-khoi-dong               in thời gian tới khung hình đầu rồi thoát
@@ -120,6 +160,15 @@ Trình quản lý tệp (bản chạy thử)
   --dat-mo-thu-muc <bat|tat>   bật / tắt «Mở thư mục bằng Quản lý tệp» (chỉ bản đã cài) rồi thoát
   --tu-windows                 do Windows gọi khi mở thư mục; hỏng thì lùi về File Explorer";
 
+/// Normalizes a Windows path passed in (the `"exe" "%1"` command of Directory,
+/// Drive, Win+E). Returns `None` when Home should be opened.
+/// - A drive's `"%1"` is `"C:\"`: standard argument splitting treats `\"` as a real
+///   double quote, so we get `C:"`; restore it to `C:\`.
+/// - `C:` (without `\`) is drive C's current directory, not the drive root: append `\`.
+/// - Home / Quick access / This PC (`::{CLSID}`, `shell:::{CLSID}`,
+///   `shell:MyComputerFolder`): the corresponding virtual location (`loi::vi_tri_ao`).
+/// - Other `::{CLSID}`, `shell:…` (unknown virtual folder, Win+E) or empty: `None`, open the
+///   location per the "Open app at" setting.
 /// Chuẩn hoá đường dẫn Windows truyền vào (lệnh `"exe" "%1"` của Directory,
 /// Drive, Win+E). Trả `None` khi cần mở Trang chủ.
 /// - `"%1"` của một ổ đĩa là `"C:\"`: cách tách tham số chuẩn coi `\"` là dấu
@@ -149,12 +198,18 @@ pub fn chuan_hoa_duong(goc: &str) -> Option<PathBuf> {
     Some(PathBuf::from(s))
 }
 
+fn doc_vi_tri(van_ban: &str) -> Option<(i32, i32)> {
+    let (x, y) = van_ban.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
 fn doc_kich_thuoc(van_ban: &str) -> Option<(f32, f32)> {
     let (rong, cao) = van_ban.split_once(['x', 'X'])?;
     let (rong, cao) = (rong.trim().parse::<f32>().ok()?, cao.trim().parse::<f32>().ok()?);
     (rong >= 200.0 && cao >= 200.0).then_some((rong, cao))
 }
 
+/// Reads the arguments; on error returns a message to print before exiting.
 /// Đọc tham số; lỗi thì trả câu báo để in ra rồi thoát.
 pub fn doc(tham_so: impl Iterator<Item = String>) -> Result<ThamSo, String> {
     let mut ket_qua = ThamSo::default();
@@ -218,11 +273,16 @@ pub fn doc(tham_so: impl Iterator<Item = String>) -> Result<ThamSo, String> {
                 let van_ban = gia_tri("--kich-thuoc")?;
                 ket_qua.kich_thuoc = Some(doc_kich_thuoc(&van_ban).ok_or_else(|| format!("Kích thước không hợp lệ: {van_ban}"))?);
             }
+            "--vi-tri" => {
+                let van_ban = gia_tri("--vi-tri")?;
+                ket_qua.vi_tri = Some(doc_vi_tri(&van_ban).ok_or_else(|| format!("Vị trí không hợp lệ: {van_ban}"))?);
+            }
             "--kich-ban" => {
                 ket_qua.kich_ban = gia_tri("--kich-ban")?.split(';').map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
             }
             "--help" | "-h" | "/?" => return Err(HUONG_DAN.to_string()),
             khac if khac.starts_with("--") => return Err(format!("Không biết tham số «{khac}»\n{HUONG_DAN}")),
+            // A bare path (shortcut, "Open with", command line, Windows): same as --thu-muc.
             // Đường dẫn trơn (lối tắt, "Mở bằng", dòng lệnh, Windows): như --thu-muc.
             duong => ket_qua.thu_muc = chuan_hoa_duong(duong),
         }
@@ -258,7 +318,16 @@ mod kiem_thu {
     }
 
     #[test]
+    fn vi_tri_cua_so() {
+        let t = doc_chuoi(&["--cua-so-moi", "--vi-tri", "-1200,340", "--kich-thuoc", "900x600"]);
+        assert_eq!(t.vi_tri, Some((-1200, 340)));
+        assert_eq!(t.kich_thuoc, Some((900.0, 600.0)));
+        assert!(doc(["--vi-tri".to_string(), "10".to_string()].into_iter()).is_err());
+    }
+
+    #[test]
     fn tham_so_windows_truyen_vao() {
+        // Command `"exe" --tu-windows "%1"`: folder, drive (argument splitting yields `C:"`), Win+E.
         // Lệnh `"exe" --tu-windows "%1"`: thư mục, ổ đĩa (tách tham số ra `C:"`), Win+E.
         let t = doc_chuoi(&["--tu-windows", r"C:\Users\a\Tài liệu"]);
         assert!(t.tu_windows && !t.tu_dong());
@@ -277,6 +346,8 @@ mod kiem_thu {
         assert!(doc(["--dat-mo-thu-muc".to_string(), "co".to_string()].into_iter()).is_err());
     }
 
+    /// Splits a real command line the way Windows passes it (CommandLineToArgvW), then reads it:
+    /// proves `"C:\"` is split into `C:"` and gets fixed.
     /// Tách dòng lệnh thật như Windows truyền (CommandLineToArgvW) rồi đọc:
     /// chứng minh `"C:\"` bị tách thành `C:"` và được sửa lại.
     #[test]
@@ -284,6 +355,7 @@ mod kiem_thu {
         use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
         let dong: Vec<u16> = "\"C:\\Q\\quanlytep.exe\" --tu-windows \"C:\\\"\0".encode_utf16().collect();
         let mut so = 0;
+        // SAFETY: the string is zero-terminated; the returned array is freed with LocalFree.
         // SAFETY: chuỗi kết thúc bằng 0; mảng trả về được giải phóng bằng LocalFree.
         let tham_so: Vec<String> = unsafe {
             let p = CommandLineToArgvW(dong.as_ptr(), &mut so);

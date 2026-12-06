@@ -1,3 +1,5 @@
+# Find files and folders by name across whole drives, instantly, with normal user rights.
+# Member of the `ung_dung` workspace (the release profile is set in the root Cargo.toml).
 # Tìm tệp và thư mục theo tên trên cả ổ đĩa, tức thì, bằng quyền thường.
 # Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
 [package]
@@ -10,3 +12,18 @@ description = "Chỉ mục tên tệp theo ổ đĩa: lập bằng duyệt cây,
 [dependencies]
 loi = { path = "../loi" }
 memchr = "2"
+# Content search (src/noi_dung.rs): reads the text parts of Office / OpenDocument packages.
+# Same versions and features as `quy_tac` (no new crate in the workspace).
+# Tìm theo nội dung (src/noi_dung.rs): đọc phần chữ của gói Office / OpenDocument.
+# Cùng bản và tính năng với `quy_tac` (không thêm crate mới vào workspace).
+zip = { version = "9.3", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+
+# Content search of PDF and old Office files (.doc, .xls, .ppt, .rtf): read through the filters
+# Windows ships for its own search (IFilter, src/noi_dung.rs), like File Explorer. Same version
+# as the other crates of the workspace.
+# Tìm theo nội dung của PDF và Office cũ (.doc, .xls, .ppt, .rtf): đọc qua bộ lọc Windows có sẵn
+# cho việc tìm của nó (IFilter, src/noi_dung.rs), như File Explorer. Cùng bản với các crate khác.
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.61"
+features = ["Win32_Storage_IndexServer", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Registry", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"]

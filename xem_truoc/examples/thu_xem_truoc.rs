@@ -1,5 +1,10 @@
+//! thu_xem_truoc <directory> <store file> [--co N] [--xoa-kho] [--chi-lay] [--theo-duoi] [--gioi-han-mb N] [--chi-duoi jpg]
 //! thu_xem_truoc <thư mục> <tệp kho> [--co N] [--xoa-kho] [--chi-lay] [--theo-duoi] [--gioi-han-mb N] [--chi-duoi jpg]
 //!
+//! Create thumbnails for the files in a directory (non-recursive) and print measurements. Prints only numbers
+//! (and file extensions with --theo-duoi), never file names.
+//!   --xoa-kho   delete the store before opening (measure a true first run)
+//!   --chi-lay   do not create, only open the store and fetch (measure a first run in a fresh process)
 //! Tạo hình cho các tệp trong một thư mục (không đệ quy) rồi in số đo. Chỉ in số
 //! (và đuôi tệp khi có --theo-duoi), không in tên tệp.
 //!   --xoa-kho   xoá kho trước khi mở (đo lần đầu thật sự)
@@ -26,6 +31,7 @@ fn main() {
         }
     }
 
+    // List using the app core, as the UI will.
     // Liệt kê bằng lõi ứng dụng, như giao diện sẽ làm.
     let muc = loi::liet_ke(&thu_muc).expect("liệt kê thư mục");
     let mut ds: Vec<(PathBuf, i64, u64)> = muc.iter().filter_map(|m| khoa_muc(&thu_muc, m)).collect();
@@ -48,6 +54,7 @@ fn main() {
         tao(&kho, &rx, &ds, co, co_ten("--theo-duoi"));
     }
 
+    // Fetch the whole directory back from the store (one call, as when reopening a directory).
     // Lấy lại cả thư mục từ kho (một lần gọi, như khi mở lại thư mục).
     for lan in 1..=3 {
         let t = Instant::now();
@@ -64,6 +71,7 @@ fn main() {
         "kho so_hinh={} so_khong_hinh={} kb_dung={} kb_tep={} so_loi_ghi={}",
         tk.so_hinh, tk.so_khong_hinh, tk.byte_dung / 1024, tk.byte_tep / 1024, tk.so_loi_ghi
     );
+    // Let the thread pools go fully idle, then measure memory.
     // Để các bể luồng rảnh hẳn rồi đo bộ nhớ.
     std::thread::sleep(Duration::from_secs(2));
     let (ws, rieng) = bo_nho();
@@ -118,6 +126,7 @@ fn tao(kho: &KhoXemTruoc, rx: &std::sync::mpsc::Receiver<xem_truoc::HinhXong>, d
     println!("giay_ghi_kho_xong_sau_do={:.4}", t.elapsed().as_secs_f64());
 }
 
+/// (MB working set, MB private memory) of this process.
 /// (MB working set, MB bộ nhớ riêng) của tiến trình này.
 fn bo_nho() -> (f64, f64) {
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};

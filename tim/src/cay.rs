@@ -1,7 +1,15 @@
+//! Name tree of one root (a drive or a folder): names, parent-child links, file IDs
+//! of folders. Takes the `Cay` structure from the phase-1 measurement code and adds a
+//! block of folded names for case- and diacritic-insensitive search.
 //! Cây tên của một gốc (một ổ hoặc một thư mục): tên, quan hệ cha con, mã
 //! tệp của thư mục. Lấy lại cấu trúc `Cay` của mã đo pha 1, thêm khối tên đã
 //! gập để tìm không phân biệt hoa thường và dấu.
 //!
+//! Each entry (file or folder) has an index `e`; each folder also has a folder
+//! index `x` (the root folder is `x = 0`, with no entry). The children of a folder
+//! sit contiguously in a block `d_dau..d_dau + d_so`; entries added after building
+//! live in `them`. Removed entries are only marked (`vt_ten = KHONG`) and are truly
+//! gone only at the next compaction (`gon.rs`).
 //! Mỗi mục (tệp hoặc thư mục) có số thứ tự `e`; mỗi thư mục còn có số thứ tự
 //! thư mục `x` (thư mục gốc là `x = 0`, không có mục). Mục con của một thư mục
 //! nằm liền nhau trong một khối `d_dau..d_dau + d_so`; mục thêm sau khi lập
@@ -14,47 +22,64 @@ use memchr::memchr;
 
 use crate::gap::gap_vao;
 
+/// "None": the entry is not a folder, or the entry was removed.
 /// "Không có": mục không phải thư mục, hoặc mục đã bị bỏ.
 pub const KHONG: u32 = u32::MAX;
+/// Folder removed from the tree.
 /// Thư mục đã bị bỏ khỏi cây.
 pub const CHET: u32 = u32::MAX - 1;
 
 #[derive(Clone, Default)]
 pub struct Cay {
+    /// Root path without a trailing `\`, e.g. `C:` or `C:\Du an`.
     /// Đường dẫn gốc không có `\` cuối, ví dụ `C:` hoặc `C:\Du an`.
     pub goc: String,
+    /// USN journal ID and journal position the tree is in sync with (0 if not following a journal).
     /// Mã nhật ký USN và vị trí nhật ký mà cây khớp tới (0 nếu không theo nhật ký).
     pub ma_nk: u64,
     pub usn: i64,
+    /// Original names as UTF-8, each terminated by a 0 byte.
     /// Tên gốc dạng UTF-8, mỗi tên kết thúc bằng byte 0.
     pub blob: Vec<u8>,
+    /// Folded names, same order; removed names have their bytes set to 1 (never match).
     /// Tên đã gập, cùng thứ tự; tên bị bỏ thì các byte thành 1 (không bao giờ khớp).
     pub gap: Vec<u8>,
+    /// Per entry: name position in `blob`; KHONG = removed entry.
     /// Theo mục: vị trí tên trong `blob`; KHONG = mục đã bỏ.
     pub vt_ten: Vec<u32>,
+    /// Per entry: name position in `gap`; always increasing with the entry index.
     /// Theo mục: vị trí tên trong `gap`; luôn tăng dần theo số thứ tự mục.
     pub vt_gap: Vec<u32>,
+    /// Per entry: index of the parent folder.
     /// Theo mục: số thứ tự thư mục cha.
     pub cha: Vec<u32>,
+    /// Per entry: folder index if it is a folder, KHONG if it is a file.
     /// Theo mục: số thứ tự thư mục nếu là thư mục, KHONG nếu là tệp.
     pub tm: Vec<u32>,
+    /// Per folder: its entry (root = KHONG, removed = CHET).
     /// Theo thư mục: mục của nó (gốc = KHONG, đã bỏ = CHET).
     pub d_muc: Vec<u32>,
     pub d_dau: Vec<u32>,
     pub d_so: Vec<u32>,
+    /// Per folder: file ID (FRN); 0 if unknown.
     /// Theo thư mục: mã tệp (FRN); 0 nếu không biết.
     pub d_frn: Vec<u64>,
+    /// Folder indexes sorted by ascending file ID, for binary search.
     /// Số thứ tự thư mục xếp theo mã tệp tăng dần, để tìm nhị phân.
     pub s_tm: Vec<u32>,
+    /// Child entries added after building or loading.
     /// Mục con thêm sau khi lập hoặc nạp.
     pub them: HashMap<u32, Vec<u32>>,
+    /// Folders added after building or loading, looked up by file ID.
     /// Thư mục thêm sau khi lập hoặc nạp, tra theo mã tệp.
     pub frn_moi: HashMap<u64, u32>,
+    /// Number of live entries (kept up to date by each operation).
     /// Số mục còn sống (giữ tăng giảm theo từng thao tác).
     pub so_song: u64,
 }
 
 impl Cay {
+    /// Empty tree: only the root folder.
     /// Cây rỗng: chỉ có thư mục gốc.
     pub fn moi(goc: &str, frn_goc: u64) -> Cay {
         Cay {
@@ -76,6 +101,7 @@ impl Cay {
         self.tm[e as usize] != KHONG
     }
 
+    /// Original name of entry `e` (a live entry).
     /// Tên gốc của mục `e` (mục còn sống).
     pub fn ten_cua(&self, e: u32) -> &[u8] {
         let o = self.vt_ten[e as usize] as usize;
@@ -83,6 +109,7 @@ impl Cay {
         &self.blob[o..o + j]
     }
 
+    /// Live child entries of folder `x`.
     /// Mục con còn sống của thư mục `x`.
     pub fn con_cua(&self, x: u32) -> Vec<u32> {
         let d = self.d_dau[x as usize];
@@ -99,6 +126,7 @@ impl Cay {
         v
     }
 
+    /// Remove one entry (does not touch the subtree if it is a folder).
     /// Bỏ một mục (không đụng tới cây con nếu là thư mục).
     pub fn giet_muc(&mut self, e: u32) {
         if !self.song(e) {
@@ -113,6 +141,7 @@ impl Cay {
         self.so_song -= 1;
     }
 
+    /// Add an entry named `ten` (UTF-8) to folder `p`; `tm` = folder index or KHONG.
     /// Thêm mục tên `ten` (UTF-8) vào thư mục `p`; `tm` = số thứ tự thư mục hoặc KHONG.
     pub fn them_muc(&mut self, p: u32, ten: &[u8], tm: u32) -> u32 {
         let e = self.vt_ten.len() as u32;
@@ -128,6 +157,7 @@ impl Cay {
         e
     }
 
+    /// Create a new folder index (not yet attached to an entry).
     /// Tạo một số thứ tự thư mục mới (chưa gắn mục).
     pub fn tao_tm(&mut self, frn: u64) -> u32 {
         let x = self.d_muc.len() as u32;
@@ -141,6 +171,7 @@ impl Cay {
         x
     }
 
+    /// Live folder with file ID `frn`.
     /// Thư mục còn sống có mã tệp `frn`.
     pub fn tim_frn(&self, frn: u64) -> Option<u32> {
         if frn == 0 {
@@ -156,6 +187,7 @@ impl Cay {
         (self.d_muc[x as usize] != CHET).then_some(x)
     }
 
+    /// Full path of folder `x`.
     /// Đường dẫn đầy đủ của thư mục `x`.
     pub fn duong_cua_tm(&self, x: u32) -> String {
         let mut phan: Vec<&[u8]> = Vec::new();
@@ -181,6 +213,7 @@ impl Cay {
         s
     }
 
+    /// Full path of entry `e`.
     /// Đường dẫn đầy đủ của mục `e`.
     pub fn duong_cua_muc(&self, e: u32) -> String {
         let mut s = self.duong_cua_tm(self.cha[e as usize]);
@@ -191,6 +224,8 @@ impl Cay {
         s
     }
 
+    /// Folder matching the path components `phan` from the tree root (case-insensitive,
+    /// like NTFS). `None` if it is not in the tree.
     /// Thư mục ứng với các thành phần đường dẫn `phan` tính từ gốc cây (không
     /// phân biệt hoa thường, như NTFS). `None` nếu không có trong cây.
     pub fn tm_theo_duong(&self, phan: &[&str]) -> Option<u32> {
@@ -203,6 +238,8 @@ impl Cay {
         Some(x)
     }
 
+    /// Whether folder `x` is `tren` or lies under `tren`. `nho` (as long as the number
+    /// of folders; 0 unknown, 1 yes, 2 no) caches results for later queries.
     /// Thư mục `x` có phải `tren` hoặc nằm dưới `tren` không. `nho` (dài bằng
     /// số thư mục, 0 chưa biết, 1 có, 2 không) giữ kết quả cho lần hỏi sau.
     pub fn nam_duoi(&self, x: u32, tren: u32, nho: &mut [u8]) -> bool {
@@ -235,11 +272,14 @@ impl Cay {
         ket_qua
     }
 
+    /// Entry for folded-name position `off` (binary search, since `vt_gap` is increasing).
     /// Mục ứng với vị trí tên đã gập `off` (tìm nhị phân, vì `vt_gap` tăng dần).
     pub fn muc_tai_vt_gap(&self, off: u32) -> Option<u32> {
         self.vt_gap.binary_search(&off).ok().map(|i| i as u32)
     }
 
+    /// Remove every entry under folder `x`. Returns the number of entries removed.
+    /// With `giu_goc = true`, `x` itself stays (just emptied).
     /// Bỏ mọi mục nằm dưới thư mục `x`. Trả về số mục đã bỏ.
     /// `giu_goc = true` thì `x` vẫn còn (chỉ rỗng đi).
     pub fn xoa_nhanh(&mut self, x: u32, giu_goc: bool) -> u64 {
@@ -268,6 +308,7 @@ impl Cay {
         dem
     }
 
+    /// Recount live entries and folders (for checks; normally use `so_song`).
     /// Đếm lại số mục và số thư mục còn sống (kiểm tra; bình thường dùng `so_song`).
     pub fn dem_song(&self) -> (u64, u64) {
         let mut muc = 0u64;
@@ -283,6 +324,7 @@ impl Cay {
         (muc, tm)
     }
 
+    /// Re-sort the folder lookup table by file ID and clear the table of folders added later.
     /// Xếp lại bảng tra thư mục theo mã tệp và xoá bảng thư mục thêm sau.
     pub fn tinh_s_tm(&mut self) {
         let f = &self.d_frn;

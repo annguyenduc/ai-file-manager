@@ -46,7 +46,7 @@ def main():
     van_ban = {}  # băm -> (nội dung, [crate])
     dong = [
         "GIẤY PHÉP CỦA PHẦN MỀM BÊN THỨ BA",
-        "Quản lý tệp 1.0.0 (bản dùng thử nội bộ)",
+        "Quản lý tệp 1.0.0",
         "",
         "Tệp quanlytep.exe được biên dịch từ mã nguồn của dự án cùng các thư viện Rust dưới đây",
         f"(cây phụ thuộc thường của crate `{GOC}`, đích {DICH}, sinh tự động từ `cargo metadata`).",
@@ -54,7 +54,7 @@ def main():
         "",
         "LƯU Ý VỀ SLINT: các crate slint, i-slint-* dùng giấy phép ba lựa chọn",
         "(GPL-3.0-only, Slint Royalty-free 2.0, hoặc giấy phép thương mại Slint Software 3.0).",
-        "Bản này chỉ dùng thử nội bộ; giấy phép Slint cho bản phát hành CHƯA được chọn.",
+        "Bản này dùng theo Slint Royalty-free 2.0; huy hiệu ghi công ở https://github.com/gabeohp91/ai-file-manager",
         "",
         f"Số thư viện: {len(ben_ngoai)}",
         "",

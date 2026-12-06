@@ -1,3 +1,5 @@
+// Screen Master–style segmented control: surface 2 background, padding 3, the selected item has a surface
+// background with a soft shadow, other items use secondary text.
 // Phân đoạn kiểu Screen Master: nền mặt 2, đệm 3, mục đang chọn nền mặt có
 // bóng nhẹ, mục khác chữ phụ.
 
@@ -6,8 +8,10 @@ import { Token } from "token.slint";
 export component PhanDoan inherits Rectangle {
     in property <[string]> muc;
     in property <int> chon;
+    // Height 32 (default) or 28 when inside a narrow row.
     // Cao 32 (mặc định) hoặc 28 khi nằm trong hàng hẹp.
     in property <length> cao: Token.cao_nut;
+    // Divides the width equally among the items (when the segmented control is stretched).
     // Chia đều bề rộng cho các mục (khi phân đoạn được kéo giãn).
     in property <bool> deu: false;
     callback doi(int);
@@ -23,6 +27,8 @@ export component PhanDoan inherits Rectangle {
             min-width: chu_muc.preferred-width + 2 * Token.k3;
             border-radius: self.height / 2;
             background: i == root.chon ? Token.mat : vung.has-hover ? Token.ro : Token.trong;
+            border-width: i == root.chon ? Token.vien_dang_bat : 0px;
+            border-color: Token.nhan;
             drop-shadow-color: i == root.chon ? Token.bong_nhe : Token.trong;
             drop-shadow-offset-y: Token.bong_nhe_y;
             drop-shadow-blur: Token.bong_nhe_mo;

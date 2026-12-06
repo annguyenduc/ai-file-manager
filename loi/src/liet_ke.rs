@@ -1,5 +1,8 @@
+//! List a directory. Read-only, changes nothing on disk.
 //! Liệt kê một thư mục. Chỉ đọc, không đổi gì trên đĩa.
 //!
+//! `thuc_hien` is a pure function (takes a request, returns a result) so the UI can run it
+//! on a background thread and bring the result back to the UI thread.
 //! `thuc_hien` là hàm thuần (nhận yêu cầu, trả kết quả) để giao diện chạy nó
 //! ở luồng nền rồi đưa kết quả về luồng giao diện.
 
@@ -15,6 +18,7 @@ use std::time::{Instant, UNIX_EPOCH};
 const THUOC_TINH_AN: u32 = 0x2;
 const THUOC_TINH_THU_MUC: u32 = 0x10;
 
+/// Why a directory could not be opened, with a Vietnamese message to show in the pane.
 /// Lý do không mở được thư mục, có câu báo tiếng Việt để hiện trong ngăn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoiLietKe {
@@ -46,6 +50,8 @@ impl From<std::io::Error> for LoiLietKe {
     }
 }
 
+/// List the direct entries of `thu_muc`, unsorted. An entry that fails to read
+/// is skipped rather than failing the whole listing.
 /// Liệt kê các mục trực tiếp trong `thu_muc`, chưa sắp xếp. Mục nào đọc lỗi
 /// thì bỏ qua mục đó chứ không hỏng cả lần liệt kê.
 pub fn liet_ke(thu_muc: &Path) -> Result<Vec<MucTep>, LoiLietKe> {
@@ -53,6 +59,8 @@ pub fn liet_ke(thu_muc: &Path) -> Result<Vec<MucTep>, LoiLietKe> {
     let mut ket_qua = Vec::new();
     for muc in doc.flatten() {
         let ten = muc.file_name().to_string_lossy().into_owned();
+        // On Windows the metadata comes with the directory enumeration results,
+        // so this line costs no extra system call.
         // Trên Windows, siêu dữ liệu đi kèm sẵn trong kết quả duyệt thư mục
         // nên dòng này không tốn thêm lần gọi hệ thống nào.
         let Ok(thong_tin) = muc.metadata() else { continue };
@@ -72,6 +80,8 @@ pub fn liet_ke(thu_muc: &Path) -> Result<Vec<MucTep>, LoiLietKe> {
     Ok(ket_qua)
 }
 
+/// Listing request issued by a pane. `ma_ngan` and `the_he` help match the
+/// right result and drop late results of an earlier navigation.
 /// Yêu cầu liệt kê do một ngăn phát ra. `ma_ngan` và `the_he` giúp nhận
 /// đúng kết quả, bỏ kết quả đến muộn của lần điều hướng cũ.
 #[derive(Debug, Clone)]
@@ -80,46 +90,59 @@ pub struct YeuCauLietKe {
     pub the_he: u64,
     pub duong_dan: PathBuf,
     pub sap_xep: SapXep,
+    /// Some: instead of listing, search by name in `duong_dan` and all its
+    /// subdirectories (search box in "Folder" mode); results arrive in batches as [`LoTim`].
     /// Có: không liệt kê mà tìm theo tên trong `duong_dan` và mọi thư mục
     /// con (ô tìm ở chế độ "Thư mục"); kết quả về từng đợt bằng [`LoTim`].
     pub tim: Option<YeuCauTim>,
 }
 
+/// Search by name in the pane's directory and all its subdirectories.
 /// Tìm theo tên trong thư mục của ngăn và mọi thư mục con.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YeuCauTim {
     pub truy_van: String,
+    /// Entries directly in the directory are already shown (filtered from the current list), so the search
+    /// source only needs to return deeper entries.
     /// Mục ngay trong thư mục đã hiện sẵn (lọc từ danh sách đang có), nguồn
     /// tìm chỉ cần trả các mục nằm sâu hơn.
     pub bo_cap_dau: bool,
+    /// Whether to descend into and return hidden entries (per the pane's show-hidden setting).
     /// Có đi vào và trả mục ẩn không (theo cài đặt hiện mục ẩn của ngăn).
     pub hien_an: bool,
 }
 
+/// One batch of search results sent to the pane (the last batch has `xong`).
 /// Một đợt kết quả tìm gửi về ngăn (đợt cuối có `xong`).
 #[derive(Debug, Default)]
 pub struct LoTim {
     pub ma_ngan: u64,
     pub the_he: u64,
+    /// New entries of this batch, with full paths and the "Location" text attached.
     /// Mục mới của đợt này, đã gắn đường dẫn đầy đủ và chữ "Vị trí".
     pub muc: Vec<MucTep>,
+    /// Total matches seen so far (including those not sent because of the cap).
     /// Tổng số mục khớp đã thấy tới lúc này (kể cả phần không gửi vì quá trần).
     pub tong_so: usize,
     pub xong: bool,
+    /// Source used (shown in the status bar): "chỉ mục nhanh", "chỉ mục", "duyệt thư mục".
     /// Nguồn đã dùng (để hiện ở thanh trạng thái): "chỉ mục nhanh", "chỉ mục", "duyệt thư mục".
     pub nguon: &'static str,
 }
 
+/// Result returned to the UI thread.
 /// Kết quả trả về luồng giao diện.
 #[derive(Debug)]
 pub struct KetQuaLietKe {
     pub ma_ngan: u64,
     pub the_he: u64,
     pub ket_qua: Result<Vec<MucTep>, LoiLietKe>,
+    /// Listing plus sorting time, in milliseconds.
     /// Thời gian liệt kê cộng sắp xếp, mili giây.
     pub ms: f64,
 }
 
+/// List, then sort as requested, with timing. Safe to call on a background thread.
 /// Liệt kê rồi sắp xếp theo yêu cầu, có đo thời gian. An toàn để gọi ở luồng nền.
 pub fn thuc_hien(yeu_cau: &YeuCauLietKe) -> KetQuaLietKe {
     let bat_dau = Instant::now();
@@ -140,6 +163,9 @@ pub(crate) mod kiem_thu {
     use super::*;
     use std::fs;
 
+    /// Create a private temporary directory for each test, inside
+    /// `ung_dung\thu_nghiem\tam_kiem_thu\` (touching nothing else on the
+    /// machine), deleted automatically when done.
     /// Tạo một thư mục tạm riêng cho từng bài kiểm thử, nằm trong
     /// `ung_dung\thu_nghiem\tam_kiem_thu\` (không đụng chỗ nào khác trên
     /// máy), tự xoá khi xong.

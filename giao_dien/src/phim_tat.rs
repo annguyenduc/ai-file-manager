@@ -1,3 +1,8 @@
+//! The app's single shortcut table: the "Keyboard shortcuts" panel (F1, the "?" button in
+//! Settings) is built from here. To add a new key, add a line to [`BANG`] (keys are
+//! handled in `ui/cua_so.slint` and `ui/dieu_huong_tt.slint`).
+//!
+//! Ctrl+Shift+D is reserved for another utility of the user: the app does not use it.
 //! Bảng phím tắt duy nhất của ứng dụng: bảng "Phím tắt" (F1, nút "?" ở Cài
 //! đặt) dựng từ đây. Thêm phím mới thì thêm một dòng vào [`BANG`] (phím được
 //! xử lý ở `ui/cua_so.slint` và `ui/dieu_huong_tt.slint`).
@@ -8,6 +13,7 @@ use crate::{PhimTatGD, DH};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
 
+/// (group, key, action).
 /// (nhóm, phím, việc làm).
 pub const BANG: &[(&str, &str, &str)] = &[
     ("Tab và cửa sổ", "Ctrl+T", "Mở tab mới"),
@@ -19,6 +25,8 @@ pub const BANG: &[(&str, &str, &str)] = &[
     ("Tab và cửa sổ", "Chuột giữa vào thư mục", "Mở thư mục trong tab nền"),
     ("Tab và cửa sổ", "Chuột giữa vào tab", "Đóng tab"),
     ("Tab và cửa sổ", "Kéo tab", "Đổi chỗ tab"),
+    ("Tab và cửa sổ", "Kéo tab ra ngoài", "Tách thành cửa sổ riêng"),
+    ("Tab và cửa sổ", "Kéo tab lên tab cửa sổ khác", "Nhập vào cửa sổ đó"),
     ("Tab và cửa sổ", "Ctrl+N", "Mở cửa sổ mới"),
     ("Tab và cửa sổ", "F11", "Bật / tắt toàn màn hình"),
     ("Điều hướng", "Alt+← hoặc Backspace", "Lùi"),
@@ -32,6 +40,7 @@ pub const BANG: &[(&str, &str, &str)] = &[
     ("Tìm", "Ctrl+F, Ctrl+E hoặc F3", "Vào ô tìm"),
     ("Tìm", "Esc", "Xoá ô tìm, về lại thư mục"),
     ("Tìm", "ext:pdf  kind:anh  size:>10MB  date:homnay", "Lọc khi gõ (hoặc nút Bộ lọc)"),
+    ("Tìm", "content:\"hợp đồng\"", "Tìm tệp có chữ đó bên trong (văn bản, Word, Excel, PowerPoint)"),
     ("Tệp và thư mục", "Enter", "Mở mục đang chọn"),
     ("Tệp và thư mục", "Ctrl+Shift+N", "Thư mục mới"),
     ("Tệp và thư mục", "F2", "Đổi tên"),
@@ -63,6 +72,8 @@ pub const BANG_EN: &[(&str, &str, &str)] = &[
     ("Tabs and windows", "Middle-click a folder", "Open the folder in a background tab"),
     ("Tabs and windows", "Middle-click a tab", "Close the tab"),
     ("Tabs and windows", "Drag a tab", "Reorder tabs"),
+    ("Tabs and windows", "Drag a tab out", "Open it in its own window"),
+    ("Tabs and windows", "Drag a tab onto another window", "Move it into that window"),
     ("Tabs and windows", "Ctrl+N", "Open a new window"),
     ("Tabs and windows", "F11", "Turn full screen on or off"),
     ("Navigation", "Alt+← or Backspace", "Back"),
@@ -76,6 +87,7 @@ pub const BANG_EN: &[(&str, &str, &str)] = &[
     ("Search", "Ctrl+F, Ctrl+E or F3", "Go to the search box"),
     ("Search", "Esc", "Clear the search box and return to the folder"),
     ("Search", "ext:pdf  kind:picture  size:>10MB  date:today", "Filter while typing (or the Filters button)"),
+    ("Search", "content:\"contract\"", "Find files with that text inside (text, Word, Excel, PowerPoint)"),
     ("Files and folders", "Enter", "Open the selected item"),
     ("Files and folders", "Ctrl+Shift+N", "New folder"),
     ("Files and folders", "F2", "Rename"),
@@ -129,6 +141,7 @@ mod kiem_thu {
             phim.dedup();
             assert_eq!(phim.len(), n, "phím trùng trong bảng");
             assert!(bang.iter().all(|(_, p, _)| !p.contains("Ctrl+Shift+D")));
+            // Consecutive groups (the table shows a group header when the group changes).
             // Nhóm liền nhau (bảng hiện tiêu đề nhóm khi nhóm đổi).
             let mut da_qua: Vec<&str> = Vec::new();
             for (nhom, _, _) in bang {

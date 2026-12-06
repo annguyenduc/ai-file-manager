@@ -1,3 +1,8 @@
+//! Data model of the file list for Slint.
+//!
+//! The model copies no data: it reads straight from the core's state and only
+//! formats strings (date, size) for the rows Slint asks for. ListView
+//! only asks for visible rows, so folders with thousands of items stay light.
 //! Mô hình dữ liệu của danh sách tệp cho Slint.
 //!
 //! Mô hình không chép dữ liệu: nó đọc thẳng từ trạng thái của lõi và chỉ
@@ -7,12 +12,13 @@
 use crate::{bieu_tuong_tep, hinh_xem, xem_gd, HangTep};
 use loi::dinh_dang;
 use loi::TrangThai;
-use slint::{Model, ModelNotify, ModelTracker};
+use slint::{Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 pub struct MoHinhNgan {
     trang_thai: Rc<RefCell<TrangThai>>,
+    /// 0 is the left pane, 1 the right pane of the current tab.
     /// 0 là ngăn trái, 1 là ngăn phải của tab đang hiện.
     so_ngan: usize,
     bao: ModelNotify,
@@ -23,12 +29,15 @@ impl MoHinhNgan {
         MoHinhNgan { trang_thai, so_ngan, bao: ModelNotify::default() }
     }
 
+    /// Tells Slint the whole list changed (another folder, re-sorted,
+    /// filtered, tab switched).
     /// Báo cho Slint biết toàn bộ danh sách đã đổi (sang thư mục khác, sắp
     /// xếp lại, lọc, đổi tab).
     pub fn dat_lai(&self) {
         self.bao.reset();
     }
 
+    /// Reports that one row changed (entered or left the selection).
     /// Báo một hàng đã đổi (vào hoặc ra khỏi vùng chọn).
     pub fn bao_hang(&self, hang: usize) {
         self.bao.row_changed(hang);
@@ -46,29 +55,51 @@ impl Model for MoHinhNgan {
         let trang_thai = self.trang_thai.borrow();
         let ngan = &trang_thai.tab_hien().ngan[self.so_ngan];
         let muc = ngan.muc_hien(hang)?;
+        // "Large icons", "Medium icons" views: the cache's 96 image if present, otherwise
+        // the large Windows icon. "Tiles" view: the same (thumbnail like File Explorer). Row views, List,
+        // Small icons: do not touch the cache.
         // Kiểu "Hình lớn", "Biểu tượng vừa": hình 96 của kho nếu đã có, không thì
         // biểu tượng lớn của Windows. Kiểu "Ô": biểu tượng lớn. Kiểu hàng, Danh
         // sách, Biểu tượng nhỏ: không đụng tới kho.
         let kieu = ngan.kieu_xem();
-        let co_lon = !ngan.dang_o_tim() && (kieu == loi::xem::kieu::LON || kieu == loi::xem::kieu::VUA);
-        let (hinh, co_hinh) = if co_lon && hinh_xem::luoi() {
+        let kieu_lon = loi::xem::co_hinh(kieu);
+        // Search results in a folder keep the view's large icon, without asking for thumbnails
+        // (thousands of results would flood the preview store).
+        // Kết quả tìm trong thư mục giữ biểu tượng lớn của kiểu xem, không xin hình thu nhỏ
+        // (hàng nghìn kết quả sẽ làm ngập kho hình).
+        let co_lon = !ngan.dang_o_tim() && kieu_lon;
+        // The "Large icons" and "Extra large icons" grids draw icons as big as their thumbnails.
+        // Lưới "Biểu tượng lớn" và "Biểu tượng rất lớn" vẽ biểu tượng to bằng hình thu nhỏ.
+        let co_bt = match kieu {
+            loi::xem::kieu::LON => bieu_tuong_tep::Co::Luoi,
+            loi::xem::kieu::RAT_LON => bieu_tuong_tep::Co::LuoiRatLon,
+            _ => bieu_tuong_tep::Co::Lon,
+        };
+        let (hinh, co_hinh) = if co_lon && hinh_xem::luoi() && !hinh_xem::chi_bieu_tuong() {
             match hinh_xem::hinh_nho(&ngan.thu_muc_cua(muc), muc) {
                 Some(hinh) => (hinh, true),
-                None => (bieu_tuong_tep::theo_muc(&muc.ten, muc.la_thu_muc, true), false),
+                None => (bieu_tuong_tep::trong_ngan(ngan, muc, co_bt), false),
             }
-        } else if (muc.phu.is_some() && ngan.vi_tri_ao().is_some()) || co_lon || (kieu == loi::xem::kieu::O && !ngan.dang_o_tim()) {
+        } else if (muc.phu.is_some() && ngan.vi_tri_ao().is_some()) || kieu_lon {
+            // Home and This PC tiles: large Windows icon.
             // Ô của Trang chủ, Máy này: biểu tượng lớn của Windows.
-            (bieu_tuong_tep::theo_muc(&muc.ten, muc.la_thu_muc, true), false)
+            (bieu_tuong_tep::trong_ngan(ngan, muc, co_bt), false)
         } else {
             (Default::default(), false)
         };
+        // Folder tile with its first picture in front (icon views of a real folder, like File Explorer 11).
+        // Ô thư mục có ảnh đầu tiên phía trước (kiểu biểu tượng của thư mục thật, như File Explorer 11).
+        let hinh_con = (co_lon && muc.la_thu_muc && hinh_xem::luoi() && !hinh_xem::chi_bieu_tuong() && ngan.vi_tri_ao().is_none())
+            .then(|| crate::dai_dien::da_co(&ngan.thu_muc_cua(muc), muc))
+            .flatten()
+            .and_then(|(p, _, _)| hinh_xem::hinh_cua(&p));
         let phu = muc.phu.as_deref();
         Some(HangTep {
             ten: loi::muc::ten_hien(&muc.ten, muc.la_thu_muc, xem_gd::hien_duoi(), xem_gd::duoi_biet).into(),
             ngay: dinh_dang::ngay_sua_muc(muc).into(),
             loai: muc.loai.as_str().into(),
             kich_thuoc: dinh_dang::kich_thuoc_muc(muc).into(),
-            bieu_tuong: bieu_tuong_tep::theo_muc(&muc.ten, muc.la_thu_muc, false),
+            bieu_tuong: bieu_tuong_tep::trong_ngan(ngan, muc, false),
             hinh,
             co_hinh,
             vi_tri: phu.map(|p| p.vi_tri.as_str()).unwrap_or_default().into(),
@@ -86,6 +117,17 @@ impl Model for MoHinhNgan {
                 .unwrap_or_default()
                 .into(),
             thuoc_tinh: muc.chu_thuoc_tinh().into(),
+            hinh_con: hinh_con.clone().unwrap_or_default(),
+            co_hinh_con: hinh_con.is_some(),
+            // Windows property columns: only in Details with such a column on, for files of real folders.
+            // Cột thuộc tính Windows: chỉ ở kiểu Chi tiết có bật cột đó, cho tệp của thư mục thật.
+            shell: if kieu == loi::xem::kieu::CHI_TIET && xem_gd::co_cot_shell() && (ngan.vi_tri_ao().is_none() || phu.is_some()) {
+                crate::cot_shell::cua(&ngan.thu_muc_cua(muc), muc)
+                    .map(|g| ModelRc::new(VecModel::from(g.into_iter().map(SharedString::from).collect::<Vec<_>>())))
+                    .unwrap_or_default()
+            } else {
+                ModelRc::default()
+            },
         })
     }
 

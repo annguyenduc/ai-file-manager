@@ -1,6 +1,27 @@
+//! quanlytep_chimuc_kiem.exe: test tool (console) for the background indexer. Prints only
+//! counts, timings and error codes; NEVER prints file names or paths.
 //! quanlytep_chimuc_kiem.exe: công cụ kiểm (console) cho chỉ mục nền. Chỉ in
 //! số đếm, thời gian, mã lỗi; KHÔNG in tên hay đường dẫn tệp.
 //!
+//! Commands (normal privileges, querying over the pipe):
+//!   trang-thai [--ong h]          background index status
+//!   so-khop [--ong h]             ask the (elevated) indexer to snapshot ENUM and reconcile
+//!   tim <query> [--ong h]         search, printing only the result count and time
+//!   tim-thu [query] [--ong h]     time searches over the pipe (default "e", limit 100):
+//!                                 run 1 (cold after idle) then run 2 (warm);
+//!                                 prints round-trip ms and result count, no names
+//!   kiem-ong [--ong h]            print the pipe's ACL (user SID masked)
+//!   thu-yeu-cau-sai [--ong h]     send malformed frames, check the indexer rejects them and stays alive
+//! Commands needing drive read access (elevated for C:):
+//!   so-khop-tai-cho <drive>       read MFT + catch up + ENUM + reconcile inside the process
+//!   do-mft <drive> [runs]         time MFT reading, memory, search time
+//!   do-nap <drive>                read MFT, then time building the file image and reloading (old CMNEN001 / new
+//!                                 CMNEN002) entirely in memory: no file names written to disk
+//!   do-nap-gia [entries]          like do-nap on a fake name table (default 3.7 million entries)
+//!   do-nguoi-gia [entries]        fake name table: time warm search, after dropping the working set
+//!                                 (EmptyWorkingSet), and with prefetch (PrefetchVirtualMemory)
+//!   doc-lai <drive> [records]     compare FSCTL_GET_NTFS_FILE_RECORD records with the on-disk copy
+//! Exit codes: 0 ok, 2 no background indexer, 3 elevation needed, 1 other error.
 //! Lệnh (quyền thường, hỏi qua ống):
 //!   trang-thai [--ong h]          trạng thái chỉ mục nền
 //!   so-khop [--ong h]             nhờ chỉ mục nền (quyền cao) chụp ENUM và đối chiếu
@@ -51,6 +72,7 @@ fn bao_loi(e: &LoiKhach) -> i32 {
 fn mo_ong_tho(hau_to: Option<&str>) -> Result<win::H, u32> {
     let ten = oc::ten_ong(hau_to).map_err(|_| 0u32)?;
     let w = win::w(&ten);
+    // GENERIC_READ | FILE_WRITE_DATA, OVERLAPPED, anonymous SQOS
     // GENERIC_READ | FILE_WRITE_DATA, OVERLAPPED, SQOS ẩn danh
     let h = unsafe { win::CreateFileW(w.as_ptr(), 0x8000_0002, 0, std::ptr::null_mut(), 3, 0x4000_0000 | 0x0010_0000, 0) };
     if h == win::INVALID {
@@ -130,6 +152,7 @@ fn main() {
                 match ong::sddl_cua_tay(h.0, &sid) {
                     Ok(s) => {
                         println!("acl_ong={s}");
+                        // "S:AI(" is only the label's auto-inherit flag, it does not change access
                         // "S:AI(" chỉ là cờ tự kế thừa của nhãn, không đổi quyền
                         let khop = s.replace("S:AI(", "S:(") == mong;
                         println!("acl_khop={}", if khop { "CO" } else { "KHONG" });
@@ -182,6 +205,9 @@ fn main() {
     std::process::exit(ma);
 }
 
+/// Time one search over the pipe, including the connection (round trip). Run 1 is the
+/// "cold after idle" case if it runs before any other command; run 2 right after is "warm".
+/// Prints only counts and timings, never names or the search string (only its character count).
 /// Đo một lần tìm qua ống, tính cả kết nối (khứ hồi). Lần 1 là trường hợp
 /// "nguội sau lúc nghỉ" nếu chạy trước mọi lệnh khác; lần 2 ngay sau là "nóng".
 /// Chỉ in số đếm và thời gian, không in tên hay chuỗi tìm (chỉ số ký tự).
@@ -211,6 +237,10 @@ fn tim_thu(a: &[String], ht: Option<&str>) -> i32 {
     ma
 }
 
+/// Time loading: build the table from the MFT, then build the old (CMNEN001) and new (CMNEN002)
+/// file images in memory and reload each 3 times. Writes nothing to disk (a real drive has
+/// real file names). The disk-read part at boot can only be measured on a real machine
+/// (the TRANG_THAI_LUU line: mo_tep, doc_tep, dung_bang).
 /// Đo nạp: dựng bảng từ MFT, rồi dựng ảnh tệp cũ (CMNEN001) và mới (CMNEN002)
 /// trong bộ nhớ và nạp lại mỗi loại 3 lần. Không ghi gì xuống đĩa (ổ thật có
 /// tên tệp thật). Phần đọc đĩa lúc khởi động máy chỉ đo được trên máy thật
@@ -237,6 +267,9 @@ extern "system" {
     fn K32EmptyWorkingSet(p: isize) -> i32;
 }
 
+/// Measure the effect of losing the working set on the first search, on a fake table
+/// the size of drive C:. Page faults here are soft faults (pages still on the standby list); after
+/// many hours of real idle, pages may have gone to the page file (hard faults, slower).
 /// Đo ảnh hưởng của việc mất bộ nhớ làm việc lên lần tìm đầu, trên bảng giả
 /// cỡ ổ C:. Lỗi trang ở đây là lỗi mềm (trang còn trong danh sách chờ); sau
 /// nhiều giờ nghỉ thật, trang có thể đã ra tệp phân trang (lỗi cứng, chậm hơn).
@@ -270,6 +303,8 @@ fn do_nguoi_gia(a: &[String]) -> i32 {
     0
 }
 
+/// Like `do-nap` but on a FAKE table of `so_muc` entries (generated names, with uppercase and
+/// accented letters), to measure at drive-C: scale without touching real names.
 /// Như `do-nap` nhưng trên bảng GIẢ `so_muc` mục (tên tự sinh, có chữ hoa và
 /// chữ có dấu), để đo ở cỡ ổ C: mà không đụng tên thật.
 fn do_nap_gia(a: &[String]) -> i32 {
@@ -280,6 +315,7 @@ fn do_nap_gia(a: &[String]) -> i32 {
     do_nap_bang(&b, "C:")
 }
 
+/// Fake name table of `n` entries (generated, with uppercase, accented letters, nested directories).
 /// Bảng tên giả `n` mục (tự sinh, có chữ hoa, chữ có dấu, thư mục lồng nhau).
 fn bang_gia(n: u32) -> chi_muc_nen::bang::Bang {
     let mut b = chi_muc_nen::bang::Bang::moi("C:");
@@ -363,6 +399,7 @@ fn do_nap_bang(b: &chi_muc_nen::bang::Bang, o: &str) -> i32 {
     };
     println!("nap_cu_CMNEN001_s_trung_vi={:.3} (doc + gap lai ten bang {} luong)", tt(&mut cu_s), std::thread::available_parallelism().map(|v| v.get()).unwrap_or(4).clamp(1, 16));
     println!("nap_moi_CMNEN002_s_trung_vi={:.3} (doc_s={:.3} dung_s={:.3})", tt(&mut moi_s), tg_moi.doc, tg_moi.dung);
+    // searches give the same results on both tables
     // tìm như nhau trên hai bảng
     let c = luu::nap_tu(&moi[..], moi.len() as u64, &o, &mut luu::ThoiGianNap::default()).unwrap();
     let d = luu::cu::nap(&cu, &o).unwrap();
@@ -376,6 +413,8 @@ fn do_nap_bang(b: &chi_muc_nen::bang::Bang, o: &str) -> i32 {
     0
 }
 
+/// Send malformed frames, one connection each. The indexer must answer YeuCauSai or
+/// disconnect, and afterwards still answer status requests normally.
 /// Gửi khung hỏng: mỗi lần một kết nối. Chỉ mục nền phải trả YeuCauSai hoặc
 /// ngắt, và sau đó vẫn trả lời trạng thái bình thường.
 fn thu_yeu_cau_sai(ht: Option<&str>) -> i32 {

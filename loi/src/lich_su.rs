@@ -1,7 +1,9 @@
+//! Back/forward history of a pane, like a browser.
 //! Lịch sử lùi/tới của một ngăn, giống trình duyệt.
 
 use std::path::{Path, PathBuf};
 
+/// Sequence of visited directories and the current position in it. Always has at least one entry.
 /// Dãy thư mục đã ghé và vị trí hiện tại trong dãy. Luôn có ít nhất một mục.
 #[derive(Debug, Clone)]
 pub struct LichSu {
@@ -26,6 +28,8 @@ impl LichSu {
         self.vi_tri + 1 < self.cac_muc.len()
     }
 
+    /// Visit a new directory: drop the "forward" branch, then append. Revisiting the
+    /// current directory adds nothing (treated as a refresh).
     /// Ghé một thư mục mới: bỏ nhánh "tới" rồi thêm vào cuối. Ghé lại đúng
     /// thư mục đang đứng thì không thêm (coi như làm mới).
     pub fn ghe(&mut self, duong_dan: PathBuf) {
@@ -37,6 +41,7 @@ impl LichSu {
         self.vi_tri += 1;
     }
 
+    /// Go back one step; returns the new directory if possible.
     /// Lùi một bước; trả về thư mục mới nếu lùi được.
     pub fn lui(&mut self) -> Option<&Path> {
         if !self.co_the_lui() {
@@ -46,6 +51,7 @@ impl LichSu {
         Some(self.hien_tai())
     }
 
+    /// Go forward one step; returns the new directory if possible.
     /// Tới một bước; trả về thư mục mới nếu tới được.
     pub fn toi(&mut self) -> Option<&Path> {
         if !self.co_the_toi() {

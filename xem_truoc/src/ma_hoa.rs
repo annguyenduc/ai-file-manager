@@ -1,18 +1,24 @@
+//! Compress images for the store and decompress them on fetch.
+//! Opaque images: JPEG (jpeg-encoder, 4:2:0, quality from the configuration), decoded with zune-jpeg.
+//! Images with transparency: PNG (png crate), to keep the alpha channel.
 //! Nén hình để lưu kho và giải nén khi lấy ra.
 //! Hình đục: JPEG (jpeg-encoder, 4:2:0, chất lượng theo cấu hình), giải bằng zune-jpeg.
 //! Hình có trong suốt: PNG (crate png), để giữ kênh alpha.
 use crate::hinh::Hinh;
 use std::io::Cursor;
 
+/// The `dang` column in the store.
 /// Cột `dang` trong kho.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Dang {
+    /// Remembers "no image".
     /// Ghi nhớ "không có hình".
     KhongCo = 0,
     Jpeg = 1,
     Png = 2,
 }
 
+/// Compress a straight-alpha RGBA image.
 /// Nén hình RGBA alpha thẳng.
 pub(crate) fn nen(h: &Hinh, duc: bool, chat_luong: u8) -> Result<(Dang, Vec<u8>), String> {
     if duc {
@@ -37,6 +43,7 @@ pub(crate) fn nen(h: &Hinh, duc: bool, chat_luong: u8) -> Result<(Dang, Vec<u8>)
     }
 }
 
+/// Decompress an image stored in the store.
 /// Giải nén một hình lưu trong kho.
 pub(crate) fn giai(dang: i64, du: &[u8]) -> Result<Hinh, String> {
     match dang {

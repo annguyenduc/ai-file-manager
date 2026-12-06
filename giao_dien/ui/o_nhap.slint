@@ -1,3 +1,5 @@
+// Borderless single-line input (placed inside the pill of the address bar and search box): has placeholder
+// text, scrolls horizontally with the caret when the text is wider than the box.
 // Ô nhập một dòng không viền (đặt trong viên thuốc của ô địa chỉ, ô tìm): có chữ gợi ý, tự cuộn
 // ngang theo con trỏ khi chữ dài hơn ô.
 
@@ -6,27 +8,34 @@ import { Token } from "token.slint";
 export component ONhap inherits Rectangle {
     in-out property <string> chu <=> nhap.text;
     in property <string> goi_y;
+    // Clicking into the box selects all its content (like the File Explorer address bar).
     // Bấm chuột vào ô thì bôi đen sẵn cả nội dung (như ô địa chỉ của File Explorer).
     in property <bool> chon_het_khi_vao;
     out property <bool> dang_go: nhap.has-focus;
+    // The user pressed Enter.
     // Người dùng nhấn Enter.
     callback xong(string);
+    // Content just changed by user typing.
     // Nội dung vừa đổi do người dùng gõ.
     callback sua(string);
+    // Takes focus and selects all content (Ctrl+L, Ctrl+F).
     // Lấy tiêu điểm và bôi đen sẵn nội dung (Ctrl+L, Ctrl+F).
     public function lay_tieu_diem() {
         nhap.focus();
         nhap.select-all();
     }
+    // Moves the caret to the end of the text, clearing the selection (accepting an address bar suggestion).
     // Đưa con trỏ về cuối chữ, bỏ bôi đen (nhận gợi ý của ô địa chỉ).
     public function ve_cuoi() {
         nhap.clear-selection();
         nhap.set-selection-offsets(2147483647, 2147483647);
     }
+    // Takes focus, caret at the end of the text, no selection (after clicking a search box filter).
     // Lấy tiêu điểm, con trỏ ở cuối chữ, không bôi đen (sau khi bấm một bộ lọc của ô tìm).
     public function vao_cuoi() {
         nhap.focus();
         nhap.clear-selection();
+        // The text may have just become shorter: scroll so its end sits at the right edge (or back to the start if it fits).
         // Chữ có thể vừa ngắn đi: cuộn sao cho cuối chữ nằm sát mép phải (hoặc về đầu nếu vừa ô).
         nhap.x = min(0px, root.width - nhap.preferred-width - Token.khe);
         nhap.set-selection-offsets(2147483647, 2147483647);
@@ -59,6 +68,7 @@ export component ONhap inherits Rectangle {
         edited => {
             root.sua(self.text);
         }
+        // Keeps the caret in view when the text is wider than the box.
         // Giữ con trỏ trong tầm nhìn khi chữ dài hơn ô.
         cursor-position-changed(vi_tri) => {
             if (vi_tri.x + self.x < 0) {
@@ -72,6 +82,7 @@ export component ONhap inherits Rectangle {
                 self.select-all();
             }
         }
+        // Content replaced from outside (folder changed): go back to the start of the line.
         // Nội dung bị thay từ bên ngoài (đổi thư mục) thì về đầu dòng.
         changed text => {
             if (!self.has-focus) {

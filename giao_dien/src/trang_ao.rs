@@ -1,3 +1,20 @@
+//! The pane's two virtual pages, like Windows 11 File Explorer:
+//!
+//! - **Home**: the "Quick access" block is exactly Windows Quick access
+//!   (listing the virtual folder `shell:::{679f85cb-…}` via IShellItem: pinned
+//!   and frequent folders), the "Recent" block is recently opened files (shortcuts
+//!   `.lnk` in `%APPDATA%\Microsoft\Windows\Recent`, resolved via IShellLinkW,
+//!   newest first, skipping files that no longer exist, at most 50). Explorer's "Favorites"
+//!   has no reliable public API so it is not implemented.
+//! - **This PC**: the "Folders" block (the six known folders that exist) and the "Devices and
+//!   drives" block (drives with a capacity bar, "x GB free of y GB").
+//!
+//! All COM calls run on a dedicated STA thread with a timeout (if Windows hangs the
+//! page still shows what could be read). Pin / unpin invokes the exact Windows verbs
+//! ("pintohome" / "unpinfromhome") via IContextMenu.
+//!
+//! Automated mode (self screenshots): never shows real recent file names or pinned
+//! folder names; replaces them with sample items without paths.
 //! Hai trang ảo của ngăn, như File Explorer của Windows 11:
 //!
 //! - **Trang chủ**: khối "Truy cập nhanh" là đúng Truy cập nhanh của Windows
@@ -20,6 +37,7 @@ use loi::he_thong::{self, BieuTuongLoiTat, LoiTat, NhomLoiTat};
 use loi::{MucTep, ViTriAo};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 use windows::core::{Interface, HSTRING, PCSTR, PSTR, PWSTR};
 use windows::Win32::Foundation::PROPERTYKEY;
@@ -31,37 +49,79 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuItemID, SW_SHOWNORMAL};
 
+/// Windows Quick access (the Windows 11 Home lists this folder).
 /// Truy cập nhanh của Windows (Trang chủ của Windows 11 liệt kê thư mục này).
 const TRUY_CAP_NHANH: &str = "shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}";
+/// Maximum time to wait for Windows to answer.
 /// Chờ Windows trả lời tối đa bấy nhiêu.
 const CHO_COM: Duration = Duration::from_secs(5);
-const TOI_DA_GAN_DAY: usize = 50;
+/// Recent files shown at first and added by each "Show more" (Explorer shows about 20).
+/// Số tệp gần đây hiện lúc đầu và thêm sau mỗi lần "Xem thêm" (Explorer hiện khoảng 20).
+pub const BUOC_GAN_DAY: usize = 20;
+/// Hard ceiling of Recent files (Windows keeps a few hundred shortcuts).
+/// Trần cứng của tệp gần đây (Windows giữ vài trăm lối tắt).
+const TRAN_GAN_DAY: usize = 400;
+/// Frequent folders (not pinned) shown at most, after the pinned ones.
+/// Số thư mục hay dùng (chưa ghim) hiện tối đa, sau các thư mục đã ghim.
+pub const TOI_DA_HAY_DUNG: usize = 8;
+/// Recent files currently asked for (grows with "Show more", back to BUOC_GAN_DAY when leaving Home).
+/// Số tệp gần đây đang xin (tăng theo "Xem thêm", về BUOC_GAN_DAY khi rời Trang chủ).
+pub static SO_GAN_DAY: AtomicUsize = AtomicUsize::new(BUOC_GAN_DAY);
+/// The last Home listing had more Recent files than shown.
+/// Lần liệt kê Trang chủ gần nhất còn tệp gần đây chưa hiện.
+pub static CON_GAN_DAY: AtomicBool = AtomicBool::new(false);
+
+/// File Explorer's own Home switches (Folder Options › Privacy), shared with it: 1 or absent = on.
+/// Công tắc Trang chủ của chính File Explorer (Tuỳ chọn thư mục › Quyền riêng tư), dùng chung: 1 hoặc vắng = bật.
+const KHOA_EXPLORER: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer";
+pub const CONG_TAC_GAN_DAY: &str = "ShowRecent";
+pub const CONG_TAC_HAY_DUNG: &str = "ShowFrequent";
+pub const CONG_TAC_OFFICE: &str = "ShowCloudFilesInQuickAccess";
+
+/// Reads one of Explorer's Home switches.
+/// Đọc một công tắc Trang chủ của Explorer.
+pub fn cong_tac(ten: &str) -> bool {
+    crate::he_thong_mau::doc_dword(KHOA_EXPLORER, ten) != Some(0)
+}
+
+/// Writes one of Explorer's Home switches (File Explorer follows it too).
+/// Ghi một công tắc Trang chủ của Explorer (File Explorer cũng theo).
+pub fn dat_cong_tac(ten: &str, bat: bool) -> bool {
+    crate::he_thong_mau::ghi_dword(KHOA_EXPLORER, ten, bat as u32)
+}
 const CMIC_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
+/// Page blocks: first block (Quick access / Folders), second block (Recent / Drives).
 /// Khối của trang: khối đầu (Truy cập nhanh / Thư mục), khối sau (Gần đây / Ổ đĩa).
 pub const KHOI_DAU: u8 = 0;
 pub const KHOI_SAU: u8 = 1;
 
+/// One Quick access item.
 /// Một mục của Truy cập nhanh.
 #[derive(Debug, Clone)]
 pub struct MucQa {
     pub ten: String,
     pub duong: PathBuf,
+    /// Pinned (unpinned means a frequent folder Windows added itself).
     /// Đã ghim (không ghim là thư mục hay dùng do Windows tự thêm).
     pub ghim: bool,
 }
 
+/// A virtual page's list, plus the pinned folders (for the navigation pane) when readable.
 /// Danh sách của một trang ảo, kèm thư mục đã ghim (cho ngăn điều hướng) khi đọc được.
 pub struct KetQuaAo {
     pub muc: Vec<MucTep>,
     pub ghim: Option<Vec<LoiTat>>,
 }
 
+/// Runs `viec` on a dedicated STA thread, waiting at most `cho`.
 /// Chạy `viec` trên một luồng STA riêng, chờ tối đa `cho`.
-fn tren_sta<T: Send + 'static>(cho: Duration, viec: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) fn tren_sta<T: Send + 'static>(cho: Duration, viec: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("trang-ao-com".into())
         .spawn(move || {
+            // SAFETY: initializes COM for this new thread; every COM object created in
+            // `viec` has been released before CoUninitialize.
             // SAFETY: khởi tạo COM cho luồng mới này; mọi đối tượng COM tạo trong
             // `viec` đã được thả trước CoUninitialize.
             let ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
@@ -75,6 +135,7 @@ fn tren_sta<T: Send + 'static>(cho: Duration, viec: impl FnOnce() -> T + Send + 
     rx.recv_timeout(cho).ok()
 }
 
+/// Converts a Windows-allocated string (CoTaskMemAlloc) to String, then frees it.
 /// Chuỗi do Windows cấp (CoTaskMemAlloc) sang String, rồi giải phóng.
 unsafe fn lay_chuoi(p: PWSTR) -> Option<String> {
     if p.is_null() {
@@ -85,10 +146,11 @@ unsafe fn lay_chuoi(p: PWSTR) -> Option<String> {
     s
 }
 
-unsafe fn ten_cua(it: &IShellItem, kieu: SIGDN) -> Option<String> {
+pub(crate) unsafe fn ten_cua(it: &IShellItem, kieu: SIGDN) -> Option<String> {
     unsafe { it.GetDisplayName(kieu).ok().and_then(|p| lay_chuoi(p)) }
 }
 
+/// Verbs in the Windows context menu for item `it`.
 /// Động từ (verb) trong bảng chọn của Windows cho mục `it`.
 unsafe fn cac_dong_tu(it: &IShellItem) -> Vec<String> {
     let mut ra = Vec::new();
@@ -113,18 +175,23 @@ unsafe fn cac_dong_tu(it: &IShellItem) -> Vec<String> {
     ra
 }
 
+/// Property key "pinned to Home" (Windows 11); `None` if Windows does not have it.
 /// Khoá thuộc tính "đã ghim vào Trang chủ" (Windows 11); `None` nếu Windows không có.
 fn khoa_ghim() -> Option<PROPERTYKEY> {
     let mut k = PROPERTYKEY::default();
+    // SAFETY: the name is a NUL-terminated constant string, `k` is a local variable.
     // SAFETY: tên là chuỗi hằng kết thúc bằng 0, `k` là biến cục bộ.
     unsafe { PSGetPropertyKeyFromName(&HSTRING::from("System.Home.IsPinned"), &mut k) }.ok().map(|_| k)
 }
 
+/// Reads Windows Quick access (called on the STA thread). Items without a real
+/// path (libraries, virtual network drives...) are dropped.
 /// Đọc Truy cập nhanh của Windows (gọi trên luồng STA). Mục không có đường dẫn
 /// thật (thư viện, ổ mạng ảo...) bị bỏ.
 fn doc_truy_cap_nhanh() -> Vec<MucQa> {
     let mut ra = Vec::new();
     let khoa = khoa_ghim();
+    // SAFETY: all pointers are managed by windows-rs; returned strings are freed in `lay_chuoi`.
     // SAFETY: mọi con trỏ do windows-rs quản lý; chuỗi trả về được giải phóng ở `lay_chuoi`.
     unsafe {
         let Ok(goc) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(TRUY_CAP_NHANH), None) else { return ra };
@@ -150,13 +217,21 @@ fn doc_truy_cap_nhanh() -> Vec<MucQa> {
     ra
 }
 
+/// Windows Quick access; `None` if Windows does not answer in time.
 /// Truy cập nhanh của Windows; `None` nếu Windows không trả lời kịp.
 pub fn truy_cap_nhanh() -> Option<Vec<MucQa>> {
     tren_sta(CHO_COM, doc_truy_cap_nhanh)
 }
 
+/// Recently opened files (called on the STA thread): (target, shortcut time), newest first.
 /// Tệp mở gần đây (gọi trên luồng STA): (đích, giờ của lối tắt), mới nhất trước.
 fn doc_gan_day(toi_da: usize) -> Vec<PathBuf> {
+    doc_gan_day_lnk(toi_da).into_iter().map(|(dich, _)| dich).collect()
+}
+
+/// Recent files with the Windows shortcut(s) pointing at each (to remove an item from Recent).
+/// Tệp gần đây kèm (các) lối tắt của Windows trỏ tới từng tệp (để gỡ một mục khỏi Gần đây).
+fn doc_gan_day_lnk(toi_da: usize) -> Vec<(PathBuf, Vec<PathBuf>)> {
     let Some(appdata) = std::env::var_os("APPDATA") else { return Vec::new() };
     let thu_muc = PathBuf::from(appdata).join(r"Microsoft\Windows\Recent");
     let Ok(doc) = std::fs::read_dir(&thu_muc) else { return Vec::new() };
@@ -166,12 +241,13 @@ fn doc_gan_day(toi_da: usize) -> Vec<PathBuf> {
         .filter_map(|m| Some((m.metadata().ok()?.modified().ok()?, m.path())))
         .collect();
     lnk.sort_by(|a, b| b.0.cmp(&a.0));
-    let mut ra: Vec<PathBuf> = Vec::new();
+    let mut ra: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+    // SAFETY: COM objects are managed by windows-rs; the buffer is a local array.
     // SAFETY: đối tượng COM do windows-rs quản lý; bộ đệm là mảng cục bộ.
     unsafe {
         let Ok(sl) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER) else { return ra };
         let Ok(pf) = sl.cast::<IPersistFile>() else { return ra };
-        for (_, p) in lnk.into_iter().take(toi_da * 4) {
+        for (_, p) in lnk.into_iter().take(toi_da.saturating_mul(4)) {
             if ra.len() >= toi_da {
                 break;
             }
@@ -187,26 +263,92 @@ fn doc_gan_day(toi_da: usize) -> Vec<PathBuf> {
                 continue;
             }
             let dich = PathBuf::from(String::from_utf16_lossy(&buf[..n]));
+            // Network drives can stall for a long time: skip them. Folders belong to Quick access, not "Recent".
             // Ổ mạng có thể bắt chờ lâu: bỏ qua. Thư mục thuộc Truy cập nhanh, không phải "Gần đây".
             if dich.as_os_str().to_string_lossy().starts_with(r"\\") || !dich.is_file() {
                 continue;
             }
-            if !ra.iter().any(|d| d.as_os_str().eq_ignore_ascii_case(dich.as_os_str())) {
-                ra.push(dich);
+            match ra.iter_mut().find(|(d, _)| d.as_os_str().eq_ignore_ascii_case(dich.as_os_str())) {
+                Some((_, ds)) => ds.push(p),
+                None => ra.push((dich, vec![p])),
             }
         }
     }
     ra
 }
 
+/// Removes files from Recent: their Windows shortcuts go to the Recycle Bin (restorable), File Explorer's
+/// Recent follows. Returns how many files were removed.
+/// Gỡ tệp khỏi Gần đây: lối tắt Windows của chúng vào Thùng rác (khôi phục được), Gần đây của
+/// File Explorer cũng theo. Trả số tệp đã gỡ.
+pub fn go_gan_day(cac_tep: &[PathBuf]) -> Result<usize, String> {
+    let can: Vec<PathBuf> = cac_tep.to_vec();
+    let ds = tren_sta(CHO_COM, || doc_gan_day_lnk(TRAN_GAN_DAY)).ok_or_else(|| loi::ngon_ngu::tr("Windows did not answer in time.", "Windows không trả lời kịp.").to_string())?;
+    let mut so = 0;
+    for (dich, lnk) in ds {
+        if can.iter().any(|c| c.as_os_str().eq_ignore_ascii_case(dich.as_os_str())) {
+            for l in lnk {
+                quy_tac::ap_dung::thung_rac::dua_vao_thung_rac(&l)?;
+            }
+            so += 1;
+        }
+    }
+    Ok(so)
+}
+
+/// Clears Recent like Folder Options › Clear: every shortcut in the Recent folder goes to the Recycle Bin.
+/// Pinned folders are kept. Returns how many shortcuts were moved.
+/// Xoá Gần đây như Tuỳ chọn thư mục › Xoá: mọi lối tắt trong thư mục Recent vào Thùng rác.
+/// Thư mục đã ghim được giữ. Trả số lối tắt đã chuyển.
+pub fn xoa_lich_su() -> Result<usize, String> {
+    let appdata = std::env::var_os("APPDATA").ok_or("APPDATA")?;
+    let thu_muc = PathBuf::from(appdata).join(r"Microsoft\Windows\Recent");
+    let mut so = 0;
+    for m in std::fs::read_dir(&thu_muc).map_err(|e| e.to_string())?.flatten() {
+        let p = m.path();
+        if p.extension().is_some_and(|d| d.eq_ignore_ascii_case("lnk")) {
+            quy_tac::ap_dung::thung_rac::dua_vao_thung_rac(&p)?;
+            so += 1;
+        }
+    }
+    Ok(so)
+}
+
+/// Removes a frequent (not pinned) folder from Quick access with Windows' own verb
+/// ("Remove from Quick access"; the verb name differs between Windows builds, so it is looked up).
+/// Gỡ một thư mục hay dùng (chưa ghim) khỏi Truy cập nhanh bằng động từ của chính Windows
+/// ("Gỡ khỏi Truy cập nhanh"; tên động từ khác nhau giữa các bản Windows nên phải dò).
+pub fn go_hay_dung(duong: &Path) -> Result<(), String> {
+    let duong = duong.to_path_buf();
+    tren_sta(Duration::from_secs(15), move || unsafe {
+        let it = muc_qa_theo_duong(&duong).ok_or_else(|| loi::ngon_ngu::tr("This folder is no longer in Quick access.", "Thư mục này không còn trong Truy cập nhanh.").to_string())?;
+        let dong_tu = cac_dong_tu(&it);
+        let ten = dong_tu
+            .iter()
+            .find(|v| {
+                let v = v.to_ascii_lowercase();
+                v == "removefromhome" || v == "remove_from_quick_access" || (v.contains("remove") && (v.contains("home") || v.contains("quick") || v.contains("frequent")))
+            })
+            .cloned()
+            .ok_or_else(|| loi::ngon_ngu::tr("Windows offers no way to remove this folder.", "Windows không cho gỡ thư mục này.").to_string())?;
+        goi_dong_tu(&it, &ten)
+    })
+    .unwrap_or_else(|| Err(loi::ngon_ngu::tr("Windows did not answer in time.", "Windows không trả lời kịp.").into()))
+}
+
+/// Pins (`ghim` = true) or unpins folder `duong` in Windows Quick access,
+/// using the exact Windows verbs. Returns an error message to show the user.
 /// Ghim (`ghim` = true) hoặc bỏ ghim thư mục `duong` ở Truy cập nhanh của
 /// Windows, bằng đúng động từ của Windows. Trả câu lỗi để báo người dùng.
 pub fn doi_ghim(duong: &Path, ghim: bool) -> Result<(), String> {
     let duong = duong.to_path_buf();
     let dong_tu: &'static [u8] = if ghim { b"pintohome\0" } else { b"unpinfromhome\0" };
     tren_sta(Duration::from_secs(15), move || {
+        // SAFETY: the verb is a NUL-terminated constant ANSI string that lives for the whole call.
         // SAFETY: động từ là chuỗi ANSI hằng kết thúc bằng 0, sống suốt lời gọi.
         unsafe {
+            // Unpin: the verb only exists on the item taken from Quick access itself (even
+            // when the target folder is gone); pin: on the item of the real folder.
             // Bỏ ghim: động từ chỉ có trên mục lấy từ chính Truy cập nhanh (kể cả
             // khi thư mục đích đã mất); ghim: trên mục của thư mục thật.
             let tu_qa = if ghim { None } else { muc_qa_theo_duong(&duong) };
@@ -232,6 +374,28 @@ pub fn doi_ghim(duong: &Path, ghim: bool) -> Result<(), String> {
     .unwrap_or_else(|| Err(loi::ngon_ngu::tr("Windows didn't respond in time.", "Windows không trả lời kịp.").into()))
 }
 
+/// Invokes a context-menu verb by name on an item, without UI (called on the STA thread).
+/// Gọi một động từ của bảng chọn theo tên trên một mục, không hiện giao diện (gọi trên luồng STA).
+unsafe fn goi_dong_tu(it: &IShellItem, ten: &str) -> Result<(), String> {
+    let dong_tu: Vec<u8> = ten.bytes().chain(std::iter::once(0)).collect();
+    unsafe {
+        let cm: IContextMenu = it.BindToHandler(None, &BHID_SFUIObject).map_err(|e| e.message())?;
+        let hm = CreatePopupMenu().map_err(|e| e.message())?;
+        let _ = cm.QueryContextMenu(hm, 0, 1, 0x7FFF, CMF_NORMAL);
+        let ci = CMINVOKECOMMANDINFO {
+            cbSize: std::mem::size_of::<CMINVOKECOMMANDINFO>() as u32,
+            fMask: CMIC_MASK_FLAG_NO_UI,
+            lpVerb: PCSTR(dong_tu.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let r = cm.InvokeCommand(&ci).map_err(|e| e.message());
+        let _ = DestroyMenu(hm);
+        r
+    }
+}
+
+/// The Quick access item pointing to `duong` (called on the STA thread).
 /// Mục của Truy cập nhanh trỏ tới `duong` (gọi trên luồng STA).
 unsafe fn muc_qa_theo_duong(duong: &Path) -> Option<IShellItem> {
     unsafe {
@@ -252,12 +416,14 @@ unsafe fn muc_qa_theo_duong(duong: &Path) -> Option<IShellItem> {
     }
 }
 
+/// Compares two paths case-insensitively, ignoring a trailing `\`.
 /// So hai đường dẫn không phân biệt hoa thường, bỏ `\` cuối.
 fn cung_duong(a: &Path, b: &Path) -> bool {
     let g = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
     g(a) == g(b)
 }
 
+/// Pinned folders for the navigation pane: drops the six known folders (they have their own place).
 /// Thư mục đã ghim cho ngăn điều hướng: bỏ sáu thư mục quen (đã có chỗ riêng).
 pub fn ghim_dieu_huong(qa: &[MucQa], quen: &[LoiTat]) -> Vec<LoiTat> {
     qa.iter()
@@ -275,6 +441,7 @@ fn muc_ao(ten: String, la_thu_muc: bool, duong: PathBuf, vi_tri: String, khoi: u
     m
 }
 
+/// "120 GB free of 476 GB" (small numbers get one decimal, comma separator).
 /// "120 GB trống / 476 GB" (số nhỏ có một chữ số lẻ, dấu phẩy).
 pub fn cau_dung_luong(trong: u64, tong: u64) -> String {
     let vi = loi::ngon_ngu::la_tieng_viet();
@@ -291,6 +458,7 @@ pub fn cau_dung_luong(trong: u64, tong: u64) -> String {
     loi::trf!("{} GB free of {} GB", "{} GB trống / {} GB", gb(trong), gb(tong))
 }
 
+/// "This PC" page: Folders (in Explorer's order) then Devices and drives.
 /// Trang "Máy này": Thư mục (thứ tự như Explorer) rồi Ổ đĩa và thiết bị.
 fn may_nay(rieng_tu: bool) -> Vec<MucTep> {
     let thu_tu = [BieuTuongLoiTat::ManHinhNen, BieuTuongLoiTat::TaiLieu, BieuTuongLoiTat::TaiVe, BieuTuongLoiTat::Nhac, BieuTuongLoiTat::Anh, BieuTuongLoiTat::Video];
@@ -311,10 +479,12 @@ fn may_nay(rieng_tu: bool) -> Vec<MucTep> {
     ra
 }
 
+/// Home: Quick access then Recent.
 /// Trang chủ: Truy cập nhanh rồi Gần đây.
 fn trang_chu(rieng_tu: bool) -> KetQuaAo {
     let quen = he_thong::thu_muc_quen_thuoc();
     if rieng_tu {
+        // Only the known folders (generic names) and sample files without paths.
         // Chỉ thư mục quen (tên chung) và tệp mẫu không có đường dẫn.
         let mut muc: Vec<MucTep> = quen.iter().map(|q| muc_ao(q.ten.clone(), true, q.duong_dan.clone(), loi::ngon_ngu::tr("This PC", "Máy này").into(), KHOI_DAU, q.bieu_tuong)).collect();
         for (ten, ngay) in [
@@ -323,7 +493,9 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
             (loi::ngon_ngu::tr("Sample drawing.dwg", "Bản vẽ mẫu.dwg"), 1_763_800_000),
             (loi::ngon_ngu::tr("Sample photo.jpg", "Ảnh mẫu.jpg"), 1_763_700_000),
         ] {
-            let mut m = MucTep::moi(ten.into(), false, false, 0, Some(ngay)).voi_duong(PathBuf::new(), loi::ngon_ngu::tr("Documents", "Tài liệu").into());
+            // A distinct made-up path per sample, so selecting one does not match them all.
+            // Mỗi tệp mẫu một đường dẫn giả riêng, để chọn một tệp không khớp cả bốn.
+            let mut m = MucTep::moi(ten.into(), false, false, 0, Some(ngay)).voi_duong(PathBuf::from(ten), loi::ngon_ngu::tr("Documents", "Tài liệu").into());
             if let Some(p) = m.phu.as_mut() {
                 p.khoi = KHOI_SAU;
             }
@@ -331,7 +503,18 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
         }
         return KetQuaAo { muc, ghim: Some(Vec::new()) };
     }
-    let (qa, gan_day) = tren_sta(CHO_COM, || (doc_truy_cap_nhanh(), doc_gan_day(TOI_DA_GAN_DAY))).unzip();
+    let hien_gan_day = cong_tac(CONG_TAC_GAN_DAY);
+    let hien_hay_dung = cong_tac(CONG_TAC_HAY_DUNG);
+    let so_gan_day = SO_GAN_DAY.load(Ordering::Relaxed).clamp(BUOC_GAN_DAY, TRAN_GAN_DAY);
+    let (qa, gan_day) = tren_sta(CHO_COM, move || {
+        let gd = if hien_gan_day { doc_gan_day(so_gan_day + 1) } else { Vec::new() };
+        (doc_truy_cap_nhanh(), gd)
+    })
+    .unzip();
+    let mut gan_day = gan_day.unwrap_or_default();
+    CON_GAN_DAY.store(gan_day.len() > so_gan_day, Ordering::Relaxed);
+    gan_day.truncate(so_gan_day);
+    let mut so_hay_dung = 0;
     let mut muc = Vec::new();
     match &qa {
         Some(qa) => {
@@ -339,9 +522,18 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
                 let ky = quen.iter().find(|q| cung_duong(&q.duong_dan, &m.duong)).map_or(BieuTuongLoiTat::ThuMuc, |q| q.bieu_tuong);
                 let vi_tri = m.duong.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
                 let la_tm = m.duong.is_dir();
+                // The "Quick access" block holds folders only; files are already in "Recent".
                 // Khối "Truy cập nhanh" chỉ gồm thư mục; tệp đã có ở "Gần đây".
                 if !la_tm && m.duong.is_file() {
                     continue;
+                }
+                // Frequent folders: only when the switch is on, and at most TOI_DA_HAY_DUNG.
+                // Thư mục hay dùng: chỉ khi công tắc bật, và tối đa TOI_DA_HAY_DUNG.
+                if !m.ghim {
+                    if !hien_hay_dung || so_hay_dung >= TOI_DA_HAY_DUNG {
+                        continue;
+                    }
+                    so_hay_dung += 1;
                 }
                 let mut x = muc_ao(m.ten.clone(), la_tm, m.duong.clone(), vi_tri, KHOI_DAU, ky);
                 if let Some(p) = x.phu.as_mut() {
@@ -350,10 +542,11 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
                 muc.push(x);
             }
         }
+        // Windows did not answer: show the six known folders.
         // Windows không trả lời: hiện sáu thư mục quen.
         None => muc.extend(quen.iter().map(|q| muc_ao(q.ten.clone(), true, q.duong_dan.clone(), loi::ngon_ngu::tr("This PC", "Máy này").into(), KHOI_DAU, q.bieu_tuong))),
     }
-    for d in gan_day.unwrap_or_default() {
+    for d in gan_day {
         use std::os::windows::fs::MetadataExt;
         let Ok(tt) = std::fs::metadata(&d) else { continue };
         let ten = d.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
@@ -363,6 +556,7 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
         if let Some(p) = m.phu.as_mut() {
             p.khoi = KHOI_SAU;
         }
+        // Recent files are always shown, even hidden ones (Explorer does the same).
         // Tệp gần đây luôn hiện, kể cả tệp ẩn (Explorer cũng vậy).
         m.an = false;
         muc.push(m);
@@ -370,14 +564,23 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
     KetQuaAo { ghim: qa.map(|qa| ghim_dieu_huong(&qa, &quen)), muc }
 }
 
+/// Lists a virtual page (called on a background thread). `rieng_tu`: self-screenshot mode.
 /// Liệt kê một trang ảo (gọi ở luồng nền). `rieng_tu`: chế độ tự chụp.
 pub fn liet_ke(vt: ViTriAo, rieng_tu: bool) -> KetQuaAo {
     match vt {
         ViTriAo::MayNay => KetQuaAo { muc: may_nay(rieng_tu), ghim: None },
         ViTriAo::TrangChu => trang_chu(rieng_tu),
+        // The Settings page draws itself (ui/trang_cai_dat.slint): no items.
+        // Trang Cài đặt tự vẽ (ui/trang_cai_dat.slint): không có mục nào.
+        ViTriAo::CaiDat => KetQuaAo { muc: Vec::new(), ghim: Some(Vec::new()) },
+        ViTriAo::ThungRac => KetQuaAo { muc: crate::thung_rac::muc_trang(rieng_tu), ghim: None },
+        ViTriAo::ThuVienAnh => KetQuaAo { muc: crate::thu_vien_anh::muc_trang(rieng_tu), ghim: None },
+        ViTriAo::Mang => KetQuaAo { muc: crate::mang::muc_trang(rieng_tu), ghim: None },
+        ViTriAo::ThuVien => KetQuaAo { muc: crate::thu_vien::muc_trang(rieng_tu), ghim: None },
     }
 }
 
+/// Pinned folders for the navigation pane (called on a background thread). `None`: could not read.
 /// Thư mục đã ghim cho ngăn điều hướng (gọi ở luồng nền). `None`: không đọc được.
 pub fn ghim_hien_tai(rieng_tu: bool) -> Option<Vec<LoiTat>> {
     if rieng_tu {
@@ -424,15 +627,22 @@ mod kiem_thu {
         let kq = liet_ke(ViTriAo::TrangChu, true);
         let sau: Vec<_> = kq.muc.iter().filter(|m| m.phu.as_ref().unwrap().khoi == KHOI_SAU).collect();
         assert!(!sau.is_empty());
-        assert!(sau.iter().all(|m| m.phu.as_ref().unwrap().duong.as_os_str().is_empty() && m.ten.contains("mẫu")));
+        // Sample files carry only their own name as a (made-up) path: no real folder leaks.
+        // Tệp mẫu chỉ mang chính tên nó làm đường dẫn (giả): không lộ thư mục thật nào.
+        assert!(sau.iter().all(|m| {
+            let d = &m.phu.as_ref().unwrap().duong;
+            d.as_os_str() == m.ten.as_str() && d.parent().is_none_or(|p| p.as_os_str().is_empty()) && m.ten.contains("mẫu")
+        }));
         assert_eq!(kq.ghim.unwrap().len(), 0);
         let may = liet_ke(ViTriAo::MayNay, true);
         assert!(may.muc.iter().any(|m| m.phu.as_ref().unwrap().khoi == KHOI_SAU && m.phu.as_ref().unwrap().duong.to_string_lossy().ends_with(":\\")));
+        // The first block always comes before the second (the UI lays out tiles in this order).
         // Khối đầu luôn đứng trước khối sau (giao diện xếp ô theo thứ tự này).
         let khoi: Vec<u8> = may.muc.iter().map(|m| m.phu.as_ref().unwrap().khoi).collect();
         assert!(khoi.windows(2).all(|w| w[0] <= w[1]));
     }
 
+    /// Run manually (prints no names): `cargo test -p giao_dien trang_ao -- --ignored --nocapture`.
     /// Chạy tay (không in tên nào): `cargo test -p giao_dien trang_ao -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -450,6 +660,7 @@ mod kiem_thu {
         let dong_tu = tren_sta(CHO_COM, || {
             let qa = doc_truy_cap_nhanh();
             let _ = qa;
+            // Compare two approaches: the "unpinfromhome" verb on each item.
             // So hai cách: động từ "unpinfromhome" trên từng mục.
             unsafe {
                 let goc = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(TRUY_CAP_NHANH), None).unwrap();
@@ -471,15 +682,18 @@ mod kiem_thu {
             }
         });
         println!("ghim_theo_dong_tu={dong_tu:?} ms={}", t.elapsed().as_millis());
-        let gd = tren_sta(CHO_COM, || doc_gan_day(TOI_DA_GAN_DAY)).unwrap_or_default();
+        let gd = tren_sta(CHO_COM, || doc_gan_day(BUOC_GAN_DAY)).unwrap_or_default();
         println!("gan_day={}", gd.len());
     }
 
+    /// Pins and immediately unpins a temporary folder (touches no other pinned item).
+    /// Run manually: `cargo test -p giao_dien ghim_thu_muc_tam -- --ignored --nocapture`.
     /// Ghim rồi bỏ ghim ngay một thư mục tạm (không đụng mục ghim nào khác).
     /// Chạy tay: `cargo test -p giao_dien ghim_thu_muc_tam -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn ghim_thu_muc_tam() {
+        // Cleans up temp folders from previous runs that are still pinned (only this test's).
         // Dọn thư mục tạm của lần chạy trước còn ghim (chỉ của kiểm thử này).
         for m in truy_cap_nhanh().unwrap_or_default() {
             if m.ghim && m.duong.file_name().is_some_and(|t| t.to_string_lossy().starts_with("qlt_thu_ghim_")) {

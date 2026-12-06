@@ -1,9 +1,14 @@
+//! Fold names for matching: lowercase, strip Vietnamese diacritics.
 //! Gập tên để so khớp: chữ thường, bỏ dấu tiếng Việt.
 //!
+//! Uses the core's own `loi::bo_dau::gap` so that the app's search box and the index
+//! give the same results. All-ASCII names (most names on a system drive) take the
+//! fast path with no allocation.
 //! Dùng đúng hàm `loi::bo_dau::gap` của lõi để ô tìm của ứng dụng và chỉ mục
 //! cho cùng một kết quả. Tên toàn ASCII (phần lớn tên trên ổ hệ thống) đi
 //! đường nhanh, không cấp phát.
 
+/// Fold `ten` (UTF-8) and append it to `dich`, terminated by a 0 byte.
 /// Gập `ten` (UTF-8) rồi thêm vào `dich`, kết thúc bằng byte 0.
 pub fn gap_vao(dich: &mut Vec<u8>, ten: &[u8]) {
     if ten.is_ascii() {
@@ -16,6 +21,8 @@ pub fn gap_vao(dich: &mut Vec<u8>, ten: &[u8]) {
 }
 
 impl crate::cay::Cay {
+    /// Build the folded-name block from the original-name block, split across threads by entry chunks.
+    /// Called after building or loading the tree (while `gap` is still empty).
     /// Dựng khối tên đã gập từ khối tên gốc, chia nhiều luồng theo khúc mục.
     /// Gọi sau khi lập hoặc nạp cây (khi `gap` còn rỗng).
     pub fn dung_gap(&mut self) {
@@ -62,6 +69,7 @@ impl crate::cay::Cay {
     }
 }
 
+/// Split the query into folded words, dropping empty and duplicate words; longest words first.
 /// Tách truy vấn thành các từ đã gập, bỏ từ rỗng và từ trùng; từ dài trước.
 pub fn tach_tu(truy_van: &str) -> Vec<Vec<u8>> {
     let gap = loi::bo_dau::gap(truy_van);
@@ -72,8 +80,10 @@ pub fn tach_tu(truy_van: &str) -> Vec<Vec<u8>> {
             tu.push(t);
         }
     }
+    // Longest word first: it is used to scan the name block, the other words are checked per name.
     // Từ dài nhất đi đầu: dùng nó để quét khối tên, các từ còn lại kiểm trên từng tên.
     tu.sort_by(|a, b| b.len().cmp(&a.len()));
+    // A word fully contained in another word is redundant.
     // Từ nằm trọn trong từ khác thì thừa.
     let mut gon: Vec<Vec<u8>> = Vec::new();
     for t in tu {

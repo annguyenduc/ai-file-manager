@@ -1,3 +1,11 @@
+// The "Agent" section of the right-hand pane: a formatted command-line window, wired straight to the real CLI
+// (Claude Code `claude` or Antigravity `agy`, src/agent_gd.rs, crate agent_lon).
+//
+// Top to bottom: pane header (CLI, permission level, model, working folder); on-machine actions
+// (rule sets: Normalize names, Sync names, Clean up junk; with preview and undo); scrolling transcript
+// (sent message "❯", reply text streaming with formatting, tool blocks "▶ Bash: command" with collapsed
+// results, denied, error, turn footer); a command-line style input (Enter sends, Shift+Enter new line,
+// ↑/↓ previous messages, Esc / Ctrl+C stops).
 // Mục "Agent" của khung bên phải: một cửa sổ dòng lệnh đã định dạng, nối thẳng với CLI thật
 // (Claude Code `claude` hoặc Antigravity `agy`, src/agent_gd.rs, crate agent_lon).
 //
@@ -23,6 +31,8 @@ component ChipViec inherits Chip {
     }
 }
 
+// One plan step: old name, new name (or destination), reason. Uncertain steps
+// are tinted yellow, conflicting steps red; the x button drops the step.
 // Một bước của kế hoạch: tên cũ, tên mới (hoặc nơi đến), lý do. Bước chưa
 // chắc tô vàng, bước xung đột tô đỏ; nút x để bỏ bước.
 component DongBuoc inherits Rectangle {
@@ -90,6 +100,7 @@ component DongBuoc inherits Rectangle {
     }
 }
 
+// The rule set's plan (preview each step before doing it). Only shown when there is a plan.
 // Kế hoạch của bộ quy tắc (xem trước từng bước rồi mới làm). Chỉ hiện khi có kế hoạch.
 component TheKeHoach inherits Rectangle {
     border-radius: Token.bo_the;
@@ -179,6 +190,7 @@ component TheKeHoach inherits Rectangle {
     }
 }
 
+// Selectable, copyable monospace text (code blocks, tool results).
 // Chữ đơn cách chọn và chép được (khối mã, kết quả công cụ).
 component ChuMa inherits TextInput {
     read-only: true;
@@ -190,6 +202,7 @@ component ChuMa inherits TextInput {
     selection-foreground-color: Token.chu;
 }
 
+// Small text button (link) in the transcript: "Show more", "Allow"...
 // Nút chữ nhỏ (liên kết) trong bản ghi: "Hiện thêm", "Cho phép"...
 component LienKetNho inherits Rectangle {
     in property <string> chu;
@@ -214,6 +227,7 @@ component LienKetNho inherits Rectangle {
     }
 }
 
+// The segments of a text block: formatted text (selectable, Ctrl+C) or code on its own background.
 // Các đoạn của một khối chữ: chữ có định dạng (chọn được, Ctrl+C) hoặc mã trên nền riêng.
 component CacDoan inherits VerticalLayout {
     in property <[DoanGD]> doan;
@@ -250,6 +264,7 @@ component CacDoan inherits VerticalLayout {
     }
 }
 
+// One transcript block.
 // Một khối của bản ghi.
 component KhoiAgent inherits VerticalLayout {
     in property <KhoiGD> k;
@@ -257,6 +272,7 @@ component KhoiAgent inherits VerticalLayout {
     property <color> mau_cong_cu: k.loi ? Token.nguy : k.dang_chay ? Token.nhan : Token.chu_2;
     spacing: Token.k1;
 
+    // User message: "❯ sent message".
     // Lời người dùng: "❯ câu đã gửi".
     if k.kieu == 0: HorizontalLayout {
         spacing: Token.k2;
@@ -278,6 +294,7 @@ component KhoiAgent inherits VerticalLayout {
         }
     }
 
+    // Reply: the segments, copy button.
     // Trả lời: các đoạn, nút chép.
     if k.kieu == 1: HorizontalLayout {
         spacing: Token.k1;
@@ -301,6 +318,7 @@ component KhoiAgent inherits VerticalLayout {
         }
     }
 
+    // Tool: "▶ Bash: command", collapsed result, expandable.
     // Công cụ: "▶ Bash: lệnh", kết quả thu gọn, mở rộng được.
     if k.kieu == 2: VerticalLayout {
         spacing: Token.khe;
@@ -356,6 +374,7 @@ component KhoiAgent inherits VerticalLayout {
         }
     }
 
+    // Denied due to the permission level: says which level allows it, click to change.
     // Bị từ chối vì mức quyền: nói mức nào cho phép, bấm để đổi.
     if k.kieu == 3: Rectangle {
         border-radius: Token.bo_28;
@@ -400,6 +419,7 @@ component KhoiAgent inherits VerticalLayout {
         }
     }
 
+    // The CLI asks permission to use a tool (like the terminal asking "Allow…?"): waits for the user to click.
     // CLI xin phép dùng công cụ (như terminal hỏi "Cho phép…?"): chờ người dùng bấm.
     if k.kieu == 7: Rectangle {
         border-radius: Token.bo_28;
@@ -466,6 +486,7 @@ component KhoiAgent inherits VerticalLayout {
         }
     }
 
+    // Error.
     // Lỗi.
     if k.kieu == 4: Rectangle {
         border-radius: Token.bo_28;
@@ -499,6 +520,7 @@ component KhoiAgent inherits VerticalLayout {
         }
     }
 
+    // App notice.
     // Thông báo của ứng dụng.
     if k.kieu == 5: Rectangle {
         border-radius: Token.bo_28;
@@ -532,6 +554,7 @@ component KhoiAgent inherits VerticalLayout {
         }
     }
 
+    // Turn footer: time of day, duration, tokens, cost.
     // Chân lượt: giờ, thời gian, token, chi phí.
     if k.kieu == 6: HorizontalLayout {
         padding-bottom: Token.k1;
@@ -555,6 +578,7 @@ component KhoiAgent inherits VerticalLayout {
     }
 }
 
+// One item of a small menu (CLI, permission level).
 // Một mục của bảng chọn nhỏ (CLI, mức quyền).
 component MucChon inherits Rectangle {
     in property <string> chu;
@@ -600,6 +624,7 @@ component MucChon inherits Rectangle {
     }
 }
 
+// Clickable pill in the pane header (CLI, permission level): text + down arrow.
 // Viên bấm được ở đầu khung (CLI, mức quyền): chữ + mũi tên xuống.
 component VienChon inherits Rectangle {
     in property <string> chu;
@@ -648,6 +673,7 @@ component VienChon inherits Rectangle {
 }
 
 export component KhungAgent inherits VerticalLayout {
+    // Permission level color: read-only good, edit files caution, full access danger.
     // Màu của mức quyền: chỉ đọc tốt, sửa tệp lưu ý, toàn quyền nguy.
     property <color> mau_quyen: AG.quyen == 0 ? Token.tot : AG.quyen == 1 ? Token.luu_y : Token.nguy;
     property <brush> nen_quyen: AG.quyen == 0 ? Token.tot_nhat : AG.quyen == 1 ? Token.luu_y_nhat : Token.nguy_nhat;
@@ -655,6 +681,7 @@ export component KhungAgent inherits VerticalLayout {
     property <bool> dang_chay: AG.pha == 2 || AG.pha == 4;
     spacing: Token.k2;
 
+    // ----- Pane header -----
     // ----- Đầu khung -----
     HorizontalLayout {
         height: Token.cao_chip;
@@ -688,6 +715,7 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
+    // CLI, permission level, model.
     // CLI, mức quyền, mô hình.
     HorizontalLayout {
         spacing: Token.k2;
@@ -803,6 +831,7 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
+    // Session working folder.
     // Thư mục làm việc của phiên.
     HorizontalLayout {
         spacing: Token.k1;
@@ -837,6 +866,7 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
+    // Viewing a folder other than the session's folder.
     // Đang xem thư mục khác thư mục của phiên.
     if AG.thu_muc_xem != "": Rectangle {
         border-radius: Token.bo_28;
@@ -864,6 +894,7 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
+    // ----- On-machine actions (rule sets: preview, undo) -----
     // ----- Việc làm ngay trong máy (bộ quy tắc: xem trước, hoàn tác) -----
     if GD.co_ke_hoach: TheKeHoach { }
     if !GD.co_ke_hoach: HorizontalLayout {
@@ -897,16 +928,22 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
+    // ----- Transcript -----
     // ----- Bản ghi -----
     Rectangle {
-        vertical-stretch: 1;
-        min-height: Token.cao_buoc;
+        // Hidden while the input box is expanded over the whole pane.
+        // Ẩn khi ô nhập đang mở rộng phủ cả khung.
+        visible: !GD.mo_rong_nhap;
+        vertical-stretch: GD.mo_rong_nhap ? 0 : 1;
+        min-height: GD.mo_rong_nhap ? 0px : Token.cao_buoc;
+        max-height: GD.mo_rong_nhap ? 0px : 100000px;
         border-radius: Token.bo_the;
         background: Token.mat;
         border-width: Token.net;
         border-color: Token.vien;
         clip: true;
         cuon := ScrollView {
+            // Sticking to the bottom: new text auto-scrolls down; stops once the user scrolls up.
             // Đang bám đáy: chữ mới thì tự cuộn xuống; người dùng cuộn lên thì thôi.
             property <bool> bam_day: true;
             content-height: ban_ghi.preferred-height;
@@ -936,6 +973,7 @@ export component KhungAgent inherits VerticalLayout {
             }
         }
 
+        // Scrolled up: jump-to-bottom button.
         // Đã cuộn lên: nút về cuối.
         if !cuon.bam_day: Rectangle {
             x: parent.width - self.width - Token.k2;
@@ -959,6 +997,7 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
+    // ----- Confirm enabling Full access -----
     // ----- Xác nhận bật Toàn quyền -----
     if AG.hoi_toan_quyen: Rectangle {
         border-radius: Token.bo_the;
@@ -970,6 +1009,8 @@ export component KhungAgent inherits VerticalLayout {
             alignment: start;
             padding: Token.k3;
             spacing: Token.k2;
+            // Warning icon on the same line as the title; the line is exactly one text line tall
+            // (so the icon font does not stretch the line and leave a gap under the title).
             // Biểu tượng cảnh báo cùng dòng với tiêu đề; dòng cao đúng một hàng chữ
             // (không để phông biểu tượng kéo cao dòng, tạo khoảng trống dưới tiêu đề).
             HorizontalLayout {
@@ -1024,9 +1065,67 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
+    // Items selected in the file list: one click puts their full paths into the prompt.
+    // Mục đang chọn trong danh sách tệp: bấm một lần là chèn đường dẫn đầy đủ vào câu lệnh.
+    if GD.so_chon > 0 && !GD.mo_rong_nhap: HorizontalLayout {
+        alignment: start;
+        padding-top: Token.k1;
+        Chip {
+            chu: @tr("+ {} selected", GD.so_chon);
+            goi_y: @tr("Insert the full paths of the selected items into the prompt");
+            bam => {
+                GD.lenh("chen_agent");
+                nhap.focus();
+            }
+        }
+    }
+
+    // ----- Command-line style input -----
     // ----- Ô nhập kiểu dòng lệnh -----
+    // Drag handle above the input box: drag up for a taller box, double-click resets (saved like the pane widths).
+    // Tay kéo trên ô nhập: kéo lên cho ô cao hơn, nháy đúp về mặc định (lưu như bề rộng các ngăn).
+    if !GD.mo_rong_nhap: Rectangle {
+        height: Token.k2;
+        property <length> dau;
+        property <length> goc_y;
+        Rectangle {
+            width: Token.k8;
+            height: Token.vach_keo + Token.net;
+            border-radius: self.height / 2;
+            background: keo_nhap.pressed ? Token.nhan : keo_nhap.has-hover ? Token.vien_dam : Token.vien;
+        }
+        keo_nhap := TouchArea {
+            mouse-cursor: row-resize;
+            pointer-event(su_kien) => {
+                if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                    parent.dau = GD.cao_nhap_agent;
+                    parent.goc_y = self.absolute-position.y + self.mouse-y;
+                }
+                if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.left) {
+                    GD.luu_bo_cuc();
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    GD.cao_nhap_agent = clamp(parent.dau - (self.absolute-position.y + self.mouse-y - parent.goc_y), Token.cao_nhap_min, Token.cao_nhap_toi_da);
+                }
+            }
+            double-clicked => {
+                GD.cao_nhap_agent = Token.cao_nhap_mac_dinh;
+                GD.luu_bo_cuc();
+            }
+        }
+    }
+
     phim := FocusScope {
+        vertical-stretch: GD.mo_rong_nhap ? 1 : 0;
         capture-key-pressed(su_kien) => {
+            // Ctrl+Shift+Enter: expand / restore the input box.
+            // Ctrl+Shift+Enter: mở rộng / thu lại ô nhập.
+            if (su_kien.text == Key.Return && su_kien.modifiers.control && su_kien.modifiers.shift) {
+                GD.mo_rong_nhap = !GD.mo_rong_nhap;
+                return accept;
+            }
             if (su_kien.text == Key.Return && !su_kien.modifiers.shift && !su_kien.modifiers.control && !su_kien.modifiers.alt) {
                 if (nhap.preedit-text != "") {
                     return reject;
@@ -1043,6 +1142,7 @@ export component KhungAgent inherits VerticalLayout {
                 return accept;
             }
             if (!su_kien.modifiers.shift && !su_kien.modifiers.control && (su_kien.text == Key.UpArrow || su_kien.text == Key.DownArrow)) {
+                // Rust returns "\u{1}" when unchanged (multi-line input: let the arrow move the caret).
                 // Rust trả "\u{1}" khi không đổi (ô nhiều dòng: để mũi tên di con trỏ).
                 let moi = AG.lich_su(su_kien.text == Key.UpArrow ? -1 : 1, AG.nhap);
                 if (moi == "\u{1}") {
@@ -1077,11 +1177,16 @@ export component KhungAgent inherits VerticalLayout {
                     }
                 }
 
-                Rectangle {
+                vung_nhap := Rectangle {
                     horizontal-stretch: 1;
-                    min-height: Token.cao_o - 2 * Token.k1;
-                    max-height: Token.cao_nhap_toi_da;
-                    preferred-height: nhap.preferred-height + 2 * Token.k1;
+                    // At least the height the user dragged (default about 3 lines), grows with the text up to
+                    // cao_nhap_toi_da, then scrolls; expanded: fills the pane.
+                    // Ít nhất bằng chiều cao người dùng kéo (mặc định khoảng 3 dòng), cao dần theo chữ tới
+                    // cao_nhap_toi_da rồi cuộn; khi mở rộng: phủ cả khung.
+                    min-height: GD.mo_rong_nhap ? Token.cao_nhap_min : GD.cao_nhap_agent;
+                    max-height: GD.mo_rong_nhap ? 100000px : max(GD.cao_nhap_agent, Token.cao_nhap_toi_da);
+                    preferred-height: GD.mo_rong_nhap ? 100000px : nhap.preferred-height + 2 * Token.k1;
+                    vertical-stretch: GD.mo_rong_nhap ? 1 : 0;
                     clip: true;
                     if AG.nhap == "" && nhap.preedit-text == "": Text {
                         x: 0;
@@ -1097,6 +1202,21 @@ export component KhungAgent inherits VerticalLayout {
                         x: 0;
                         y: Token.k1 + Token.khe;
                         width: parent.width;
+                        height: max(self.preferred-height, parent.height - Token.k1 - Token.khe);
+                        // Keeps the caret visible when the text is taller than the box (scrolls inside the box).
+                        // Giữ con trỏ trong tầm nhìn khi chữ cao hơn ô (cuộn trong ô).
+                        cursor-position-changed(vi_tri) => {
+                            if (vi_tri.y + self.y < 0) {
+                                self.y = -vi_tri.y;
+                            } else if (vi_tri.y + self.y + Token.co_than * 1.6 > parent.height) {
+                                self.y = parent.height - vi_tri.y - Token.co_than * 1.6;
+                            }
+                        }
+                        changed text => {
+                            if (self.text == "") {
+                                self.y = Token.k1 + Token.khe;
+                            }
+                        }
                         text <=> AG.nhap;
                         single-line: false;
                         wrap: word-wrap;
@@ -1114,7 +1234,21 @@ export component KhungAgent inherits VerticalLayout {
                 }
 
                 VerticalLayout {
-                    alignment: end;
+                    alignment: space-between;
+                    // Expand the input box over the whole pane (Ctrl+Shift+Enter) / restore.
+                    // Mở rộng ô nhập phủ cả khung (Ctrl+Shift+Enter) / thu lại.
+                    NutBieuTuong {
+                        width: Token.cao_chip;
+                        height: Token.cao_chip;
+                        co: Token.co_bt_nho;
+                        ky_hieu: GD.mo_rong_nhap ? KyHieu.thu_gon : KyHieu.mo_rong;
+                        goi_y: GD.mo_rong_nhap ? @tr("Restore the input box (Ctrl+Shift+Enter)") : @tr("Expand the input box (Ctrl+Shift+Enter)");
+                        bam => {
+                            GD.mo_rong_nhap = !GD.mo_rong_nhap;
+                            nhap.focus();
+                        }
+                    }
+                    // Running: Stop button; otherwise Send button.
                     // Đang chạy: nút Dừng; không thì nút Gửi.
                     Rectangle {
                         width: Token.cao_chip;

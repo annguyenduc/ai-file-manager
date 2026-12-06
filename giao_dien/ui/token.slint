@@ -1,16 +1,47 @@
+// Design tokens: EVERY color, font size, spacing, height and corner radius of the UI
+// lives here; other files only use token names, never their own color codes.
+// Sources: EHD Studio tokens (kinh/token.css) and the Screen Master kit.
+// See THIET_KE.md.
 // Token thiết kế: MỌI màu, cỡ chữ, khoảng cách, chiều cao, bo góc của giao
 // diện nằm ở đây; tệp khác chỉ dùng tên token, không đặt mã màu riêng.
 // Nguồn: token của EHD Studio (kinh/token.css) và kit của Screen Master.
 // Xem THIET_KE.md.
 
 export global Token {
+    // ----- Color mode -----
+    // 0 follow system, 1 light, 2 dark. Defaults to following the system.
     // ----- Chế độ màu -----
     // 0 theo hệ thống, 1 sáng, 2 tối. Mặc định theo hệ thống.
     in-out property <int> che_do_mau: 0;
+    // Rust reads AppsUseLightTheme (read only) and sets it.
     // Rust đọc AppsUseLightTheme (chỉ đọc) rồi đặt.
     in property <bool> he_thong_toi: false;
-    out property <bool> toi: che_do_mau == 2 || (che_do_mau == 0 && he_thong_toi);
+    out property <bool> toi: tuong_phan_cao ? hc_toi : che_do_mau == 2 || (che_do_mau == 0 && he_thong_toi);
 
+    // ----- Accessibility (read from Windows, src/he_thong_mau.rs ap_dung_tiep_can) -----
+    // High contrast theme on: every color below comes from the theme's system colors (window,
+    // window text, highlight, highlight text), the
+    // material is solid, borders take the text color and the selection is a thick highlight frame
+    // around the normal background, so text always keeps the theme's own contrast.
+    // ----- Trợ năng (đọc từ Windows, src/he_thong_mau.rs ap_dung_tiep_can) -----
+    // Bật chủ đề tương phản cao: mọi màu dưới đây lấy từ màu hệ thống của chủ đề (cửa sổ, chữ cửa
+    // sổ, tô sáng, chữ tô sáng), chất liệu đặc, viền mang màu
+    // chữ và vùng chọn là khung tô sáng dày quanh nền thường, nên chữ luôn giữ tương phản của chủ đề.
+    in property <bool> tuong_phan_cao: false;
+    in property <color> hc_nen: #000000;
+    in property <color> hc_chu: #ffffff;
+    in property <color> hc_chon: #1aebff;
+    in property <color> hc_chu_chon: #000000;
+    in property <bool> hc_toi: true;
+    // Windows "Animation effects" off: no motion (durations become 0).
+    // "Hiệu ứng hoạt hình" của Windows tắt: không chuyển động (thời lượng về 0).
+    in property <bool> giam_hieu_ung: false;
+    // Toggle switch knob slide.
+    // Núm công tắc trượt.
+    out property <duration> thoi_gian_gat: giam_hieu_ung ? 0ms : 120ms;
+
+    // Accent color: Rust sets it from the Windows accent color, adjusted for 4.5:1
+    // contrast on the surface background. If unreadable, the codes below are kept.
     // Màu nhấn: Rust đặt theo màu nhấn của Windows, đã chỉnh cho đủ tương
     // phản 4.5:1 trên nền mặt. Không đọc được thì giữ các mã dưới đây.
     in property <color> nhan_sang: #0e6ba8;
@@ -20,14 +51,25 @@ export global Token {
     in property <color> nhan_nhat_toi: #0e2537;
     in property <color> nhan_dam_toi: #8ccbf0;
 
+    // ----- Backdrop material (Settings › Appearance) -----
+    // 0 Mica, 1 Mica Alt, 2 Acrylic, 3 solid color. Rust sets the Windows 11 system
+    // backdrop from this value (nen_he_thong.rs).
     // ----- Chất liệu nền (Cài đặt › Giao diện) -----
     // 0 Mica, 1 Mica đậm (Mica Alt), 2 Acrylic, 3 màu đặc. Rust đặt backdrop
     // hệ thống của Windows 11 theo giá trị này (nen_he_thong.rs).
     in-out property <int> chat_lieu: 0;
+    // Windows accepts a system backdrop (Windows 11 22H2 or later). Otherwise
+    // a solid color is always used whatever the setting says.
     // Windows nhận backdrop hệ thống (Windows 11 22H2 trở lên). Không thì
     // luôn dùng màu đặc dù cài đặt chọn gì.
     in property <bool> co_nen_he_thong: false;
-    out property <int> chat_lieu_dung: co_nen_he_thong ? chat_lieu : 3;
+    out property <int> chat_lieu_dung: co_nen_he_thong && !tuong_phan_cao ? chat_lieu : 3;
+    // Opacity per material (index is chat_lieu_dung): window background (behind tabs,
+    // command bar, status bar), content frame, list pane. Increasingly opaque
+    // from Mica to solid color. The test in he_thong_mau.rs reads these three lines and
+    // checks text has 4.5:1 contrast on each material's worst background.
+    // Mica Alt in light mode is a darker gray background (#dadada) so the window background must
+    // be laid on thicker for secondary text to still reach 4.5:1.
     // Độ đục theo chất liệu (chỉ số là chat_lieu_dung): nền cửa sổ (sau tab,
     // thanh lệnh, thanh trạng thái), khung nội dung, ngăn danh sách. Đục dần
     // từ Mica tới màu đặc. Bài kiểm trong he_thong_mau.rs đọc ba dòng này và
@@ -37,99 +79,143 @@ export global Token {
     out property <[float]> duc_nen: [0.25, 0.65, 0.5, 1.0];
     out property <[float]> duc_khung: [0.7, 0.8, 0.9, 1.0];
     out property <[float]> duc_ngan: [0.9, 0.94, 0.96, 1.0];
+    // Inactive tabs in the title bar: an extra background layer (on top of nen_cua_so) so
+    // tab text reaches 4.5:1 against EVERY backdrop, even when the backdrop's mode differs from
+    // the app's (light Mica behind a dark UI). Test: `tab_chua_mo_du_tuong_phan`.
     // Tab chưa mở trên thanh tiêu đề: lót thêm một lớp nền (trên nen_cua_so) để
     // chữ của tab đạt 4.5:1 với MỌI backdrop, kể cả khi backdrop khác chế độ với
     // ứng dụng (Mica sáng sau giao diện tối). Bài kiểm `tab_chua_mo_du_tuong_phan`.
     out property <[float]> duc_tab: [0.55, 0.2, 0.35, 0.0];
 
+    // ----- Density (Settings › Appearance) -----
+    // 0 normal, 1 compact list (rows 28), 2 whole app compact (tab row 32,
+    // navigation 40, command bar 36, rows 28; buttons 28, input boxes 32).
     // ----- Mật độ (Cài đặt › Giao diện) -----
     // 0 thường, 1 gọn danh sách (hàng 28), 2 gọn cả ứng dụng (hàng tab 32,
     // điều hướng 40, thanh lệnh 36, hàng 28; nút 28, ô nhập 32).
     in-out property <int> mat_do: 0;
     out property <bool> gon_ud: mat_do == 2;
 
+    // ----- Selected item border (Settings › Appearance) -----
+    // false: accent → amber gradient (default); true: single accent color.
     // ----- Viền mục đang chọn (Cài đặt › Giao diện) -----
     // false: chuyển màu nhấn → hổ phách (mặc định); true: một màu nhấn.
     in-out property <bool> vien_mot_mau: false;
 
+    // ----- Mode-dependent colors -----
     // ----- Màu theo chế độ -----
-    out property <color> nen: toi ? #0b0e16 : #f2f3f6;
-    out property <color> mat: toi ? #171a24 : #ffffff;
+    out property <color> nen: tuong_phan_cao ? hc_nen : toi ? #0b0e16 : #f2f3f6;
+    out property <color> mat: tuong_phan_cao ? hc_nen : toi ? #171a24 : #ffffff;
+    // Window background, content frame, list pane by material (may be partly
+    // transparent to reveal the Mica / Acrylic behind).
     // Nền cửa sổ, khung nội dung, ngăn danh sách theo chất liệu (có thể trong
     // một phần để lộ Mica / Acrylic phía sau).
     out property <color> nen_cua_so: nen.with-alpha(duc_nen[chat_lieu_dung]);
     out property <color> mat_khung: mat.with-alpha(duc_khung[chat_lieu_dung]);
     out property <color> mat_ngan: mat.with-alpha(duc_ngan[chat_lieu_dung]);
     out property <color> nen_tab: nen.with-alpha(duc_tab[chat_lieu_dung]);
-    out property <color> mat_2: toi ? #1f2330 : #eceff3;
-    out property <color> mat_3: toi ? #292e3d : #e2e6ec;
-    out property <color> chu: toi ? #e5ecf3 : #16202b;
-    out property <color> chu_2: toi ? #c2ceda : #3d4c5a;
+    out property <color> mat_2: tuong_phan_cao ? hc_nen : toi ? #1f2330 : #eceff3;
+    out property <color> mat_3: tuong_phan_cao ? hc_nen : toi ? #292e3d : #e2e6ec;
+    out property <color> chu: tuong_phan_cao ? hc_chu : toi ? #e5ecf3 : #16202b;
+    out property <color> chu_2: tuong_phan_cao ? hc_chu : toi ? #c2ceda : #3d4c5a;
+    // Text 3 in light mode is darker than the original (#6b7b8b was only 4.35:1 on a white surface, 3.9:1
+    // on the background) to reach 4.5:1 on Mica / Acrylic too.
     // Chữ 3 sáng sẫm hơn bản đầu (#6b7b8b chỉ 4.35:1 trên mặt trắng, 3.9:1
     // trên nền) để đạt 4.5:1 cả trên nền Mica / Acrylic.
-    out property <color> chu_3: toi ? #8f99ad : #5a6878;
-    out property <color> vien: toi ? #2a2f3d : #dce2ea;
-    out property <color> vien_dam: toi ? #3e4555 : #c3cdd8;
-    out property <color> nhan: toi ? nhan_toi : nhan_sang;
-    out property <color> nhan_nhat: toi ? nhan_nhat_toi : nhan_nhat_sang;
-    out property <color> nhan_dam: toi ? nhan_dam_toi : nhan_dam_sang;
+    out property <color> chu_3: tuong_phan_cao ? hc_chu : toi ? #8f99ad : #5a6878;
+    out property <color> vien: tuong_phan_cao ? hc_chu : toi ? #2a2f3d : #dce2ea;
+    out property <color> vien_dam: tuong_phan_cao ? hc_chu : toi ? #3e4555 : #c3cdd8;
+    out property <color> nhan: tuong_phan_cao ? hc_chon : toi ? nhan_toi : nhan_sang;
+    out property <color> nhan_nhat: tuong_phan_cao ? hc_nen : toi ? nhan_nhat_toi : nhan_nhat_sang;
+    out property <color> nhan_dam: tuong_phan_cao ? hc_chon : toi ? nhan_dam_toi : nhan_dam_sang;
+    // Text on an accent background (primary button).
     // Chữ trên nền nhấn (nút chính).
-    out property <color> chu_tren_nhan: toi ? #0b0e16 : #ffffff;
-    out property <color> tot: toi ? #6fba95 : #2c6a50;
-    out property <color> luu_y: toi ? #e2a648 : #915c00;
-    out property <color> nguy: toi ? #de8078 : #9b3b33;
-    out property <color> tot_nhat: toi ? #15291f : #e2efe8;
-    out property <color> luu_y_nhat: toi ? #2e2310 : #f8eedb;
-    out property <color> nguy_nhat: toi ? #2f1715 : #f8e6e4;
+    out property <color> chu_tren_nhan: tuong_phan_cao ? hc_chu_chon : toi ? #0b0e16 : #ffffff;
+    out property <color> tot: tuong_phan_cao ? hc_chu : toi ? #6fba95 : #2c6a50;
+    out property <color> luu_y: tuong_phan_cao ? hc_chu : toi ? #e2a648 : #915c00;
+    out property <color> nguy: tuong_phan_cao ? hc_chu : toi ? #de8078 : #9b3b33;
+    out property <color> tot_nhat: tuong_phan_cao ? hc_nen : toi ? #15291f : #e2efe8;
+    out property <color> luu_y_nhat: tuong_phan_cao ? hc_nen : toi ? #2e2310 : #f8eedb;
+    out property <color> nguy_nhat: tuong_phan_cao ? hc_nen : toi ? #2f1715 : #f8e6e4;
+    // End of the selected item's border gradient (amber), EHD and Firefox Nova style.
     // Cuối dải viền của mục đang chọn (hổ phách), kiểu EHD và Firefox Nova.
-    out property <color> ho_phach: toi ? #f0a050 : #b3640a;
+    out property <color> ho_phach: tuong_phan_cao ? hc_chon : toi ? #f0a050 : #b3640a;
+    // End of the border gradient actually used: amber, or the accent when "Single accent color" is chosen.
     // Cuối dải viền thật sự dùng: hổ phách, hoặc màu nhấn khi chọn "Một màu nhấn".
     out property <color> cuoi_vien_chon: vien_mot_mau ? nhan : ho_phach;
+    // Selected item background: from light accent blending into a touch of amber (single color: light accent).
     // Nền của mục đang chọn: từ nhấn nhạt sang pha chút hổ phách (một màu: nhấn nhạt).
     out property <color> nen_chon_dau: nhan_nhat;
-    out property <color> nen_chon_cuoi: vien_mot_mau ? nhan_nhat : nhan_nhat.mix(ho_phach, 0.92);
+    out property <color> nen_chon_cuoi: tuong_phan_cao ? hc_nen : vien_mot_mau ? nhan_nhat : nhan_nhat.mix(ho_phach, 0.92);
+    // Split: the right pane gets a 5% accent overlay and a border mixed with 35% accent, so the two
+    // panes are told apart at a glance; the active pane still has the 1.5 px accent border.
     // Chia đôi: ngăn phải phủ 5% màu nhấn, viền pha 35% màu nhấn, để hai ngăn
     // khác nhau thấy ngay; ngăn đang dùng vẫn viền nhấn 1.5 px.
-    out property <color> nen_ngan_phai: mat.mix(nhan, 0.95).with-alpha(duc_ngan[chat_lieu_dung]);
-    out property <color> vien_ngan_phai: vien.mix(nhan, 0.65);
+    out property <color> nen_ngan_phai: tuong_phan_cao ? hc_nen : mat.mix(nhan, 0.95).with-alpha(duc_ngan[chat_lieu_dung]);
+    out property <color> vien_ngan_phai: tuong_phan_cao ? hc_chon : vien.mix(nhan, 0.65);
+    // Hover: 6 percent text color overlay; pressed: 10 percent.
     // Rê chuột: phủ màu chữ 6 phần trăm; nhấn: 10 phần trăm.
-    out property <color> ro: chu.with-alpha(0.06);
-    out property <color> nhan_xuong: chu.with-alpha(0.10);
+    out property <color> ro: tuong_phan_cao ? hc_chon.with-alpha(0.3) : chu.with-alpha(0.06);
+    out property <color> nhan_xuong: tuong_phan_cao ? hc_chon.with-alpha(0.45) : chu.with-alpha(0.10);
+    // Buttons on a pill notification (text-colored background): 10/16/24 percent surface color overlay.
     // Nút trên thông báo viên thuốc (nền màu chữ): phủ màu mặt 10/16/24 phần trăm.
     out property <color> nut_tb: mat.with-alpha(0.10);
     out property <color> nut_tb_ro: mat.with-alpha(0.16);
     out property <color> nut_tb_nhan: mat.with-alpha(0.24);
+    // Text selection highlight in input boxes.
     // Bôi đen chữ trong ô nhập.
-    out property <color> boi_den: toi ? #1d4a6b : #bfdcf2;
+    out property <color> boi_den: tuong_phan_cao ? hc_chon : toi ? #1d4a6b : #bfdcf2;
+    // Sheet shadow: 0 4px 12px rgb(10 40 70 / .14).
     // Bóng tấm: 0 4px 12px rgb(10 40 70 / .14).
-    out property <color> bong: toi ? #00000073 : #0a284624;
-    out property <color> bong_nhe: toi ? #00000059 : #0a28461a;
+    out property <color> bong: tuong_phan_cao ? transparent : toi ? #00000073 : #0a284624;
+    out property <color> bong_nhe: tuong_phan_cao ? transparent : toi ? #00000059 : #0a28461a;
+    // Content frame shadow: when the frame is partly transparent (Mica, Acrylic) the shadow is
+    // dropped, so it does not show through the frame surface as a dark smudge.
     // Bóng của khung nội dung: khung trong một phần (Mica, Acrylic) thì bỏ
     // bóng, để bóng không lộ qua mặt khung thành vệt tối.
     out property <color> bong_khung: chat_lieu_dung == 3 ? bong : transparent;
+    // Windows 11-style window close button.
     // Nút đóng cửa sổ kiểu Windows 11.
     out property <color> dong_ro: #c42b1c;
     out property <color> dong_nhan: #c42b1ce6;
     out property <color> chu_tren_dong: #ffffff;
+    // Transparent area (a shared name, not a custom color code).
     // Vùng trong suốt (để dùng chung tên, không phải mã màu tự đặt).
     out property <color> trong: transparent;
 
+    // ----- Fonts -----
+    // Rust switches to "Segoe UI" / "Segoe MDL2 Assets" if the machine lacks the font.
     // ----- Phông -----
     // Rust đổi sang "Segoe UI" / "Segoe MDL2 Assets" nếu máy thiếu phông.
     in property <string> phong_chu: "Segoe UI Variable Text";
     in property <string> phong_tieu_de: "Segoe UI Variable Display";
     in property <string> phong_bieu_tuong: "Segoe Fluent Icons";
+    // Monospace font for the Agent pane (code, commands, tool results); ships with Windows 11.
     // Chữ đơn cách của khung Agent (mã, lệnh, kết quả công cụ); có sẵn từ Windows 11.
     in property <string> phong_ma: "Cascadia Mono";
 
+    // ----- Font sizes (weights only 400 and 600) -----
+    // Windows "Text size" (Settings › Accessibility, TextScaleFactor 100–225 %, read by
+    // src/he_thong_mau.rs): every text grows by `ti_le_chu`, icons keep their size (like File
+    // Explorer); each height holding text grows by `them_dong` per line of text it holds.
     // ----- Cỡ chữ (độ đậm chỉ 400 và 600) -----
-    out property <length> co_nhan: 12px;
-    out property <length> co_nut: 13px;
-    out property <length> co_than: 14px;
-    out property <length> co_khoi: 16px;
-    out property <length> co_lon: 18px;
+    // "Cỡ chữ" của Windows (Cài đặt › Trợ năng, TextScaleFactor 100–225 %, src/he_thong_mau.rs
+    // đọc): mọi chữ to theo `ti_le_chu`, biểu tượng giữ cỡ (như File Explorer); mỗi chiều cao chứa
+    // chữ tăng thêm `them_dong` cho mỗi dòng chữ nó chứa.
+    in property <float> ti_le_chu: 1.0;
+    out property <length> them_dong: (ti_le_chu - 1) * 18px;
+    // Default widths of the text columns and of the navigation pane grow with the text too (read
+    // when the app opens; widths the user dragged are kept).
+    // Bề rộng mặc định của các cột chữ và ngăn điều hướng cũng to theo chữ (đọc lúc mở ứng dụng;
+    // bề rộng người dùng đã kéo thì giữ).
+    out property <length> co_nhan: 12px * ti_le_chu;
+    out property <length> co_nut: 13px * ti_le_chu;
+    out property <length> co_than: 14px * ti_le_chu;
+    out property <length> co_khoi: 16px * ti_le_chu;
+    out property <length> co_lon: 18px * ti_le_chu;
     out property <int> dam: 600;
     out property <int> thuong: 400;
+    // Icon glyph size.
     // Cỡ ký tự biểu tượng.
     out property <length> co_bt: 16px;
     out property <length> co_bt_nho: 12px;
@@ -138,6 +224,7 @@ export global Token {
     out property <length> co_bt_tep: 16px;
     out property <length> co_bt_tep_lon: 48px;
 
+    // ----- Spacing: step of 4 -----
     // ----- Khoảng cách: bước 4 -----
     out property <length> k1: 4px;
     out property <length> k2: 8px;
@@ -147,25 +234,38 @@ export global Token {
     out property <length> k6: 24px;
     out property <length> k8: 32px;
 
+    // ----- Heights -----
+    // Heights shrink with the "whole app compact" density (gon_ud).
     // ----- Chiều cao -----
     // Các chiều cao co theo mật độ "gọn cả ứng dụng" (gon_ud).
-    out property <length> cao_nho: 24px;
-    out property <length> cao_chip: gon_ud ? 24px : 28px;
-    out property <length> cao_nut: gon_ud ? 28px : 32px;
-    out property <length> cao_o: gon_ud ? 32px : 36px;
+    out property <length> cao_nho: (24px) + them_dong;
+    out property <length> cao_chip: (gon_ud ? 24px : 28px) + them_dong;
+    out property <length> cao_nut: (gon_ud ? 28px : 32px) + them_dong;
+    out property <length> cao_o: (gon_ud ? 32px : 36px) + them_dong;
+    // Folder tree: indent per level.
+    // Cây thư mục: thụt mỗi cấp.
+    out property <length> lui_cay: 16px;
+    // Smallest indent step, and the room kept for icon and name on the deepest tree row.
+    // Bước thụt lề nhỏ nhất, và phần chừa cho biểu tượng và tên ở hàng cây sâu nhất.
+    out property <length> lui_cay_min: 4px;
+    out property <length> cho_ten_cay: 150px;
+    // Compact view or compact density: rows 28 instead of 32.
     // Kiểu xem gọn hoặc mật độ gọn: hàng 28 thay cho 32.
     in-out property <bool> gon: false;
-    out property <length> cao_hang: gon || mat_do >= 1 ? 28px : 32px;
-    out property <length> cao_tieu_de: gon_ud ? 32px : 40px;
-    out property <length> cao_dieu_huong: gon_ud ? 40px : 48px;
-    out property <length> cao_lenh: gon_ud ? 36px : 44px;
-    out property <length> cao_trang_thai: 28px;
+    out property <length> cao_hang: (gon || mat_do >= 1 ? 28px : 32px) + them_dong;
+    out property <length> cao_tieu_de: (gon_ud ? 32px : 40px) + them_dong;
+    out property <length> cao_dieu_huong: (gon_ud ? 40px : 48px) + them_dong;
+    out property <length> cao_lenh: (gon_ud ? 36px : 44px) + them_dong;
+    out property <length> cao_trang_thai: (28px) + them_dong;
+    // Space reserved for the preview image in the right-hand pane.
     // Chỗ dành cho hình xem trước ở khung bên phải.
     out property <length> cao_hinh_xem: 176px;
 
+    // ----- Corner radii -----
     // ----- Bo góc -----
     out property <length> bo_goi_y: 6px;
     out property <length> bo_28: 8px;
+    // Buttons 32–36 get radius 10; in whole app compact buttons are 28 so radius 8.
     // Nút 32–36 bo 10; khi gọn cả ứng dụng nút còn 28 nên bo 8.
     out property <length> bo_nut: gon_ud ? 8px : 10px;
     out property <length> bo_the: 12px;
@@ -173,119 +273,227 @@ export global Token {
     out property <length> bo_khung: 20px;
     out property <length> bo_vien: 999px;
 
+    // ----- Widths, strokes -----
     // ----- Bề rộng, nét -----
-    out property <length> rong_ngan_trai: 220px;
+    // Default widths (the user drags the splitters; the real widths live in GD and cai_dat.txt).
+    // Bề rộng mặc định (người dùng kéo thanh chia; bề rộng thật nằm ở GD và cai_dat.txt).
+    out property <length> rong_ngan_trai: 220px * ti_le_chu;
+    out property <length> rong_ngan_trai_min: 160px * ti_le_chu;
+    out property <length> rong_ngan_trai_toi_da: 480px;
+    // Navigation pane collapsed to icons only; dragging narrower than nguong_gon collapses it.
+    // Ngăn điều hướng thu về chỉ còn biểu tượng; kéo hẹp hơn nguong_gon thì thu lại.
+    out property <length> rong_ngan_gon: 52px;
+    out property <length> nguong_gon: 120px;
     out property <length> rong_khung_phai: 320px;
+    out property <length> rong_khung_phai_min: 260px;
+    // The right pane never takes more than this share of the window width.
+    // Khung phải không bao giờ chiếm quá tỉ lệ này của bề ngang cửa sổ.
+    out property <float> ti_le_khung_phai_toi_da: 0.6;
+    // Splitter: hit area width, highlighted line width.
+    // Thanh chia: bề rộng vùng bắt chuột, bề rộng vạch khi sáng.
+    out property <length> rong_thanh_keo: 8px;
+    out property <length> vach_keo: 2px;
+    // Layout breakpoints (window width).
+    // Điểm gãy bố cục (bề ngang cửa sổ).
+    out property <length> diem_lenh_gon: 1180px;   // Sort / View lose their labels, Single/Split becomes one button / Sắp xếp / Xem bỏ chữ, Một ngăn/Chia đôi thành một nút
+    out property <length> diem_lenh_an: 980px;     // secondary commands move into "…" / lệnh phụ dồn vào "…"
+    out property <length> diem_hep: 900px;         // right pane floats over the list, search box narrows / khung phải nổi trên danh sách, ô tìm hẹp lại
+    out property <length> diem_rat_hep: 760px;     // navigation pane collapses to icons, clipboard commands move into "…" / ngăn điều hướng thu về biểu tượng, lệnh bảng tạm dồn vào "…"
+    out property <length> rong_tim_hep: 200px;
+    // Right-hand pane in the Agent section (the command-line window needs more width); input box max height.
     // Khung phải khi ở mục Agent (cửa sổ dòng lệnh cần rộng hơn); ô nhập cao tối đa.
     out property <length> rong_khung_agent: 440px;
-    out property <length> cao_nhap_toi_da: 132px;
+    // Agent input box: default height (about 3 lines + padding), smallest, tallest before it scrolls / the user can drag it to.
+    // Ô nhập Agent: cao mặc định (khoảng 3 dòng + đệm), thấp nhất, cao nhất trước khi cuộn / người dùng kéo tới.
+    out property <length> cao_nhap_mac_dinh: 84px;
+    out property <length> cao_nhap_min: 44px;
+    out property <length> cao_nhap_toi_da: 320px;
     out property <length> rong_tim: 340px;
     out property <length> rong_nut_cua_so: 46px;
     out property <length> rong_tab_toi_da: 220px;
     out property <length> canh_doi_kich: 6px;
-    out property <length> vien_chon: 1.5px;
+    out property <length> vien_chon: tuong_phan_cao ? 3px : 1.5px;
+    // Border of an element that is on (active tab, chosen segment, toggled button, chosen row of a
+    // list): only in a high contrast theme, where the light accent background is flattened.
+    // Viền của phần tử đang bật (tab đang mở, phân đoạn đang chọn, nút đang bật, hàng đang chọn của
+    // bảng): chỉ ở chủ đề tương phản cao, nơi nền nhấn nhạt bị làm phẳng.
+    out property <length> vien_dang_bat: tuong_phan_cao ? 2px : 0px;
     out property <length> net: 1px;
     out property <length> bong_y: 4px;
     out property <length> bong_mo: 12px;
+    // Odd steps below 4 for small details.
     // Bước lẻ dưới 4 cho chi tiết nhỏ.
-    out property <length> lun: 1px;          // nhấn nút: nội dung lún xuống
-    out property <length> khe: 2px;          // khe giữa các nút liền nhau
+    out property <length> lun: 1px;          // button press: content sinks down / nhấn nút: nội dung lún xuống
+    out property <length> khe: 2px;          // gap between adjacent buttons / khe giữa các nút liền nhau
     out property <length> dem_phan_doan: 3px;
-    out property <length> cham: 6px;         // chấm màu trong viên báo
+    out property <length> cham: 6px;         // color dot in the badge / chấm màu trong viên báo
     out property <length> thanh_dung_luong: 3px;
-    out property <length> bong_nhe_y: 1px;   // bóng nhẹ của mục chọn trong phân đoạn, tab
+    out property <length> bong_nhe_y: 1px;   // soft shadow of the selected item in segmented controls, tabs / bóng nhẹ của mục chọn trong phân đoạn, tab
     out property <length> bong_nhe_mo: 4px;
-    out property <length> nguong_keo: 3px;   // chuột nhích quá mức này mới kéo cửa sổ
+    out property <length> nguong_keo: 3px;   // mouse must move beyond this before the window drags / chuột nhích quá mức này mới kéo cửa sổ
+    // Window and column sizes.
     // Kích thước cửa sổ và cột.
     out property <length> rong_cua_so: 1360px;
     out property <length> cao_cua_so: 840px;
-    out property <length> rong_cua_so_min: 980px;
+    out property <length> rong_cua_so_min: 560px;
     out property <length> cao_cua_so_min: 600px;
     out property <length> rong_ngan_ds: 400px;
     out property <length> rong_ngan_ds_min: 260px;
-    out property <length> nguong_cot_rong: 560px;   // ngăn hẹp hơn thì ẩn cột Ngày sửa, Loại
+    out property <length> nguong_cot_rong: 560px;   // narrower panes hide the Date modified, Type columns / ngăn hẹp hơn thì ẩn cột Ngày sửa, Loại
     out property <length> rong_dia_chi_min: 220px;
     out property <length> rong_tab_min: 96px;
     out property <length> rong_khoang_keo_min: 48px;
-    out property <length> rong_cot_ngay: 136px;
-    out property <length> rong_cot_loai: 132px;
-    out property <length> rong_cot_kich_thuoc: 80px;
+    out property <length> rong_cot_ngay: 136px * ti_le_chu;
+    out property <length> rong_cot_loai: 132px * ti_le_chu;
+    out property <length> rong_cot_kich_thuoc: 80px * ti_le_chu;
     out property <length> rong_nhan_thong_tin: 96px;
     out property <length> cao_vach: 20px;
-    out property <length> cao_nhan_phim: 20px;
+    out property <length> cao_nhan_phim: (20px) + them_dong;
+    // "Large icons" view: grid tiles, thumbnail 96 (exactly the store's CO_NHO size).
     // Kiểu xem "Hình lớn": ô lưới, hình thu nhỏ 96 (đúng cỡ CO_NHO của kho).
     out property <length> co_hinh_luoi: 96px;
+    // Minimum grid tile width; columns stretch evenly to fill the width.
     // Bề rộng tối thiểu của ô lưới; các cột giãn đều cho hết bề ngang.
     out property <length> rong_o_luoi: 120px;
-    out property <length> cao_o_luoi: 148px;
+    out property <length> cao_o_luoi: (148px) + 2 * them_dong;
+    // A dragged tab this far above or below the tab strip leaves into a card of its own.
+    // Tab đang kéo cách dải tab chừng này lên trên hay xuống dưới thì tách ra thành thẻ riêng.
+    out property <length> nguong_tach_tab: 24px;
+    // Two lines of a tile name (12 px text), the most a grid tile shows.
+    // Hai dòng tên ô (chữ 12 px), nhiều nhất một ô lưới hiện.
+    out property <length> cao_hai_dong_nhan: (32px) + 2 * them_dong;
+    // "Extra large icons" view: 256 thumbnail (the store's CO_LON) shown at 192.
+    // Kiểu xem "Biểu tượng rất lớn": hình 256 (CO_LON của kho) hiện ở cỡ 192.
+    out property <length> co_hinh_rat_lon: 192px;
+    out property <length> rong_o_rat_lon: 216px;
+    out property <length> cao_o_rat_lon: (252px) + 2 * them_dong;
+    // "Content" view: one row per item, thumbnail, date and size column on the right.
+    // Kiểu xem "Nội dung": mỗi mục một hàng, hình, cột ngày và kích thước bên phải.
+    out property <length> cao_o_noi_dung: (72px) + 2 * them_dong;
+    out property <length> co_hinh_noi_dung: 56px;
+    out property <length> rong_cot_noi_dung: 240px * ti_le_chu;
+    // "Location" column of Whole PC search results.
     // Cột "Vị trí" của kết quả tìm cả máy.
-    out property <length> rong_cot_vi_tri: 220px;
+    out property <length> rong_cot_vi_tri: 220px * ti_le_chu;
+    // Search mode button in the search box, search settings panel.
     // Nút chọn chế độ tìm trong ô tìm, bảng cài đặt tìm.
     out property <length> rong_bang_cai_dat: 300px;
+    // App Settings panel (gear button at the right end of the command bar).
     // Bảng Cài đặt của ứng dụng (nút bánh răng ở góc phải thanh lệnh).
     out property <length> rong_cai_dat: 392px;
+    // Settings page: group column, maximum content width, toggle switch.
+    // Trang Cài đặt: cột nhóm, bề rộng tối đa của nội dung, công tắc.
+    out property <length> rong_cot_cai_dat: 248px;
+    out property <length> rong_noi_dung_cai_dat: 860px;
+    out property <length> rong_cong_tac: 40px;
+    out property <length> cao_cong_tac: 20px;
+    // Installer / uninstaller window (bo_cai/ui/bo_cai.slint).
     // Cửa sổ bộ cài đặt / gỡ (bo_cai/ui/bo_cai.slint).
     out property <length> rong_bo_cai: 480px;
+    // In-app confirmation dialog, dims the background while open.
     // Hộp xác nhận nội bộ, phủ nền khi hộp mở.
     out property <length> rong_hop: 420px;
+    // "New", "Sort" menus; copy progress bar in the status bar.
     // Bảng chọn "Mới", "Sắp xếp"; thanh tiến độ chép ở thanh trạng thái.
     out property <length> rong_bang_chon: 248px;
     out property <length> rong_thanh_tien_do: 120px;
-    out property <color> phu_nen: toi ? #000000a0 : #0b0e1666;
+    out property <color> phu_nen: tuong_phan_cao ? hc_nen.with-alpha(0.6) : toi ? #000000a0 : #0b0e1666;
+    // Plan step list: max height before scrolling, height of one step.
     // Danh sách bước của kế hoạch: cao tối đa trước khi cuộn, cao một bước.
     out property <length> cao_ds_buoc: 300px;
-    out property <length> cao_buoc: 64px;
+    out property <length> cao_buoc: (64px) + 2 * them_dong;
+    // Home, This PC (ui/trang_ao.slint): folder / drive tiles stretch evenly across the
+    // width (minimum width), block headings, glyph in the tile, drive capacity bar.
     // Trang chủ, Máy này (ui/trang_ao.slint): ô thư mục / ổ đĩa giãn đều theo bề
     // ngang (rộng tối thiểu), tiêu đề khối, ký hiệu trong ô, thanh dung lượng của ổ.
     out property <length> rong_o_ao: 248px;
-    out property <length> cao_o_thu_muc: 64px;
-    out property <length> cao_o_dia: 84px;
-    out property <length> cao_tieu_de_khoi: 40px;
+    out property <length> cao_o_thu_muc: (64px) + 2 * them_dong;
+    out property <length> cao_o_dia: (84px) + 2 * them_dong;
+    out property <length> cao_tieu_de_khoi: (40px) + them_dong;
     out property <length> co_ky_hieu_o: 28px;
     out property <length> thanh_dung_luong_o: 6px;
+    // ----- Views (ui/danh_sach.slint, ui/o_xem.slint) -----
+    // Rows of the "Compact" view (details, short rows) even when density is Normal.
     // ----- Kiểu xem (ui/danh_sach.slint, ui/o_xem.slint) -----
     // Hàng của kiểu "Gọn" (chi tiết, hàng thấp) dù mật độ là Thường.
-    out property <length> cao_hang_gon: 28px;
+    out property <length> cao_hang_gon: (28px) + them_dong;
+    // Group header (Group by).
     // Tiêu đề nhóm (Nhóm theo).
-    out property <length> cao_nhom: 36px;
+    out property <length> cao_nhom: (36px) + them_dong;
+    // Medium icons: minimum tile width, height (48 image and a two-line name).
     // Biểu tượng vừa: ô rộng tối thiểu, cao (hình 48 và tên hai dòng).
     out property <length> rong_o_vua: 104px;
-    out property <length> cao_o_vua: 100px;
+    out property <length> cao_o_vua: (100px) + 2 * them_dong;
+    // Small icons, List view columns: single-row tile (16 icon and name).
     // Biểu tượng nhỏ, cột của kiểu Danh sách: ô một hàng (biểu tượng 16 và tên).
     out property <length> rong_o_nho: 220px;
-    out property <length> rong_cot_ds: 240px;
+    out property <length> rong_cot_ds: 240px * ti_le_chu;
+    // Tiles: 48 icon, name, type, size.
     // Ô (Tiles): biểu tượng 48, tên, loại, kích thước.
     out property <length> rong_o_tile: 264px;
-    out property <length> cao_o_tile: 72px;
+    out property <length> cao_o_tile: (72px) + 3 * them_dong;
+    // Details columns: default width of the Date created, Attributes columns; minimum width
+    // of a column and of the Name column; resize handle; estimated width of one size-13 character (size to fit).
     // Cột Chi tiết: bề rộng mặc định của cột Ngày tạo, Thuộc tính; bề rộng tối thiểu
     // một cột, của cột Tên; tay kéo giãn; bề rộng ước của một ký tự chữ 13 (vừa nội dung).
-    out property <length> rong_cot_ngay_tao: 136px;
-    out property <length> rong_cot_thuoc_tinh: 88px;
+    out property <length> rong_cot_ngay_tao: 136px * ti_le_chu;
+    // Windows property columns (src/cot_shell.rs): Authors, Title, Tags, Dimensions, Length, Pages
+    // (Date taken uses rong_cot_ngay).
+    // Cột thuộc tính Windows (src/cot_shell.rs): Tác giả, Tiêu đề, Thẻ, Kích thước ảnh, Thời lượng,
+    // Số trang (Ngày chụp dùng rong_cot_ngay).
+    out property <length> rong_cot_tac_gia: 160px * ti_le_chu;
+    // Folder tile with a picture inside (ThuMucCoAnh, like the File Explorer 11 folder): back with
+    // its tab, front flap; the picture is framed in white.
+    // Ô thư mục có ảnh bên trong (ThuMucCoAnh, như thư mục của File Explorer 11): thân sau có tai,
+    // nắp trước; ảnh có viền trắng.
+    out property <color> thu_muc_sau: #e8a317;
+    out property <color> thu_muc_truoc: #ffc83d;
+    out property <color> thu_muc_truoc_vien: #ffd96b;
+    out property <color> vien_anh_thu_muc: #ffffff;
+    out property <length> rong_cot_tieu_de: 200px * ti_le_chu;
+    out property <length> rong_cot_the: 160px * ti_le_chu;
+    out property <length> rong_cot_kich_thuoc_anh: 112px * ti_le_chu;
+    out property <length> rong_cot_thoi_luong: 88px * ti_le_chu;
+    out property <length> rong_cot_so_trang: 72px * ti_le_chu;
+    out property <length> rong_cot_thuoc_tinh: 88px * ti_le_chu;
     out property <length> rong_cot_min: 56px;
-    out property <length> rong_cot_ten_min: 160px;
+    out property <length> rong_cot_ten_min: 160px * ti_le_chu;
     out property <length> rong_cot_toi_da: 480px;
     out property <length> rong_keo_cot: 8px;
     out property <length> rong_ky_tu: 7px;
+    // Item check boxes for selection (View ▸ Show ▸ Item check boxes).
     // Ô đánh dấu để chọn (Xem ▸ Hiện ▸ Ô đánh dấu).
     out property <length> rong_o_danh_dau: 20px;
+    // Hidden items: icon and name dimmed like File Explorer.
     // Mục ẩn: biểu tượng và tên mờ như File Explorer.
     out property <float> mo_an: 0.55;
+    // Unavailable buttons: dimmed, not hidden.
     // Nút chưa dùng được: mờ, không ẩn.
     out property <float> mo_tat: 0.45;
+    // Icon glyphs when the window is inactive.
     // Ký tự biểu tượng khi cửa sổ không hoạt động.
     out property <float> mo_khong_hd: 0.5;
+    // ----- Navigation (ui/lop_dieu_huong.slint, ui/hang_dieu_huong.slint) -----
+    // Address bar dropdown (subfolders, roots, hidden segments) and typing suggestions.
     // ----- Điều hướng (ui/lop_dieu_huong.slint, ui/hang_dieu_huong.slint) -----
     // Bảng thả xuống của ô địa chỉ (thư mục con, các gốc, mảnh ẩn) và gợi ý khi gõ.
     out property <length> rong_bang_ds: 280px;
     out property <length> cao_bang_ds_toi_da: 420px;
+    // Arrow button between address bar segments.
     // Nút mũi tên giữa các mảnh của ô địa chỉ.
     out property <length> rong_mui_ten: 20px;
+    // The search box's "Filter" panel (three columns: Type, Date modified, Size).
     // Bảng "Bộ lọc" của ô tìm (ba cột: Loại, Ngày sửa, Cỡ).
     out property <length> rong_bo_loc: 600px;
+    // Keyboard shortcuts panel (F1): width, max height, key column.
     // Bảng phím tắt (F1): bề rộng, cao tối đa, cột phím.
     out property <length> rong_phim_tat: 680px;
     out property <length> cao_phim_tat_toi_da: 600px;
     out property <length> rong_cot_phim: 280px;
+    // Insertion marker when dragging a tab.
     // Vạch chỗ chèn khi kéo tab.
     out property <length> rong_vach_chen: 3px;
+    // Opacity of a column header while it is dragged to a new place.
+    // Độ đục của tiêu đề cột trong lúc kéo sang chỗ mới.
+    out property <float> mo_keo_cot: 0.6;
 }

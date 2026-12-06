@@ -1,3 +1,6 @@
+//! The process's single writer thread: batches new images, usage updates and delete commands,
+//! each batch in one IMMEDIATE transaction. After each batch the size limit is checked;
+//! when idle, free space is reclaimed so the file shrinks.
 //! Luồng ghi duy nhất của tiến trình: gom hình mới, lần dùng, lệnh xoá thành
 //! lô, mỗi lô một giao dịch IMMEDIATE. Sau mỗi lô thì kiểm giới hạn dung lượng;
 //! khi rảnh thì thu hồi chỗ trống để tệp co lại.
@@ -10,12 +13,16 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Collect a batch for at most this long since the first job in it.
 /// Gom lô tối đa bấy nhiêu thời gian kể từ việc đầu tiên trong lô.
 const GOP: Duration = Duration::from_millis(40);
+/// Or write immediately once this many images are collected.
 /// Hoặc tới bấy nhiêu hình thì ghi ngay.
 const LO_TOI_DA: usize = 128;
+/// Usage updates are batched longer, since they are not urgent.
 /// Lần dùng gom lâu hơn, vì không gấp.
 const GOP_CHAM: Duration = Duration::from_secs(2);
+/// Reclaim this many pages per step (4 KiB per page) so the lock is not held long.
 /// Mỗi bước thu hồi bấy nhiêu trang (4 KiB mỗi trang) để không giữ khoá lâu.
 const BUOC_THU_HOI: i64 = 4096;
 
@@ -30,12 +37,16 @@ pub(crate) struct DongMoi {
 
 pub(crate) enum LenhGhi {
     Ghi(DongMoi),
+    /// Rewrite the last-used time of the row with this id.
     /// Ghi lại thời điểm dùng của dòng có id này.
     Cham(i64),
+    /// The source file is gone: drop all of its sizes.
     /// Tệp gốc không còn: bỏ mọi cỡ của nó.
     XoaKhoa(String),
+    /// Write everything collected, then signal.
     /// Ghi hết phần đang gom rồi báo.
     Day(Sender<()>),
+    /// Write everything, clean up per the limit, reclaim all free space, then signal.
     /// Ghi hết, dọn theo giới hạn, thu hồi hết chỗ trống rồi báo.
     DonNgay(Sender<()>),
 }
@@ -110,6 +121,7 @@ impl LuongGhi {
                     if g.dau.is_some() || !g.cham.is_empty() {
                         can_thu_hoi |= self.ghi_lo(&mut g);
                     } else if can_thu_hoi && lan_cuoi.elapsed() >= self.cho_ranh {
+                        // Idle: reclaim step by step, still accepting new commands between steps.
                         // Rảnh: thu hồi từng bước, giữa các bước vẫn nhận lệnh mới.
                         can_thu_hoi = match don::thu_hoi(&self.kn, BUOC_THU_HOI) {
                             Ok(con) => con,
@@ -122,6 +134,8 @@ impl LuongGhi {
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     self.ghi_lo(&mut g);
+                    // Store closed: checkpoint the WAL into the main file and truncate the WAL to 0, so the store file
+                    // holds all data even if the final close could not delete the WAL.
                     // Kho đóng: chép WAL về tệp chính và cắt WAL về 0, để tệp kho tự đủ
                     // dữ liệu dù lần đóng cuối không xoá được WAL.
                     let _ = self.kn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
@@ -137,6 +151,8 @@ impl LuongGhi {
         }
     }
 
+    /// Write the collected part in one transaction, then clean up if over the limit.
+    /// Returns true if free pages may have been created (to reclaim when idle).
     /// Ghi phần đang gom trong một giao dịch, rồi dọn nếu vượt giới hạn.
     /// Trả true nếu có thể đã sinh trang trống (cần thu hồi khi rảnh).
     fn ghi_lo(&self, g: &mut Gom) -> bool {
@@ -146,6 +162,7 @@ impl LuongGhi {
         }
         let co_ghi = !g.ghi.is_empty();
         let co_xoa = !g.xoa.is_empty();
+        // If another process holds the lock beyond the timeout, retry a few times.
         // Tiến trình khác giữ khoá quá thời gian chờ thì thử lại vài lần.
         let mut kq = Err(rusqlite::Error::InvalidQuery);
         for _ in 0..3 {

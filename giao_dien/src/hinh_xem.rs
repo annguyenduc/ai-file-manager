@@ -1,3 +1,14 @@
+//! Preview images (crate `xem_truoc`): ONE `KhoXemTruoc` for the whole app.
+//!
+//! - The store opens on a background thread after the first frame (does not slow startup).
+//! - "Large icons" view: opening a folder takes the 96 images already in the store right away
+//!   (`lay_ngay_nhieu`, synchronous), requests the missing ones in the background (`yeu_cau`,
+//!   High priority for the top of the list), then `huy_truoc` to drop the old folder's work.
+//! - "Preview" pane: the 256 image of the selected file (taken right away, otherwise
+//!   requested at High priority).
+//! - Results arrive on the store's background thread: converted to a pixel buffer right
+//!   there, moved to the UI thread via `invoke_from_event_loop`, filtered by batch
+//!   and by the pending list, many results merged into one redraw.
 //! Hình xem trước (crate `xem_truoc`): MỘT `KhoXemTruoc` cho cả ứng dụng.
 //!
 //! - Kho mở ở luồng nền sau khung hình đầu (không làm chậm khởi động).
@@ -20,34 +31,46 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use xem_truoc::{CauHinh, HinhXong, KetQuaHinh, KhoXemTruoc, Nguon, UuTien, CO_LON, CO_NHO};
 
+/// Number of 256 images kept in memory (preview pane).
 /// Số hình 256 giữ trong bộ nhớ (khung xem trước).
 const GIU_LON: usize = 16;
+/// Number of files at the top of the list requested at High priority (visible on screen).
 /// Số tệp đầu danh sách được xin ưu tiên Cao (đang thấy trên màn hình).
 const SO_UU_TIEN_CAO: usize = 64;
+/// At most this many 256 images loaded for the extra large icons grid.
+/// Lưới biểu tượng rất lớn nạp tối đa chừng này hình 256.
+const TOI_DA_256: usize = 400;
+/// Merges results arriving close together into one redraw.
 /// Gộp các kết quả về gần nhau thành một lần vẽ lại.
 const GOP_VE: Duration = Duration::from_millis(40);
 
+/// A result already moved to the UI thread.
 /// Một kết quả đã chuyển về luồng giao diện.
 struct Ve {
     lo: u64,
     khoa: String,
     co: u32,
     bo_dem: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    /// The file type really has no image (remembered in the store).
     /// Loại tệp thật sự không có hình (đã ghi nhớ trong kho).
     khong_co: bool,
+    /// Transient error (file locked...): not remembered, request again later.
     /// Lỗi nhất thời (tệp bị khoá...): không ghi nhớ, xin lại sau.
     tam_loi: bool,
 }
 
+/// Measurements for self-measure mode.
 /// Số đo cho chế độ tự đo.
 #[derive(Default, Clone)]
 pub struct SoDo {
+    /// Last grid load: file count, number taken right away from the store, ms to take them, number newly generated, ms until all images present.
     /// Lần nạp lưới gần nhất: số tệp, số lấy ngay từ kho, ms lấy ngay, số tạo mới, ms tới khi đủ hình.
     pub luoi_so: usize,
     pub luoi_tu_kho: usize,
     pub luoi_ms_lay_ngay: f64,
     pub luoi_tao: usize,
     pub luoi_ms_xong: Option<f64>,
+    /// Last 256 image: ms from selection to image ready; whether it was taken right away from the store.
     /// Hình 256 gần nhất: ms từ lúc chọn tới lúc có hình; có lấy ngay từ kho không.
     pub lon_ms: Option<f64>,
     pub lon_tu_kho: bool,
@@ -56,20 +79,27 @@ pub struct SoDo {
 #[derive(Default)]
 struct TrangThaiHinh {
     kho: Option<Arc<KhoXemTruoc>>,
+    /// Message when there is no store (off in self-test mode, store failed to open...).
     /// Câu báo khi không có kho (tắt ở chế độ tự thử, lỗi mở kho...).
     vi_sao_khong_kho: Option<String>,
     nho: HashMap<String, Image>,
     lon: HashMap<String, Image>,
     thu_tu_lon: VecDeque<String>,
+    /// Known to have no image (per size).
     /// Đã biết là không có hình (theo cỡ).
     khong: HashSet<(String, u32)>,
+    /// Transient error on the previous attempt: do not request again until the folder changes.
     /// Lỗi nhất thời ở lần thử trước: không xin lại tới khi đổi thư mục.
     tam_loi: HashSet<(String, u32)>,
+    /// Awaiting a result.
     /// Đang chờ kết quả.
     dang_xin: HashSet<(String, u32)>,
+    /// Batch of the last grid load: 96 results from an older batch that are no longer
+    /// in the pending list are dropped.
     /// Lô của lần nạp lưới gần nhất: kết quả 96 của lô cũ hơn mà không còn
     /// trong danh sách chờ thì bỏ.
     moc_nho: u64,
+    /// Folder and item count of the last grid load.
     /// Thư mục và số mục của lần nạp lưới gần nhất.
     khoa_nap: String,
     nap_luc: Option<Instant>,
@@ -83,9 +113,12 @@ thread_local! {
     static HEN_VE: Timer = Timer::default();
     static HEN_MO: Timer = Timer::default();
     static LUOI: Cell<bool> = const { Cell::new(false) };
+    static CHI_BIEU_TUONG: Cell<bool> = const { Cell::new(false) };
+    static CO_LUOI: Cell<u32> = const { Cell::new(CO_NHO) };
     static KHI_DOI: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
+/// Path matching key, normalized the same way as the store (`tuyet_doi` then lowercase).
 /// Khoá so khớp đường dẫn, giống cách kho chuẩn hoá (`tuyet_doi` rồi chữ thường).
 fn khoa(p: &Path) -> String {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().replace('/', "\\").to_lowercase()
@@ -95,11 +128,14 @@ fn anh(h: &xem_truoc::Hinh) -> Image {
     Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&h.rgba, h.rong, h.cao))
 }
 
+/// Sets the callback invoked when new images arrive (redraws the list and the preview pane).
 /// Đặt việc gọi khi có hình mới (vẽ lại danh sách và khung xem trước).
 pub fn dat_khi_doi(viec: Rc<dyn Fn()>) {
     KHI_DOI.with(|k| *k.borrow_mut() = Some(viec));
 }
 
+/// Opens the store on a background thread after `tre` (so the first frame draws first). `None`: this
+/// run does not use the store (self-test mode has no data folder).
 /// Mở kho ở luồng nền, sau `tre` (để khung hình đầu vẽ trước). `None`: lần
 /// chạy này không dùng kho (chế độ tự thử không có thư mục dữ liệu).
 pub fn mo(tep_kho: Option<PathBuf>, tre: Duration) {
@@ -120,6 +156,7 @@ pub fn mo(tep_kho: Option<PathBuf>, tre: Duration) {
                             Ok(kho) => t.kho = Some(kho),
                             Err(e) => t.vi_sao_khong_kho = Some(loi::trf!("Couldn't open the preview store ({e})", "Không mở được kho hình xem trước ({e})")),
                         }
+                        // Reload the grid with the freshly opened store.
                         // Nạp lại lưới với kho vừa mở.
                         t.khoa_nap.clear();
                     });
@@ -130,17 +167,20 @@ pub fn mo(tep_kho: Option<PathBuf>, tre: Duration) {
     });
 }
 
+/// Whether the store is open.
 /// Kho đã mở chưa.
 pub fn da_mo() -> bool {
     TT.with(|t| t.borrow().kho.is_some())
 }
 
+/// Closes the store on exit: waits for in-progress work and flushes the rest to disk.
 /// Đóng kho lúc thoát: đợi việc đang làm xong và ghi nốt xuống đĩa.
 pub fn dong() {
     let kho = TT.with(|t| t.borrow_mut().kho.take());
     drop(kho);
 }
 
+/// The store's callback, runs on the store's background thread: must be fast.
 /// Hàm gọi lại của kho, chạy trên luồng nền của kho: phải nhanh.
 fn tra_ve(h: HinhXong) {
     let (bo_dem, khong_co) = match &h.ket_qua {
@@ -155,18 +195,21 @@ fn nhan(ve: Ve) {
     let can_ve = TT.with(|t| {
         let mut t = t.borrow_mut();
         let k = (ve.khoa.clone(), ve.co);
+        // Filter: accept only pending results; 96 results from an old batch (old folder) are dropped.
         // Lọc: chỉ nhận kết quả đang chờ; kết quả 96 của lô cũ (thư mục cũ) thì bỏ.
         let dang_cho = t.dang_xin.remove(&k);
-        if !dang_cho && (ve.co != CO_NHO || ve.lo < t.moc_nho) {
+        let co_luoi = co_luoi();
+        if !dang_cho && (ve.co != co_luoi || ve.lo < t.moc_nho) {
             return false;
         }
         match ve.bo_dem {
             Some(bo_dem) => {
                 let anh = Image::from_rgba8(bo_dem);
-                if ve.co == CO_NHO {
-                    t.nho.insert(ve.khoa.clone(), anh);
+                if ve.co == co_luoi && luoi() {
+                    t.nho.insert(ve.khoa.clone(), anh.clone());
                     t.so_do.luoi_tao += 1;
-                } else {
+                }
+                if ve.co == CO_LON {
                     them_lon(&mut t, ve.khoa.clone(), anh);
                 }
             }
@@ -187,7 +230,7 @@ fn nhan(ve: Ve) {
                 }
             }
         }
-        if ve.co == CO_NHO && t.so_do.luoi_ms_xong.is_none() && !t.dang_xin.iter().any(|(_, c)| *c == CO_NHO) {
+        if ve.co == co_luoi && t.so_do.luoi_ms_xong.is_none() && !t.dang_xin.iter().any(|(_, c)| *c == co_luoi) {
             if let Some(luc) = t.nap_luc {
                 t.so_do.luoi_ms_xong = Some(luc.elapsed().as_secs_f64() * 1000.0);
             }
@@ -210,8 +253,9 @@ fn them_lon(t: &mut TrangThaiHinh, k: String, anh: Image) {
     }
 }
 
+/// Schedules a redraw (merging results that arrive close together). `ngay`: draw on the next event loop turn.
 /// Hẹn vẽ lại (gộp các kết quả về sát nhau). `ngay`: vẽ ở vòng sự kiện kế.
-fn goi_ve(ngay: bool) {
+pub(crate) fn goi_ve(ngay: bool) {
     let da_hen = TT.with(|t| std::mem::replace(&mut t.borrow_mut().cho_ve, true));
     if da_hen && !ngay {
         return;
@@ -227,6 +271,7 @@ fn goi_ve(ngay: bool) {
     });
 }
 
+/// Toggles the "Large icons" view (the list asks for a 96 image for each tile).
 /// Bật tắt kiểu "Hình lớn" (danh sách hỏi hình 96 cho từng ô).
 pub fn dat_luoi(bat: bool) {
     LUOI.with(|l| l.set(bat));
@@ -239,6 +284,47 @@ pub fn luoi() -> bool {
     LUOI.with(|l| l.get())
 }
 
+/// "Always show icons, never thumbnails" (Settings › Files and folders).
+/// "Luôn hiện biểu tượng, không hiện hình thu nhỏ" (Cài đặt › Tệp và thư mục).
+pub fn chi_bieu_tuong() -> bool {
+    CHI_BIEU_TUONG.with(|c| c.get())
+}
+
+pub fn dat_chi_bieu_tuong(bat: bool) {
+    CHI_BIEU_TUONG.with(|c| c.set(bat));
+}
+
+/// Image size of the grid (`co_theo_ti_le`): 96 for large icons at 100 %, up to 256 for extra
+/// large icons on a high-DPI screen.
+/// Cỡ hình của lưới (`co_theo_ti_le`): 96 cho biểu tượng lớn ở 100 %, tới 256 cho biểu tượng rất
+/// lớn trên màn hình DPI cao.
+pub fn co_luoi() -> u32 {
+    CO_LUOI.with(|c| c.get())
+}
+
+/// Store size for a tile `logic` pixels wide at scale `ti_le`: the smallest of 96, 144, 192, 256
+/// that covers its real pixels (a few fixed sizes, so the store is not filled with one per scale).
+/// Cỡ kho cho một ô rộng `logic` điểm ở hệ số `ti_le`: cỡ nhỏ nhất trong 96, 144, 192, 256 phủ đủ
+/// số điểm ảnh thật của ô (vài cỡ cố định, kho không bị đầy mỗi hệ số một cỡ).
+pub fn co_theo_ti_le(logic: f32, ti_le: f32) -> u32 {
+    let can = (logic * ti_le).round() as u32;
+    [CO_NHO, 144, 192].into_iter().find(|c| *c >= can).unwrap_or(CO_LON)
+}
+
+/// Changes the grid image size: images of the old size are dropped and the grid loads again.
+/// Đổi cỡ hình của lưới: hình cỡ cũ bị bỏ, lưới nạp lại.
+pub fn dat_co_luoi(co: u32) {
+    if CO_LUOI.with(|c| c.replace(co)) == co {
+        return;
+    }
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        t.nho.clear();
+        t.khoa_nap.clear();
+    });
+}
+
+/// The grid image of an item (96, or 256 for extra large icons), if available.
 /// Hình 96 của một mục cho ô lưới, nếu đã có.
 pub fn hinh_nho(thu_muc: &Path, muc: &MucTep) -> Option<Image> {
     if muc.la_thu_muc {
@@ -248,6 +334,8 @@ pub fn hinh_nho(thu_muc: &Path, muc: &MucTep) -> Option<Image> {
     TT.with(|t| t.borrow().nho.get(&k).cloned())
 }
 
+/// Loads 96 images for the visible panes in grid view, when the folder or list
+/// changes. Called after every sync; returns immediately if nothing changed.
 /// Nạp hình 96 cho các ngăn đang hiện ở kiểu lưới, khi thư mục hoặc danh sách
 /// đổi. Gọi sau mỗi lần đồng bộ; không đổi gì thì về ngay.
 pub fn nap_luoi(trang_thai: &TrangThai) {
@@ -274,10 +362,27 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
     let Some(kho) = kho else { return };
 
     let bat_dau = Instant::now();
+    let co = co_luoi();
+    // 192 and 256 images take 144 to 256 KB each in memory: those grids load at most `TOI_DA_256`
+    // of them (the rest show the large icon).
+    // Hình 192 và 256 chiếm 144 tới 256 KB mỗi hình trong bộ nhớ: các lưới đó nạp tối đa
+    // `TOI_DA_256` hình (phần còn lại hiện biểu tượng lớn).
+    let toi_da = if co > 144 { TOI_DA_256 } else { usize::MAX };
     let mut ds: Vec<(PathBuf, i64, u64)> = Vec::new();
     for ngan in &tab.ngan[..so_ngan] {
+        // Folders of a real folder show their first picture (`dai_dien`): asked on its background
+        // thread, loaded here once found.
+        // Thư mục con của một thư mục thật hiện ảnh đầu tiên của nó (`dai_dien`): hỏi ở luồng nền
+        // của nó, nạp ở đây khi đã tìm thấy.
+        let co_dai_dien = ngan.vi_tri_ao().is_none() && !ngan.dang_o_tim();
         for i in 0..ngan.so_hien() {
-            if let Some(k) = ngan.muc_hien(i).and_then(|m| xem_truoc::khoa_muc(&ngan.thu_muc_cua(m), m)) {
+            if ds.len() >= toi_da {
+                break;
+            }
+            let Some(m) = ngan.muc_hien(i) else { continue };
+            let thu_muc = ngan.thu_muc_cua(m);
+            let k = if m.la_thu_muc { co_dai_dien.then(|| crate::dai_dien::cua(&thu_muc, m)).flatten() } else { xem_truoc::khoa_muc(&thu_muc, m) };
+            if let Some(k) = k {
                 ds.push(k);
             }
         }
@@ -289,17 +394,18 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
         t.khoa_nap = khoa_nap;
         let can: HashSet<&String> = cac_khoa.iter().collect();
         t.nho.retain(|k, _| can.contains(k));
-        t.dang_xin.retain(|(_, co)| *co != CO_NHO);
+        t.dang_xin.retain(|(_, c)| *c != co);
         t.tam_loi.clear();
     });
 
+    // Take the images already in the store right away (synchronous, about 15 ms for 200 files).
     // Lấy ngay từ kho các hình đã có (đồng bộ, khoảng 15 ms cho 200 tệp).
     let can_lay: Vec<usize> = TT.with(|t| {
         let t = t.borrow();
-        (0..ds.len()).filter(|&i| !t.nho.contains_key(&cac_khoa[i]) && !t.khong.contains(&(cac_khoa[i].clone(), CO_NHO))).collect()
+        (0..ds.len()).filter(|&i| !t.nho.contains_key(&cac_khoa[i]) && !t.khong.contains(&(cac_khoa[i].clone(), co))).collect()
     });
     let hoi: Vec<(PathBuf, i64, u64)> = can_lay.iter().map(|&i| ds[i].clone()).collect();
-    let ket_qua = kho.lay_ngay_nhieu(&hoi, CO_NHO);
+    let ket_qua = kho.lay_ngay_nhieu(&hoi, co);
     let mut thieu: Vec<usize> = Vec::new();
     let mut tu_kho = 0;
     TT.with(|t| {
@@ -312,7 +418,7 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
                     tu_kho += 1;
                 }
                 Some(KetQuaHinh::KhongCoHinh) => {
-                    t.khong.insert((cac_khoa[i].clone(), CO_NHO));
+                    t.khong.insert((cac_khoa[i].clone(), co));
                     tu_kho += 1;
                 }
                 None => thieu.push(i),
@@ -321,14 +427,17 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
     });
     let ms_lay_ngay = bat_dau.elapsed().as_secs_f64() * 1000.0;
 
+    // The missing ones: top of the list at High priority, the rest Normal; then drop the
+    // pending work of old batches (previous folder).
     // Phần còn thiếu: đầu danh sách ưu tiên Cao, còn lại Thường; rồi bỏ việc
     // còn chờ của các lô cũ (thư mục trước).
     let (dau, sau) = thieu.split_at(thieu.len().min(SO_UU_TIEN_CAO));
-    let lo = kho.yeu_cau(dau.iter().map(|&i| &ds[i].0), CO_NHO, UuTien::Cao);
+    let lo = kho.yeu_cau(dau.iter().map(|&i| &ds[i].0), co, UuTien::Cao);
     if !sau.is_empty() {
-        kho.yeu_cau(sau.iter().map(|&i| &ds[i].0), CO_NHO, UuTien::Thuong);
+        kho.yeu_cau(sau.iter().map(|&i| &ds[i].0), co, UuTien::Thuong);
     }
     kho.huy_truoc(lo);
+    // Pending 256 images are cancelled too: request them again in the new batch.
     // Hình 256 đang chờ cũng bị huỷ theo: xin lại ở lô mới.
     let lon_cho: Vec<String> = TT.with(|t| t.borrow().dang_xin.iter().filter(|(_, c)| *c == CO_LON).map(|(k, _)| k.clone()).collect());
     if !lon_cho.is_empty() {
@@ -339,7 +448,7 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
         let mut t = t.borrow_mut();
         t.moc_nho = lo.0;
         for &i in &thieu {
-            t.dang_xin.insert((cac_khoa[i].clone(), CO_NHO));
+            t.dang_xin.insert((cac_khoa[i].clone(), co));
         }
         t.nap_luc = Some(bat_dau);
         t.so_do.luoi_so = ds.len();
@@ -350,6 +459,21 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
     });
 }
 
+/// Thumbnail already loaded for a file (a folder's representative picture).
+/// Hình thu nhỏ đã nạp của một tệp (ảnh đại diện của thư mục).
+pub fn hinh_cua(duong: &Path) -> Option<Image> {
+    let k = khoa(duong);
+    TT.with(|t| t.borrow().nho.get(&k).cloned())
+}
+
+/// A folder's representative picture was just found: the next sync loads the grid again.
+/// Vừa tìm thấy ảnh đại diện của một thư mục: lần đồng bộ sau nạp lại lưới.
+pub fn nap_lai_luoi() {
+    TT.with(|t| t.borrow_mut().khoa_nap.clear());
+    goi_ve(false);
+}
+
+/// 256 image for the preview pane: (image, whether there is an image, caption).
 /// Hình 256 cho khung xem trước: (hình, có hình không, dòng chú).
 pub fn hinh_lon(thu_muc: &Path, muc: &MucTep) -> (Image, bool, String) {
     if muc.la_thu_muc {
@@ -402,26 +526,45 @@ pub fn hinh_lon(thu_muc: &Path, muc: &MucTep) -> (Image, bool, String) {
     })
 }
 
+/// Latest measurements (for self-measure mode).
 /// Số đo gần nhất (cho chế độ tự đo).
 pub fn so_do() -> SoDo {
     TT.with(|t| t.borrow().so_do.clone())
 }
 
+/// Whether any images are still pending (per size).
 /// Còn hình nào đang chờ không (theo cỡ).
 pub fn con_cho(co: u32) -> usize {
     TT.with(|t| t.borrow().dang_xin.iter().filter(|(_, c)| *c == co).count())
 }
 
+/// Store statistics (image count, "no image" count) if open.
 /// Thống kê kho (số hình, số "không có hình") nếu đã mở.
 pub fn thong_ke() -> Option<xem_truoc::ThongKeKho> {
     let kho = TT.with(|t| t.borrow().kho.clone())?;
     Some(kho.thong_ke())
 }
 
+/// Waits for the store to finish writing everything to disk (used before measuring a reopen).
 /// Đợi kho ghi xong hết xuống đĩa (dùng trước khi đo lần mở lại).
 pub fn cho_ranh(toi_da: Duration) -> bool {
     match TT.with(|t| t.borrow().kho.clone()) {
         Some(kho) => kho.cho_ranh(toi_da),
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod kiem_thu {
+    use super::*;
+
+    #[test]
+    fn co_luoi_theo_ti_le() {
+        assert_eq!(co_theo_ti_le(96.0, 1.0), CO_NHO);
+        assert_eq!(co_theo_ti_le(96.0, 1.25), 144);
+        assert_eq!(co_theo_ti_le(96.0, 1.5), 144);
+        assert_eq!(co_theo_ti_le(96.0, 2.0), 192);
+        assert_eq!(co_theo_ti_le(192.0, 1.0), 192);
+        assert_eq!(co_theo_ti_le(192.0, 1.5), CO_LON);
     }
 }

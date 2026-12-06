@@ -1,5 +1,15 @@
+//! Save and load the table, and the journal position checkpoint file.
 //! Lưu và nạp bảng, và tệp mốc vị trí nhật ký.
 //!
+//! Current format CMNEN002 (little-endian), 128-byte header = 8-byte signature +
+//! 15 u64 values: format version (2), record count, entry count, byte size of the separate
+//! name block, byte size of the folded-name block, $Extend tree directory count, journal ID, journal
+//! position, drive serial, drive letter, body hash, 4 reserved. Body (each part padded to a multiple of
+//! 8 bytes): seq (u16 x records), flags (u8 x records), entry record (u32 x
+//! entries), entry parent (u32 x entries), "original name equals folded name" bitmap (1 bit x
+//! entries), $Extend tree ((u32 record, u32 sequence) x directory count), separate name block
+//! (only names differing from the folded name, in entry order), folded-name block (all entries, in entry
+//! order). Each name ends with byte 0.
 //! Định dạng hiện hành CMNEN002 (little-endian), đầu 128 byte = dấu 8 byte +
 //! 15 số u64: phiên bản định dạng (2), số bản ghi, số mục, số byte khối tên
 //! riêng, số byte khối tên gập, số thư mục cây $Extend, mã nhật ký, vị trí
@@ -10,10 +20,16 @@
 //! (chỉ tên khác tên gập, theo thứ tự mục), khối tên gập (mọi mục, theo thứ tự
 //! mục). Mỗi tên kết thúc bằng byte 0.
 //!
+//! The whole folded-name block is saved, so loading just reads sequentially and scans for byte 0, without
+//! refolding 3.7 million names. Files with a wrong signature, wrong version (including the old CMNEN001), wrong
+//! length, wrong hash or bad structure are all rejected: the process re-reads the MFT.
 //! Lưu cả khối tên gập nên lúc nạp chỉ đọc tuần tự rồi dò byte 0, không phải
 //! gập lại 3,7 triệu tên. Tệp sai dấu, sai phiên bản (kể cả CMNEN001 cũ), sai
 //! độ dài, sai băm hay sai cấu trúc đều bị từ chối: tiến trình đọc lại MFT.
 //!
+//! Writing: build the file image in memory (the caller holds the read lock meanwhile),
+//! then write to a temp file, sync, and rename over the old one (without the lock). A power loss midway
+//! does not corrupt the old file. Dead entries are not written (the file is always compact).
 //! Ghi: dựng ảnh tệp trong bộ nhớ (người gọi giữ khoá đọc trong lúc này),
 //! rồi ghi ra tệp tạm, sync, đổi tên đè (không giữ khoá). Mất điện giữa chừng
 //! không làm hỏng tệp cũ. Mục chết không được ghi (tệp luôn là bản gọn).
@@ -36,6 +52,7 @@ fn sai(lo: &str) -> std::io::Error {
 }
 
 fn nhu_byte<T: Copy>(v: &[T]) -> &[u8] {
+    // Safe: only used for u8/u16/u32 (no padding bytes).
     // An toàn: chỉ dùng cho u8/u16/u32 (không có byte đệm).
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
@@ -44,6 +61,7 @@ fn tron8(x: usize) -> usize {
     x.div_ceil(8) * 8
 }
 
+/// 64-bit hash over 8-byte words, independent of how writes/reads are chunked.
 /// Băm 64 bit theo từng 8 byte, không phụ thuộc cách chia khúc khi ghi/đọc.
 #[derive(Clone)]
 struct Bam {
@@ -92,6 +110,7 @@ impl Bam {
     }
 }
 
+/// Folded name of entry `e` (without byte 0).
 /// Tên gập của mục `e` (không có byte 0).
 fn gap_muc(b: &Bang, e: u32) -> &[u8] {
     let o = b.vt_gap[e as usize] as usize;
@@ -99,6 +118,8 @@ fn gap_muc(b: &Bang, e: u32) -> &[u8] {
     &b.gap[o..o + j]
 }
 
+/// Call `f(idx, e, chia_se, new folded position)` for every live entry in write order.
+/// `chia_se`: the original name equals the folded name (not stored separately).
 /// Gọi `f(idx, e, chia_se, vị trí gập mới)` cho mọi mục sống theo thứ tự ghi.
 /// `chia_se`: tên gốc trùng tên gập (không lưu riêng).
 fn moi_muc_ghi(b: &Bang, mut f: impl FnMut(u32, u32, bool, usize)) {
@@ -113,6 +134,8 @@ fn moi_muc_ghi(b: &Bang, mut f: impl FnMut(u32, u32, bool, usize)) {
     }
 }
 
+/// Build the table's CMNEN002 file image in memory (exact size, a single allocation,
+/// two passes over the entries: measure sizes, then fill all parts at once).
 /// Dựng ảnh tệp CMNEN002 của bảng trong bộ nhớ (đúng cỡ, một lần cấp phát,
 /// hai lượt qua các mục: đếm cỡ rồi điền mọi phần cùng lúc).
 pub fn ma_hoa(b: &Bang) -> Vec<u8> {
@@ -127,6 +150,7 @@ pub fn ma_hoa(b: &Bang) -> Vec<u8> {
     });
     let mut ext: Vec<(u32, u16)> = b.extend.iter().map(|(&i, &s)| (i, s)).collect();
     ext.sort_unstable();
+    // positions of the parts
     // vị trí các phần
     let o_seq = DAI_DAU;
     let o_co = o_seq + tron8(nb * 2);
@@ -176,6 +200,7 @@ pub fn ma_hoa(b: &Bang) -> Vec<u8> {
     v
 }
 
+/// Write the file image to `duong` (temp file, sync, rename over). Returns the byte count.
 /// Ghi ảnh tệp ra `duong` (tệp tạm, sync, đổi tên đè). Trả số byte.
 pub fn ghi_tep(anh: &[u8], duong: &Path) -> std::io::Result<u64> {
     let tam = duong.with_extension("tam");
@@ -188,27 +213,34 @@ pub fn ghi_tep(anh: &[u8], duong: &Path) -> std::io::Result<u64> {
     Ok(anh.len() as u64)
 }
 
+/// Write the table to `duong`. Returns the file's byte count.
 /// Ghi bảng ra `duong`. Trả số byte của tệp.
 pub fn ghi(b: &Bang, duong: &Path) -> std::io::Result<u64> {
     ghi_tep(&ma_hoa(b), duong)
 }
 
+/// Durations of the load steps (seconds) and byte count.
 /// Thời gian các bước nạp (giây) và số byte.
 #[derive(Clone, Debug, Default)]
 pub struct ThoiGianNap {
+    /// Open the file (including antivirus scanning time, if any).
     /// Mở tệp (gồm cả thời gian quét của phần mềm diệt virus nếu có).
     pub mo: f64,
+    /// Read the whole file sequentially into the arrays.
     /// Đọc tuần tự toàn bộ tệp vào các mảng.
     pub doc: f64,
+    /// Verify the hash, build name positions, primary/secondary entries, check the structure.
     /// Kiểm băm, dựng vị trí tên, mục chính/phụ, kiểm cấu trúc.
     pub dung: f64,
     pub byte: u64,
 }
 
+/// Read exactly `n` elements of T, then skip the padding to a multiple of 8; feed into the hash.
 /// Đọc đúng `n` phần tử T rồi đọc bỏ phần đệm tròn 8; cộng vào băm.
 fn doc_mang<T: Copy + Default, R: Read>(f: &mut R, n: usize, them: usize, bam: &mut Bam) -> std::io::Result<Vec<T>> {
     let mut v: Vec<T> = Vec::with_capacity(n + them);
     v.resize(n, T::default());
+    // Safe: T is a plain integer, every byte sequence is valid.
     // An toàn: T là số nguyên thuần, mọi dãy byte đều hợp lệ.
     let b = unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, n * std::mem::size_of::<T>()) };
     f.read_exact(b)?;
@@ -220,11 +252,13 @@ fn doc_mang<T: Copy + Default, R: Read>(f: &mut R, n: usize, them: usize, bam: &
     Ok(v)
 }
 
+/// Load the table from `duong` for drive `o`. One sequential pass, no name refolding.
 /// Nạp bảng từ `duong` cho ổ `o`. Đọc tuần tự một lượt, không gập lại tên.
 pub fn nap(duong: &Path, o: &str) -> std::io::Result<(Bang, ThoiGianNap)> {
     use std::os::windows::fs::OpenOptionsExt;
     let mut tg = ThoiGianNap::default();
     let t = Instant::now();
+    // FILE_FLAG_SEQUENTIAL_SCAN: aggressive read-ahead, pages not kept long in the cache
     // FILE_FLAG_SEQUENTIAL_SCAN: đọc trước mạnh, không giữ trang lâu trong bộ đệm
     let f = std::fs::OpenOptions::new().read(true).custom_flags(0x0800_0000).open(duong)?;
     let dai = f.metadata()?.len();
@@ -233,6 +267,7 @@ pub fn nap(duong: &Path, o: &str) -> std::io::Result<(Bang, ThoiGianNap)> {
     Ok((b, tg))
 }
 
+/// Load from a sequential reader of `dai` bytes (file or memory).
 /// Nạp từ một nguồn đọc tuần tự dài `dai` byte (tệp hoặc bộ nhớ).
 pub fn nap_tu<R: Read>(mut f: R, dai: u64, o: &str, tg: &mut ThoiGianNap) -> std::io::Result<Bang> {
     let t = Instant::now();
@@ -288,6 +323,7 @@ pub fn nap_tu<R: Read>(mut f: R, dai: u64, o: &str, tg: &mut ThoiGianNap) -> std
     if bam.xong() != u(10) {
         return Err(sai("bam"));
     }
+    // folded-name positions: scan for byte 0
     // vị trí tên gập: dò byte 0
     let mut vt_gap = Vec::with_capacity(nm + du_them);
     let mut bd = 0usize;
@@ -298,6 +334,7 @@ pub fn nap_tu<R: Read>(mut f: R, dai: u64, o: &str, tg: &mut ThoiGianNap) -> std
     if vt_gap.len() != nm || bd != ng {
         return Err(sai("khoi_gap"));
     }
+    // original-name positions: if equal to the folded name point into the folded block, otherwise take the next one in the separate block
     // vị trí tên gốc: trùng tên gập thì trỏ vào khối gập, không thì lần lượt trong khối riêng
     let mut vt_ten = Vec::with_capacity(nm + du_them);
     let mut rieng = memchr_iter(0, &b.ten);
@@ -319,6 +356,7 @@ pub fn nap_tu<R: Read>(mut f: R, dai: u64, o: &str, tg: &mut ThoiGianNap) -> std
     }
     b.vt_gap = vt_gap;
     b.vt_ten = vt_ten;
+    // primary and secondary entries; check indices
     // mục chính, mục phụ; kiểm chỉ số
     b.dau = vec![KHONG; nb];
     for e in 0..nm {
@@ -353,6 +391,8 @@ pub fn nap_tu<R: Read>(mut f: R, dai: u64, o: &str, tg: &mut ThoiGianNap) -> std
     Ok(b)
 }
 
+/// Old CMNEN001 format (folded names not stored; loading must refold every name).
+/// Kept only for comparison timing (the test tool's `do-nap` command); `nap` rejects it.
 /// Định dạng cũ CMNEN001 (không lưu tên gập; lúc nạp phải gập lại mọi tên).
 /// Chỉ giữ để đo so sánh (lệnh `do-nap` của công cụ kiểm); `nap` từ chối nó.
 pub mod cu {
@@ -376,6 +416,7 @@ pub mod cu {
         }
     }
 
+    /// CMNEN001 file image in memory.
     /// Ảnh tệp CMNEN001 trong bộ nhớ.
     pub fn ma_hoa(b: &Bang) -> Vec<u8> {
         let nb = b.seq.len();
@@ -394,6 +435,7 @@ pub mod cu {
             let mut g = Ghi { w: &mut f, bam: Bam::moi() };
             g.ghi(nhu_byte(&b.seq)).unwrap();
             g.dem8(nb as u64 * 2).unwrap();
+            // only keep flags of live records (dead records write 0)
             // chỉ giữ cờ của bản ghi sống (bản ghi chết ghi 0)
             let co: Vec<u8> = b.co.iter().map(|&c| if c & CO_SONG != 0 { c } else { 0 }).collect();
             g.ghi(&co).unwrap();
@@ -425,6 +467,7 @@ pub mod cu {
     fn doc_mang_cu<T: Copy + Default, R: Read>(f: &mut R, n: usize, bam: &mut Bam, them: usize) -> std::io::Result<Vec<T>> {
         let mut v: Vec<T> = Vec::with_capacity(n + them);
         v.resize(n, T::default());
+        // Safe: T is a plain integer, every byte sequence is valid.
         // An toàn: T là số nguyên thuần, mọi dãy byte đều hợp lệ.
         let b = unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, n * std::mem::size_of::<T>()) };
         f.read_exact(b)?;
@@ -436,6 +479,7 @@ pub mod cu {
         Ok(v)
     }
 
+    /// Load a CMNEN001 image (old way: rebuild the folded-name block with `dung_gap`).
     /// Nạp ảnh CMNEN001 (cách cũ: dựng lại khối tên gập bằng `dung_gap`).
     pub fn nap(anh: &[u8], o: &str) -> std::io::Result<Bang> {
         let dai_tep = anh.len() as u64;
@@ -473,6 +517,7 @@ pub mod cu {
         if bam.xong() != u(7) {
             return Err(sai("bam"));
         }
+        // name positions
         // vị trí tên
         let mut vt = Vec::with_capacity(nm + du_them);
         let mut bat_dau = 0u32;
@@ -484,6 +529,7 @@ pub mod cu {
             return Err(sai("khoi_ten"));
         }
         b.vt_ten = vt;
+        // primary and secondary entries; check indices
         // mục chính, mục phụ; kiểm chỉ số
         b.dau = vec![KHONG; nb];
         for e in 0..nm {
@@ -514,6 +560,7 @@ pub mod cu {
     }
 }
 
+/// Journal position checkpoint written periodically (to measure how much journal elapsed during shutdown).
 /// Mốc vị trí nhật ký ghi định kỳ (để đo lượng nhật ký trôi qua lúc tắt máy).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Moc {
@@ -611,10 +658,13 @@ mod kiem_thu {
         assert_eq!(tg.byte, n);
         giong(&b, &c);
         assert!(c.nhieu_lien_ket(50));
+        // original names equal to folded names still share the folded block after loading
         // tên gốc trùng tên gập vẫn dùng chung khối gập sau khi nạp
         assert!(c.ten.len() < b.ten.len() + 1 && c.ten.len() > 0);
+        // re-save the just-loaded table: identical image
         // ghi lại bảng vừa nạp: ảnh y hệt
         assert_eq!(ma_hoa(&c), ma_hoa(&b));
+        // different drive: rejected
         // ổ khác: từ chối
         assert!(nap(&p, "C:").is_err());
         let _ = std::fs::remove_dir_all(&d);
@@ -637,12 +687,14 @@ mod kiem_thu {
     fn tep_cu_hoac_hong_bi_tu_choi() {
         let d = thu_muc_thu("chi_muc_nen_hong");
         let p = d.join("chi_muc_E.bin");
+        // old CMNEN001 format: rejected with a clear reason (the process will re-read the MFT)
         // định dạng cũ CMNEN001: từ chối rõ lý do (tiến trình sẽ đọc lại MFT)
         std::fs::write(&p, cu::ma_hoa(&bang_mau())).unwrap();
         let e = nap(&p, "E:").err().unwrap();
         assert!(e.to_string().contains("phien_ban_cu"), "{e}");
         ghi(&bang_mau(), &p).unwrap();
         let goc = std::fs::read(&p).unwrap();
+        // change one byte in every body region: hash mismatch
         // đổi một byte ở mọi vùng thân: băm lệch
         for k in [DAI_DAU + 3, goc.len() / 3, goc.len() / 2, goc.len() - 20] {
             let mut x = goc.clone();
@@ -650,6 +702,7 @@ mod kiem_thu {
             std::fs::write(&p, &x).unwrap();
             assert!(nap(&p, "E:").is_err(), "byte {k}");
         }
+        // truncated
         // cắt cụt
         std::fs::write(&p, &goc[..goc.len() - 8]).unwrap();
         assert!(nap(&p, "E:").is_err());
@@ -657,16 +710,19 @@ mod kiem_thu {
         assert!(nap(&p, "E:").is_err());
         std::fs::write(&p, b"").unwrap();
         assert!(nap(&p, "E:").is_err());
+        // lying length
         // độ dài nói dối
         let mut y = goc.clone();
         y[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
         std::fs::write(&p, &y).unwrap();
         assert!(nap(&p, "E:").is_err());
+        // unknown format version
         // phiên bản định dạng lạ
         let mut z = goc.clone();
         z[8..16].copy_from_slice(&3u64.to_le_bytes());
         std::fs::write(&p, &z).unwrap();
         assert!(nap(&p, "E:").err().unwrap().to_string().contains("phien_ban"));
+        // correct hash but bad structure (folded-name block missing a byte 0): recompute the hash to match
         // băm đúng nhưng cấu trúc sai (khối tên gập mất một byte 0): tính lại băm cho khớp
         let mut w = goc.clone();
         let ng = u64::from_le_bytes(w[8 + 4 * 8..8 + 5 * 8].try_into().unwrap()) as usize;

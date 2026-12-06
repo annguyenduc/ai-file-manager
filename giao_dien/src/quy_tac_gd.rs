@@ -1,3 +1,25 @@
+//! Runs plans from crate `quy_tac` from the UI: the rule set in the Agent pane and every disk-writing
+//! command of the toolbar (new, rename, delete, paste, move/copy to the other pane).
+//!
+//! The three buttons Normalize names, Sync names, Clean up apply to the selected files (if nothing is
+//! selected, the whole open folder); the "Ask the agent to do something else" box first tries to
+//! understand the sentence with `hieu_lenh`, and if it cannot, sends it to the large agent (`agent_gd`).
+//! The plan (from the rules or the large agent) is shown for preview, steps can be removed;
+//! clicking Do asks again with a confirmation dialog drawn in Slint.
+//!
+//! Toolbar commands build a small plan (`quy_tac::thao_tac`) and run it immediately, without asking
+//! (except permanent delete). Everything goes the same way: `ap_dung_voi` on a background thread
+//! (with progress, cancellable), the log is saved in `<data>\nhat_ky` (undo still works after a
+//! restart), the notification has an Undo button, Ctrl+Z undoes the most recent action (stepping
+//! back through the stack).
+//!
+//! Redo (Ctrl+Y, "…" ▸ Redo): after an undo, a redo plan is built from the log
+//! (`quy_tac::ke_hoach_lam_lai`) and pushed on the redo stack; a new action (not a redo)
+//! clears this stack, like Explorer. A redo is also an action: it can be undone again.
+//!
+//! A running job can be paused / resumed (copy steps pause inside the progress callback of
+//! CopyFileExW, other steps pause between two steps); the "Details" panel shows item count, byte
+//! count, speed (measured over the last 3 seconds) and time remaining.
 //! Chạy kế hoạch của crate `quy_tac` từ giao diện: bộ quy tắc trong khung Agent và mọi lệnh
 //! ghi đĩa của thanh công cụ (mới, đổi tên, xoá, dán, chuyển/chép sang ngăn kia).
 //!
@@ -31,38 +53,48 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// Keep at most this many actions so Ctrl+Z can step back.
 /// Giữ tối đa bấy nhiêu lần làm để Ctrl+Z lùi dần.
 const SO_LAN_GIU: usize = 50;
 
+/// An undone action that can be redone.
 /// Một lần đã hoàn tác, làm lại được.
 struct LanLamLai {
     ke_hoach: KeHoach,
     mo_ta: String,
 }
 
+/// An action that can still be undone.
 /// Một lần làm còn hoàn tác được.
 struct LanLam {
     nhat_ky: NhatKy,
+    /// Saved file (`None` when this run has no data folder).
     /// Tệp đã lưu (`None` khi lần chạy này không có thư mục dữ liệu).
     tep: Option<PathBuf>,
     mo_ta: String,
 }
 
+/// Extra work called on the UI thread after the action finishes (select the new item, rename right away...).
 /// Việc gọi thêm ở luồng giao diện sau khi làm xong (chọn mục mới, đổi tên ngay...).
 pub type SauKhiLam = Box<dyn FnOnce(&BoDieuKhien, &NhatKy)>;
 
+/// A disk-writing job ready to run.
 /// Một việc ghi đĩa sẵn sàng chạy.
 pub struct Viec {
     pub ke_hoach: KeHoach,
+    /// Short description for the log and the Undo tooltip: "Copy «a.txt» to «B»".
     /// Mô tả ngắn cho nhật ký và tooltip Hoàn tác: "Chép «a.txt» vào «B»".
     pub mo_ta: String,
+    /// Message shown when fully done: "Copied «a.txt» to «B»."
     /// Câu báo khi xong trọn vẹn: "Đã chép «a.txt» vào «B»."
     pub cau_xong: String,
+    /// Folder used to shorten paths in error messages.
     /// Thư mục để rút gọn đường dẫn trong câu báo lỗi.
     pub thu_muc: PathBuf,
     pub sau: Option<SauKhiLam>,
 }
 
+/// Job running in the background.
 /// Việc đang chạy ở nền.
 struct DangChay {
     cau_xong: String,
@@ -70,14 +102,18 @@ struct DangChay {
     sau: Option<SauKhiLam>,
     td: Arc<TienDo>,
     bat_dau: Instant,
+    /// Samples (time measured, bytes done) to compute speed over the last few seconds.
     /// Mẫu (lúc đo, số byte xong) để tính tốc độ trên vài giây gần nhất.
     mau: std::collections::VecDeque<(Instant, u64)>,
 }
 
+/// What the confirmation dialog is waiting to answer for.
 /// Hộp xác nhận đang chờ trả lời cho việc gì.
 enum ChoXacNhan {
+    /// Plan from the Agent pane.
     /// Kế hoạch của khung Agent.
     KeHoach,
+    /// A toolbar job (permanent delete).
     /// Một việc của thanh công cụ (xoá vĩnh viễn).
     Viec(Viec),
 }
@@ -85,15 +121,19 @@ enum ChoXacNhan {
 #[derive(Default)]
 struct TrangThaiQT {
     ke_hoach: Option<KeHoach>,
+    /// Folder of the plan (to show relative paths).
     /// Thư mục của kế hoạch (để hiện đường dẫn tương đối).
     thu_muc: PathBuf,
     dang: String,
+    /// Actions that can still be undone, newest last.
     /// Các lần làm còn hoàn tác được, mới nhất ở cuối.
     lich_su: Vec<LanLam>,
+    /// Undone actions that can still be redone, newest last.
     /// Các lần đã hoàn tác còn làm lại được, mới nhất ở cuối.
     lam_lai: Vec<LanLamLai>,
     cho_xac_nhan: Option<ChoXacNhan>,
     dang_chay: Option<DangChay>,
+    /// Measurements, last message (printed in self-test mode).
     /// Số đo, câu báo cuối (cho chế độ tự chạy in ra).
     bao_cuoi: String,
     ms_cuoi: Option<f64>,
@@ -103,10 +143,12 @@ thread_local! {
     static TT: RefCell<TrangThaiQT> = RefCell::new(TrangThaiQT::default());
     static BUOC: Rc<VecModel<BuocGD>> = Rc::new(VecModel::default());
     static HEN_GIO_TIEN_DO: Timer = Timer::default();
+    /// The job about to run is a redo (do not clear the redo stack).
     /// Việc sắp chạy là một lần làm lại (không xoá ngăn xếp làm lại).
     static DANG_LAM_LAI: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Attaches the step model; loads in the background the previous action that can still be undone.
 /// Gắn mô hình các bước; đọc ở nền lần làm trước còn hoàn tác được.
 pub fn khoi_tao(ui: &CuaSo) {
     ui.global::<GD>().set_buoc_ke_hoach(ModelRc::from(BUOC.with(|b| b.clone())));
@@ -116,6 +158,7 @@ pub fn khoi_tao(ui: &CuaSo) {
         let _ = slint::invoke_from_event_loop(move || {
             TT.with(|t| {
                 let mut t = t.borrow_mut();
+                // Actions from this session (if any) are newer: the old one goes to the bottom.
                 // Lần làm trong phiên này (nếu có) mới hơn: lần cũ xếp dưới cùng.
                 t.lich_su.insert(0, LanLam { nhat_ky, tep: Some(tep), mo_ta });
             });
@@ -124,6 +167,7 @@ pub fn khoi_tao(ui: &CuaSo) {
     });
 }
 
+/// Most recent log not yet undone: (file, log, description).
 /// Nhật ký mới nhất chưa hoàn tác: (tệp, nhật ký, mô tả).
 fn doc_lan_cuoi(thu_muc: &Path) -> Option<(PathBuf, NhatKy, String)> {
     let mut tep: Vec<PathBuf> = std::fs::read_dir(thu_muc)
@@ -144,6 +188,7 @@ fn doc_lan_cuoi(thu_muc: &Path) -> Option<(PathBuf, NhatKy, String)> {
     Some((cuoi, nhat_ky, mo_ta))
 }
 
+/// Removes the part of the path above the plan's folder (and the home folder) from the displayed text.
 /// Bỏ phần đường dẫn phía trên thư mục của kế hoạch (và thư mục nhà) khỏi câu hiện ra.
 pub fn rut_gon(cau: &str, thu_muc: &Path) -> String {
     let mut ra = cau.to_string();
@@ -199,6 +244,7 @@ fn buoc_gd(b: &quy_tac::Buoc, thu_muc: &Path) -> BuocGD {
     }
 }
 
+/// Counts steps by kind into a short sentence: "rename 3 files, move 1 file to the Recycle Bin".
 /// Đếm số bước theo loại thành câu ngắn: "đổi tên 3 tệp, đưa 1 tệp vào Thùng rác".
 fn tom_tat(kh: &KeHoach) -> String {
     let mut dem = [0usize; 11];
@@ -247,6 +293,7 @@ fn tom_tat(kh: &KeHoach) -> String {
         ("extract 1 file", "extract {} files"),
     ];
     let tieng_viet = loi::ngon_ngu::la_tieng_viet();
+    // Reading order: rename, create, move, copy, compress, extract, Recycle Bin, delete.
     // Thứ tự đọc: đổi tên, tạo, chuyển, chép, nén, giải nén, Thùng rác, xoá.
     [0, 2, 5, 8, 1, 4, 9, 10, 3, 7, 6]
         .iter()
@@ -264,6 +311,7 @@ fn tom_tat(kh: &KeHoach) -> String {
         .join(", ")
 }
 
+/// Pushes the plan and undo state to the UI.
 /// Đẩy trạng thái kế hoạch và hoàn tác sang giao diện.
 pub fn cap_nhat() {
     let Some(bo) = bo_hien_tai() else { return };
@@ -315,6 +363,8 @@ fn dat_dang(cau: &str) {
     }
 }
 
+/// The open folder, all visible files, and the selected files of the active pane
+/// (with a multi-selection the rules apply to all selected files).
 /// Thư mục đang mở, mọi tệp đang hiện, và các tệp đang chọn của ngăn hoạt động
 /// (chọn nhiều thì quy tắc áp lên tất cả các tệp đang chọn).
 fn ngu_canh(bo: &BoDieuKhien) -> Option<(PathBuf, Vec<TepChon>, Vec<TepChon>)> {
@@ -345,6 +395,7 @@ fn ngu_canh(bo: &BoDieuKhien) -> Option<(PathBuf, Vec<TepChon>, Vec<TepChon>)> {
     Some((thu_muc, tat_ca, chon))
 }
 
+/// Clicks one of the three buttons: 0 normalize names, 1 sync names, 2 clean up.
 /// Bấm một trong ba nút: 0 chuẩn hoá tên, 1 đồng bộ tên, 2 dọn rác.
 pub fn chay(bo: &BoDieuKhien, viec: i32) {
     if dang_chay() {
@@ -367,6 +418,7 @@ pub fn chay(bo: &BoDieuKhien, viec: i32) {
     });
 }
 
+/// Shows a plan in the "Preview of what will be done" tab (from the rules or the large agent).
 /// Hiện một kế hoạch ở thẻ "Xem trước việc sẽ làm" (của quy tắc hoặc của agent lớn).
 pub fn nhan_ke_hoach(thu_muc: PathBuf, kq: Result<KeHoach, String>) {
     TT.with(|t| t.borrow_mut().dang.clear());
@@ -397,6 +449,8 @@ pub fn nhan_ke_hoach(thu_muc: PathBuf, kq: Result<KeHoach, String>) {
     }
 }
 
+/// Text typed in the command box (Enter or the send button): local rules are tried first; if not
+/// recognized, sent to the large agent (`agent_gd`). Ctrl+Enter goes straight to `agent_gd::hoi`.
 /// Câu gõ ở ô ra lệnh (Enter hoặc nút gửi): quy tắc trong máy thử trước; không nhận ra thì
 /// gửi agent lớn (`agent_gd`). Ctrl+Enter thì đi thẳng `agent_gd::hoi`.
 pub fn gui_agent(bo: &BoDieuKhien, cau: &str) {
@@ -456,6 +510,7 @@ fn hien_hop(bo: &BoDieuKhien, tieu_de: &str, cau: &str, nut: &str, nguy: bool) {
     }
 }
 
+/// Clicking "Do" in the Agent pane: ask again with a confirmation dialog.
 /// Bấm "Làm" ở khung Agent: hỏi lại bằng hộp xác nhận.
 pub fn hoi_lam(bo: &BoDieuKhien) {
     let cau = TT.with(|t| {
@@ -486,12 +541,14 @@ pub fn hoi_lam(bo: &BoDieuKhien) {
     hien_hop(bo, tr("Run this plan?", "Làm kế hoạch này?"), &cau, tr("Run", "Làm"), false);
 }
 
+/// Asks for confirmation before a toolbar job (permanent delete); runs it if accepted.
 /// Hỏi xác nhận trước một việc của thanh công cụ (xoá vĩnh viễn); đồng ý thì chạy.
 pub fn hoi_xac_nhan(bo: &BoDieuKhien, tieu_de: &str, cau: &str, nut: &str, nguy: bool, viec: Viec) {
     TT.with(|t| t.borrow_mut().cho_xac_nhan = Some(ChoXacNhan::Viec(viec)));
     hien_hop(bo, tieu_de, cau, nut, nguy);
 }
 
+/// The confirmation dialog's accept button was clicked.
 /// Đã bấm nút đồng ý của hộp xác nhận.
 pub fn lam(bo: &BoDieuKhien) {
     if let Some(ui) = bo.ui() {
@@ -553,6 +610,9 @@ fn cau_dang(kh: &KeHoach) -> &'static str {
     }
 }
 
+/// Runs a disk-writing job on a background thread: progress shows in the status bar, cancellable; when
+/// done, saves the log (if undoable), reloads the panes, notifies with an Undo button. If another job is
+/// running, notifies and does not run.
 /// Chạy một việc ghi đĩa ở luồng nền: tiến độ hiện ở thanh trạng thái, huỷ được; xong thì lưu
 /// nhật ký (nếu hoàn tác được), tải lại các ngăn, báo kèm nút Hoàn tác. Đang có việc khác thì
 /// báo và không chạy.
@@ -568,6 +628,7 @@ pub fn chay_viec(bo: &BoDieuKhien, viec: Viec) {
         let mut t = t.borrow_mut();
         t.dang = cau_dang(&ke_hoach).to_string();
         if !la_lam_lai {
+            // New action: undone actions can no longer be redone (like Explorer).
             // Việc mới: các lần đã hoàn tác không làm lại được nữa (như Explorer).
             t.lam_lai.clear();
         }
@@ -589,6 +650,7 @@ pub fn chay_viec(bo: &BoDieuKhien, viec: Viec) {
     });
 }
 
+/// Running-job text for the status bar (with byte counts while copying); empty means none.
 /// Câu việc đang chạy cho thanh trạng thái (kèm số byte khi đang chép); trống là không có.
 pub fn viec_nen() -> String {
     TT.with(|t| {
@@ -647,6 +709,7 @@ fn cap_nhat_tien_do() {
     }
 }
 
+/// "Details" panel of the running job: item count, byte count, speed, time remaining.
 /// Bảng "Chi tiết" của việc đang chạy: số mục, số byte, tốc độ, thời gian còn lại.
 pub fn chi_tiet_viec(muc: (u64, u64), byte: (u64, u64), toc_do: Option<f64>, tam_dung: bool) -> String {
     let (muc_xong, muc_tong) = muc;
@@ -675,6 +738,7 @@ pub fn chi_tiet_viec(muc: (u64, u64), byte: (u64, u64), toc_do: Option<f64>, tam
     dong.join("\n")
 }
 
+/// "about 5 seconds", "about 3 minutes", "about 1 hour 20 minutes".
 /// "khoảng 5 giây", "khoảng 3 phút", "khoảng 1 giờ 20 phút".
 fn thoi_gian(giay: u64) -> String {
     match giay {
@@ -684,6 +748,7 @@ fn thoi_gian(giay: u64) -> String {
     }
 }
 
+/// The user clicked "Cancel" in the status bar: stops the running job (a half-copied step is deleted).
 /// Người dùng bấm "Huỷ" ở thanh trạng thái: dừng việc đang chạy (bước đang chép dở bị xoá).
 pub fn huy_viec() {
     TT.with(|t| {
@@ -694,6 +759,7 @@ pub fn huy_viec() {
     });
 }
 
+/// "Pause" / "Resume" in the status bar.
 /// "Tạm dừng" / "Tiếp tục" ở thanh trạng thái.
 pub fn tam_dung_viec() {
     let tam_dung = TT.with(|t| {
@@ -765,6 +831,7 @@ fn da_lam(nhat_ky: NhatKy, tep: Option<PathBuf>, mo_ta: String) {
     bo.dong_bo();
 }
 
+/// Undoes the most recent action (Ctrl+Z, the button on the notification or in the Agent pane).
 /// Hoàn tác lần làm gần nhất (Ctrl+Z, nút trên thông báo hoặc trong khung Agent).
 pub fn hoan_tac(bo: &BoDieuKhien) {
     if dang_chay() {
@@ -778,6 +845,7 @@ pub fn hoan_tac(bo: &BoDieuKhien) {
     bo.tat_thong_bao();
     dat_dang(tr("Undoing…", "Đang hoàn tác…"));
     let bat_dau = Instant::now();
+    // Items returned to their old place (rename, move, Recycle Bin): reselect after reload.
     // Mục trở về chỗ cũ (đổi tên, chuyển, Thùng rác): chọn lại sau khi tải.
     let tro_ve: Option<PathBuf> = lan.nhat_ky.da_lam.iter().find_map(|v| match v {
         quy_tac::ViecDaLam::DoiTen { tu, .. } | quy_tac::ViecDaLam::Chuyen { tu, .. } => Some(tu.clone()),
@@ -786,9 +854,11 @@ pub fn hoan_tac(bo: &BoDieuKhien) {
     });
     std::thread::spawn(move || {
         let kq = quy_tac::hoan_tac(&lan.nhat_ky);
+        // Fully undone: prepare a redo plan (in the background, since it includes disk checks).
         // Hoàn tác trọn vẹn: lập sẵn kế hoạch làm lại (ở nền, vì có bước kiểm tra đĩa).
         let lam_lai = kq.tron_ven().then(|| quy_tac::ke_hoach_lam_lai(&lan.nhat_ky)).filter(|kh| !kh.trong());
         if let Some(tep) = &lan.tep {
+            // Mark as undone so the next launch no longer offers it.
             // Đánh dấu đã hoàn tác để lần mở sau không đề nghị nữa.
             let _ = std::fs::rename(tep, tep.with_extension("da_hoan_tac"));
         }
@@ -840,6 +910,7 @@ pub fn hoan_tac(bo: &BoDieuKhien) {
     });
 }
 
+/// Redoes the action just undone (Ctrl+Y, "…" ▸ Redo).
 /// Làm lại lần vừa hoàn tác (Ctrl+Y, "…" ▸ Làm lại).
 pub fn lam_lai(bo: &BoDieuKhien) {
     if dang_chay() {
@@ -851,6 +922,7 @@ pub fn lam_lai(bo: &BoDieuKhien) {
         return;
     };
     let LanLamLai { mut ke_hoach, mo_ta } = lan;
+    // The disk may have changed since the undo: recheck right before doing it.
     // Đĩa có thể đã đổi từ lúc hoàn tác: kiểm tra lại ngay trước khi làm.
     for b in ke_hoach.buoc.iter_mut() {
         b.xung_dot = None;
@@ -874,6 +946,8 @@ pub fn lam_lai(bo: &BoDieuKhien) {
     DANG_LAM_LAI.with(|d| d.set(false));
 }
 
+/// For self-test mode printing: running job, last message, plan being viewed (step count, uncertain
+/// count, indices of conflicting steps), ms of the most recent job, number of actions still undoable.
 /// Cho chế độ tự chạy in ra: việc đang chạy, câu báo cuối, kế hoạch đang xem (số bước, số chưa
 /// chắc, chỉ số các bước xung đột), số ms của việc gần nhất, số lần còn hoàn tác được.
 pub fn trang_thai_in() -> (String, String, Option<(usize, usize, Vec<usize>)>, Option<f64>, usize) {
@@ -887,6 +961,7 @@ pub fn trang_thai_in() -> (String, String, Option<(usize, usize, Vec<usize>)>, O
     })
 }
 
+/// Whether a job is running in the background (planning, doing, undoing).
 /// Đang có việc chạy ở nền không (lập kế hoạch, làm, hoàn tác).
 pub fn dang_chay() -> bool {
     TT.with(|t| !t.borrow().dang.is_empty())
@@ -908,6 +983,7 @@ mod kiem_thu {
         assert!(d.contains("Đã tạm dừng") && !d.contains("Tốc độ"), "{d}");
         assert_eq!(thoi_gian(90), "khoảng 2 phút");
         assert_eq!(thoi_gian(3700), "khoảng 1 giờ 1 phút");
+        // A job that does not copy (rename...): only item counts.
         // Việc không chép (đổi tên...): chỉ có số mục.
         assert_eq!(chi_tiet_viec((1, 4), (0, 0), None, false), "Mục: 1 / 4");
     }

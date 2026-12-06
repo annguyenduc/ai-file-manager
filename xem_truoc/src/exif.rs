@@ -1,7 +1,11 @@
+//! Read the EXIF orientation value (tag 0x0112) from the start of a file.
+//! Supports JPEG (APP1 "Exif" segment), PNG (eXIf chunk), TIFF (IFD0), WebP (EXIF chunk).
+//! Missing or on error returns 1 (unchanged).
 //! Đọc giá trị hướng xoay EXIF (thẻ 0x0112) từ byte đầu tệp.
 //! Hỗ trợ JPEG (đoạn APP1 "Exif"), PNG (khối eXIf), TIFF (IFD0), WebP (khối EXIF).
 //! Không có hoặc lỗi thì trả 1 (giữ nguyên).
 
+/// EXIF orientation, 1 to 8.
 /// Hướng xoay EXIF, 1 tới 8.
 pub(crate) fn huong_xoay(d: &[u8]) -> u16 {
     let h = if d.starts_with(&[0xFF, 0xD8]) {
@@ -26,7 +30,7 @@ fn jpeg(d: &[u8]) -> Option<u16> {
         }
         let dau = d[i + 1];
         if dau == 0xFF {
-            i += 1; // byte đệm
+            i += 1; // padding byte / byte đệm
             continue;
         }
         if dau == 0x01 || (0xD0..=0xD8).contains(&dau) {
@@ -34,7 +38,7 @@ fn jpeg(d: &[u8]) -> Option<u16> {
             continue;
         }
         if dau == 0xDA || dau == 0xD9 {
-            return None; // tới dữ liệu ảnh mà chưa gặp EXIF
+            return None; // reached image data without finding EXIF / tới dữ liệu ảnh mà chưa gặp EXIF
         }
         let dai = u16::from_be_bytes([d[i + 2], d[i + 3]]) as usize;
         let doan = d.get(i + 4..i + 2 + dai)?;
@@ -76,6 +80,7 @@ fn webp(d: &[u8]) -> Option<u16> {
     None
 }
 
+/// Read IFD0 of a TIFF block, looking for tag 0x0112 of type SHORT.
 /// Đọc IFD0 của một khối TIFF, tìm thẻ 0x0112 kiểu SHORT.
 fn tiff(t: &[u8]) -> Option<u16> {
     let le = match t.get(0..2)? {
@@ -105,6 +110,7 @@ fn tiff(t: &[u8]) -> Option<u16> {
     None
 }
 
+/// Small TIFF block with only the orientation tag (used when generating test files).
 /// Khối TIFF nhỏ chỉ có thẻ hướng xoay (dùng khi tự sinh tệp thử).
 #[cfg(test)]
 pub(crate) fn khoi_tiff(huong: u16) -> Vec<u8> {

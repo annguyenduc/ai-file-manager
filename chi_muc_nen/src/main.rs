@@ -1,5 +1,13 @@
+//! quanlytep_chimuc.exe: background indexing process (no window, no console).
 //! quanlytep_chimuc.exe: tiến trình chỉ mục nền (không có cửa sổ, không có console).
 //!
+//! quanlytep_chimuc.exe [--o C:] [--du-lieu <absolute directory>] [--ong <suffix>] [--khong-luu-bang]
+//!   --o          drive to index (default C:)
+//!   --du-lieu    where chi_muc_<drive>.bin, moc_<drive>.txt, nhat_ky.txt are kept
+//!                (default: the chi_muc_du_lieu directory next to the executable)
+//!   --ong        pipe name suffix, only for parallel test runs
+//!   --khong-luu-bang  do not write the name table to disk (test runs on another drive)
+//!   --khong-nap-truoc do not prefetch memory when a client arrives after idle (for comparison)
 //! quanlytep_chimuc.exe [--o C:] [--du-lieu <thư mục tuyệt đối>] [--ong <hậu tố>] [--khong-luu-bang]
 //!   --o          ổ cần lập chỉ mục (mặc định C:)
 //!   --du-lieu    nơi giữ chi_muc_<ổ>.bin, moc_<ổ>.txt, nhat_ky.txt
@@ -8,6 +16,8 @@
 //!   --khong-luu-bang  không ghi bảng tên xuống đĩa (chạy thử trên ổ khác)
 //!   --khong-nap-truoc không nạp trước bộ nhớ khi có khách sau lúc nghỉ (để đo so sánh)
 //!
+//! Does not request elevation itself. Run by the "QuanLyTep ChiMuc" task (highest privileges)
+//! registered by the user with thu_nghiem\dang_ky_chi_muc.ps1.
 //! Không tự xin quyền. Chạy bằng tác vụ "QuanLyTep ChiMuc" (quyền cao nhất)
 //! do người dùng đăng ký bằng thu_nghiem\dang_ky_chi_muc.ps1.
 #![windows_subsystem = "windows"]
@@ -19,6 +29,7 @@ use chi_muc_nen::dich_vu::{self, CauHinhChay};
 use chi_muc_nen::{ket_thuc, win};
 
 fn main() {
+    // First timestamp, before anything else (parsing args, opening the log, creating directories).
     // Mốc đầu tiên, trước mọi việc khác (đọc tham số, mở nhật ký, tạo thư mục).
     let luc_main = win::gio_ft();
     let a: Vec<String> = std::env::args().skip(1).collect();

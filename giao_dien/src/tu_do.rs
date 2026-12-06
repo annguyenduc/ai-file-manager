@@ -1,3 +1,5 @@
+//! Self-measure modes: startup time and scrolling smoothness. The window is not
+//! activated and is off-screen (see `che_do::chon_nen`); exits by itself when done.
 //! Các chế độ tự đo: thời gian khởi động và độ mượt khi cuộn. Cửa sổ không
 //! kích hoạt, ngoài màn hình (xem `che_do::chon_nen`); đo xong tự thoát.
 
@@ -10,6 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// Safety latch: if measuring takes too long, exit by itself instead of leaving the process hung.
 /// Chốt an toàn: quá lâu mà chưa đo xong thì tự thoát, không để tiến trình treo.
 fn chot_an_toan() {
     Timer::single_shot(Duration::from_secs(30), || {
@@ -18,6 +21,13 @@ fn chot_an_toan() {
     });
 }
 
+/// Calls `viec(draw time, milliseconds)` each time a frame has just finished drawing.
+/// Returns the name of the measuring method used:
+/// - "bo_ve_bao": the renderer reports when it starts and finishes drawing (FemtoVG); the
+///   time does not include presenting the frame to the window.
+/// - "su_kien_ve_lai": the renderer does not report (software renderer), so time from when
+///   the window receives the redraw request until right after Slint finishes handling it; the
+///   time includes presenting to the window.
 /// Gọi `viec(thời gian vẽ, mili giây)` mỗi khi một khung hình vừa vẽ xong.
 /// Trả về tên cách đo đã dùng:
 /// - "bo_ve_bao": bộ vẽ tự báo lúc bắt đầu và lúc vẽ xong (FemtoVG); thời
@@ -45,6 +55,7 @@ fn khi_ve_xong(ui: &CuaSo, viec: impl FnMut(f64) + 'static) -> &'static str {
         if matches!(su_kien, winit::event::WindowEvent::RedrawRequested) {
             let luc_dau = Instant::now();
             let viec = viec.clone();
+            // 0 ms timer: runs right after this redraw request has been handled.
             // Hẹn 0 ms: chạy ngay sau khi lệnh vẽ lại này được xử lý xong.
             Timer::single_shot(Duration::ZERO, move || (viec.borrow_mut())(luc_dau.elapsed().as_secs_f64() * 1000.0));
         }
@@ -53,6 +64,10 @@ fn khi_ve_xong(ui: &CuaSo, viec: impl FnMut(f64) + 'static) -> &'static str {
     "su_kien_ve_lai"
 }
 
+/// Measures the time from process launch until the first frame finishes
+/// drawing, prints it, then exits.
+/// - `khung_dau_ms`: the first frame just finished drawing (the list may not be there yet).
+/// - `co_danh_sach_ms`: the first frame drawn after the folder listing arrived.
 /// Đo thời gian từ lúc tiến trình được gọi tới khi khung hình đầu tiên vẽ
 /// xong, in ra rồi thoát.
 /// - `khung_dau_ms`: khung hình đầu tiên vừa vẽ xong (có thể chưa có danh sách).
@@ -92,6 +107,9 @@ pub fn do_khoi_dong(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     }));
 }
 
+/// Measures scrolling smoothness: every 16 ms tick, move the selected row down 12 rows (the
+/// list scrolls along), 150 ticks. Prints the draw time of each frame and the interval
+/// between two ticks (an abnormally long tick means the UI thread stalled).
 /// Đo độ mượt khi cuộn: cứ mỗi nhịp 16 ms dời hàng chọn xuống 12 hàng (danh
 /// sách cuộn theo), 150 nhịp. In thời gian vẽ từng khung hình và khoảng cách
 /// giữa hai nhịp (nhịp nào dài bất thường nghĩa là luồng giao diện bị đứng).
@@ -114,6 +132,7 @@ pub fn do_cuon(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     let (ui_yeu, trang_thai, nhip_giu) = (ui.as_weak(), bo.trang_thai.clone(), nhip.clone());
     nhip.start(TimerMode::Repeated, Duration::from_millis(16), move || {
         let Some(ui) = ui_yeu.upgrade() else { return };
+        // Wait for the folder listing to finish before starting to measure.
         // Chờ thư mục liệt kê xong rồi mới bắt đầu đo.
         if trang_thai.borrow().dang_tai() {
             return;
@@ -141,6 +160,7 @@ pub fn do_cuon(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         tom_tat("khoang_cach_nhip_16ms", &mut cac_nhip.borrow_mut());
         let _ = slint::quit_event_loop();
     });
+    // Keep the timer alive until the process exits.
     // Giữ bộ hẹn giờ sống tới khi tiến trình thoát.
     std::mem::forget(nhip);
 }

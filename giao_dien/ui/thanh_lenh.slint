@@ -1,3 +1,8 @@
+// Command bar 44 tall (whole app compact: 36): "New" (primary pill, opens the folder / empty file
+// menu), icon button group (cut, copy, paste, rename, copy path,
+// delete), divider, "Sort", "View" (layout, Show ▸) and "…" (selection). Right-aligned: "Single pane" /
+// "Split" segmented control, right-hand pane toggle, Settings button. Buttons that cannot apply (nothing
+// selected, empty clipboard) are dimmed to 0.45, the tooltip gives the reason, clicking does nothing.
 // Thanh lệnh cao 44 (gọn cả ứng dụng: 36): "Mới" (viên thuốc chính, mở bảng chọn thư mục / tệp
 // rỗng), nhóm nút biểu tượng (cắt, chép, dán, đổi tên, sao chép đường dẫn,
 // xoá), vạch ngăn, "Sắp xếp", "Xem" (bố cục, Hiện ▸) và "…" (chọn). Dồn phải: phân đoạn "Một ngăn" /
@@ -10,10 +15,12 @@ import { NutBieuTuong, NutVien, VachNgan } from "co_ban.slint";
 import { PhanDoan } from "phan_doan.slint";
 import { GD } from "trang_thai.slint";
 
+// Icon-only command button, vertically centered in the bar.
 // Nút lệnh chỉ có biểu tượng, canh giữa theo chiều dọc của thanh.
 component NutLenh inherits VerticalLayout {
     in property <string> ky_hieu;
     in property <string> ten;
+    // Command name sent to Rust (GD.lenh).
     // Tên lệnh gửi về Rust (GD.lenh).
     in property <string> lenh;
     in property <string> phim;
@@ -33,6 +40,7 @@ component NutLenh inherits VerticalLayout {
     }
 }
 
+// One item of the view menu; the current one has a check mark, plus its shortcut.
 // Một mục của bảng chọn kiểu xem; mục đang dùng có dấu chọn, kèm phím tắt.
 component MucXem inherits Rectangle {
     in property <string> ky_hieu;
@@ -84,6 +92,8 @@ component MucXem inherits Rectangle {
     }
 }
 
+// A toggle item (View ▸ Show) or a command (See more ▸ selection): icon,
+// text, shortcut, check mark when on.
 // Một mục bật / tắt (Xem ▸ Hiện) hoặc một lệnh (Xem thêm ▸ chọn): biểu tượng,
 // chữ, phím tắt, dấu chọn khi đang bật.
 component MucBat inherits Rectangle {
@@ -91,6 +101,7 @@ component MucBat inherits Rectangle {
     in property <string> chu;
     in property <string> phim;
     in property <bool> bat;
+    // Item that opens a submenu (▸ arrow at the end).
     // Mục mở bảng con (mũi tên ▸ ở cuối).
     in property <bool> co_con;
     callback bam();
@@ -141,6 +152,20 @@ component MucBat inherits Rectangle {
     }
 }
 
+// A command item of the "…" menu (commands folded out of a narrow bar); dimmed when it cannot apply.
+// Một mục lệnh của bảng "…" (lệnh bị gấp khỏi thanh hẹp); mờ khi chưa dùng được.
+component MucLenh inherits MucBat {
+    in property <string> lenh;
+    in property <bool> duoc: true;
+    opacity: duoc ? 1 : Token.mo_tat;
+    bam => {
+        if (root.duoc) {
+            GD.lenh(root.lenh);
+        }
+    }
+}
+
+// Background sheet of a popup menu (PopupWindow).
 // Tấm nền của bảng chọn bật lên (PopupWindow).
 component TamNoi inherits Rectangle {
     border-radius: Token.bo_the;
@@ -154,14 +179,34 @@ component TamNoi inherits Rectangle {
 }
 
 export component ThanhLenh inherits HorizontalLayout {
+    // Position of the two menu buttons (the window draws the menu right below the button).
     // Vị trí hai nút mở bảng chọn (cửa sổ vẽ bảng chọn ngay dưới nút).
     out property <length> x_moi: o_moi.x;
     out property <length> x_sap_xep: o_sap_xep.x;
     property <string> chua_chon: @tr("no items selected");
+    // The active pane shows the Settings page: New, Sort and View do not apply.
+    // Ngăn hoạt động đang hiện trang Cài đặt: Mới, Sắp xếp, Xem không áp dụng.
+    property <bool> o_cai_dat: (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao : GD.ngan_trai.ao) == 3;
+    // The active pane shows the Recycle Bin: New does not apply; Empty / Restore buttons appear.
+    // Ngăn hoạt động đang hiện Thùng rác: Mới không áp dụng; hiện nút Dọn sạch / Khôi phục.
+    property <bool> o_thung_rac: (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao : GD.ngan_trai.ao) == 4;
+    // Gallery, Network or a network computer: "New" has nowhere to create.
+    // Thư viện ảnh, Mạng hay một máy trong mạng: "Mới" không có chỗ để tạo.
+    property <bool> o_thu_vien: (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao : GD.ngan_trai.ao) >= 5;
+    property <bool> khong_tao: root.o_cai_dat || root.o_thung_rac || root.o_thu_vien || (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.may_chu : GD.ngan_trai.may_chu);
+    property <bool> rac_co_chon: (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.chon : GD.ngan_trai.chon) >= 0;
+    // How folded the bar is, from the window width (like File Explorer, commands that do not fit
+    // go into "…"): 0 full; 1 Sort / View without labels, Single / Split as one button;
+    // 2 Copy path, Open file location, Pin go into "…"; 3 Cut, Copy, Paste, Rename, Delete too.
+    // Mức gấp của thanh theo bề ngang cửa sổ (như File Explorer, lệnh không đủ chỗ dồn
+    // vào "…"): 0 đủ; 1 Sắp xếp / Xem bỏ chữ, Một ngăn / Chia đôi thành một nút;
+    // 2 Sao chép đường dẫn, Mở vị trí tệp, Ghim vào "…"; 3 thêm Cắt, Chép, Dán, Đổi tên, Xoá.
+    property <int> gap: GD.rong_cua_so < Token.diem_rat_hep ? 3 : GD.rong_cua_so < Token.diem_lenh_an ? 2 : GD.rong_cua_so < Token.diem_lenh_gon ? 1 : 0;
     height: Token.cao_lenh;
     padding-left: Token.k2;
     padding-right: Token.k2;
     spacing: Token.khe;
+    // Primary button: solid accent background, white text (contrast ≥ 4.5:1).
     // Nút chính: nền nhấn đặc, chữ trắng (tương phản ≥ 4.5:1).
     o_moi := VerticalLayout {
         alignment: center;
@@ -172,16 +217,19 @@ export component ThanhLenh inherits HorizontalLayout {
             kieu: 0;
             mui_ten: true;
             goi_y: @tr("New folder (Ctrl+Shift+N) or empty file");
+            mo: root.khong_tao;
             bam => {
-                GD.hien_sap_xep = false;
-                GD.hien_moi = !GD.hien_moi;
+                if (!root.khong_tao) {
+                    GD.hien_sap_xep = false;
+                    GD.hien_moi = !GD.hien_moi;
+                }
             }
         }
     }
 
     VachNgan { }
 
-    NutLenh {
+    if root.gap < 3: NutLenh {
         ky_hieu: KyHieu.cat;
         ten: @tr("Cut");
         lenh: "cat";
@@ -190,7 +238,7 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: root.chua_chon;
     }
 
-    NutLenh {
+    if root.gap < 3: NutLenh {
         ky_hieu: KyHieu.chep;
         ten: @tr("Copy");
         lenh: "chep";
@@ -199,7 +247,7 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: root.chua_chon;
     }
 
-    NutLenh {
+    if root.gap < 3: NutLenh {
         ky_hieu: KyHieu.dan;
         ten: @tr("Paste");
         lenh: "dan";
@@ -208,7 +256,7 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: @tr("the clipboard has no files");
     }
 
-    NutLenh {
+    if root.gap < 3: NutLenh {
         ky_hieu: KyHieu.doi_ten;
         ten: @tr("Rename");
         lenh: "doi_ten";
@@ -217,8 +265,9 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: root.chua_chon;
     }
 
+    // In place of "Share": the Windows share sheet is not implemented in this version (see THIET_KE.md).
     // Thay cho "Chia sẻ": bảng chia sẻ của Windows chưa làm ở bản này (xem THIET_KE.md).
-    NutLenh {
+    if root.gap < 2: NutLenh {
         ky_hieu: KyHieu.lien_ket;
         ten: @tr("Copy path");
         lenh: "duong_dan";
@@ -226,8 +275,9 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: root.chua_chon;
     }
 
+    // Search results, Home: open the containing folder of the selected item with it preselected.
     // Kết quả tìm, Trang chủ: mở thư mục chứa mục đang chọn và chọn sẵn nó.
-    NutLenh {
+    if root.gap < 2: NutLenh {
         ky_hieu: KyHieu.mo_vi_tri;
         ten: @tr("Open file location");
         lenh: "mo_vi_tri";
@@ -235,7 +285,7 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: @tr("only for search results and items on Home");
     }
 
-    NutLenh {
+    if root.gap < 2: NutLenh {
         ky_hieu: GD.da_ghim ? KyHieu.bo_ghim : KyHieu.ghim;
         ten: GD.da_ghim ? @tr("Unpin from Quick access") : @tr("Pin to Quick access");
         lenh: "ghim";
@@ -243,7 +293,7 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: @tr("select a folder");
     }
 
-    NutLenh {
+    if root.gap < 3: NutLenh {
         ky_hieu: KyHieu.xoa;
         ten: @tr("Move to Recycle Bin");
         lenh: "xoa";
@@ -252,19 +302,22 @@ export component ThanhLenh inherits HorizontalLayout {
         ly_do: root.chua_chon;
     }
 
-    VachNgan { }
+    if root.gap < 3: VachNgan { }
 
     o_sap_xep := VerticalLayout {
         alignment: center;
         horizontal-stretch: 0;
         NutVien {
-            chu: @tr("Sort");
+            chu: root.gap >= 1 ? "" : @tr("Sort");
             ky_hieu: KyHieu.sap_xep;
             mui_ten: true;
             goi_y: @tr("Sort by name, date modified, type, size");
+            mo: root.o_cai_dat;
             bam => {
-                GD.hien_moi = false;
-                GD.hien_sap_xep = !GD.hien_sap_xep;
+                if (!root.o_cai_dat) {
+                    GD.hien_moi = false;
+                    GD.hien_sap_xep = !GD.hien_sap_xep;
+                }
             }
         }
     }
@@ -277,29 +330,66 @@ export component ThanhLenh inherits HorizontalLayout {
         alignment: center;
         horizontal-stretch: 0;
         NutVien {
-            chu: @tr("View");
+            chu: root.gap >= 1 ? "" : @tr("View");
             ky_hieu: KyHieu.xem;
             mui_ten: true;
             goi_y: @tr("Change the layout (Ctrl+Shift+1…8, Ctrl+mouse wheel); Show: hidden items, file name extensions, item check boxes");
+            mo: root.o_cai_dat;
             bam => {
-                bang_xem.show();
+                if (!root.o_cai_dat) {
+                    bang_xem.show();
+                }
             }
         }
     }
 
+    // Recycle Bin page: Empty Recycle Bin, Restore the selected items (like File Explorer).
+    // Trang Thùng rác: Dọn sạch Thùng rác, Khôi phục mục đang chọn (như File Explorer).
+    if root.o_thung_rac: VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutVien {
+            chu: root.gap >= 2 ? "" : @tr("Empty Recycle Bin");
+            ky_hieu: KyHieu.xoa;
+            kieu: 3;
+            goi_y: @tr("Permanently delete everything in the Recycle Bin");
+            bam => {
+                GD.lenh("rac_don");
+            }
+        }
+    }
+    if root.o_thung_rac: VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutVien {
+            chu: root.gap >= 2 ? "" : @tr("Restore");
+            ky_hieu: KyHieu.hoan_tac;
+            kieu: 3;
+            mo: !root.rac_co_chon;
+            goi_y: @tr("Restore the selected items to their original location");
+            bam => {
+                if (root.rac_co_chon) {
+                    GD.lenh("rac_khoi_phuc");
+                }
+            }
+        }
+    }
+
+    // "See more" (…): select all, select none, invert selection (like File Explorer's See more).
     // "Xem thêm" (…): chọn tất cả, bỏ chọn, đảo chọn (như See more của File Explorer).
     o_them := VerticalLayout {
         alignment: center;
         horizontal-stretch: 0;
         NutBieuTuong {
             ky_hieu: KyHieu.xem_them;
-            goi_y: @tr("See more: select all, select none, invert selection, undo, redo, compress to ZIP, extract");
+            goi_y: root.gap >= 2 ? @tr("See more") : @tr("See more: select all, select none, invert selection, undo, redo, compress to ZIP, extract");
             bam => {
                 bang_them.show();
             }
         }
     }
 
+    // Layouts in File Explorer order (large to small), Ctrl+Shift+digit shortcuts like Explorer.
     // Bố cục theo thứ tự của File Explorer (lớn tới nhỏ), phím tắt Ctrl+Shift+số như Explorer.
     bang_xem := PopupWindow {
         x: o_xem.x;
@@ -309,6 +399,13 @@ export component ThanhLenh inherits HorizontalLayout {
             VerticalLayout {
                 padding: Token.k1;
                 spacing: Token.khe;
+                MucXem {
+                    ky_hieu: KyHieu.anh;
+                    chu: @tr("Extra large icons");
+                    kieu: 7;
+                    phim: "Ctrl+Shift+1";
+                }
+
                 MucXem {
                     ky_hieu: KyHieu.hinh;
                     chu: @tr("Large icons");
@@ -352,6 +449,13 @@ export component ThanhLenh inherits HorizontalLayout {
                 }
 
                 MucXem {
+                    ky_hieu: KyHieu.noi_dung;
+                    chu: @tr("Content");
+                    kieu: 8;
+                    phim: "Ctrl+Shift+8";
+                }
+
+                MucXem {
                     ky_hieu: KyHieu.chi_tiet;
                     chu: @tr("Compact details");
                     kieu: 1;
@@ -374,10 +478,11 @@ export component ThanhLenh inherits HorizontalLayout {
         }
     }
 
+    // View ▸ Show: toggles, saved in settings.
     // Xem ▸ Hiện: bật / tắt, lưu ở cài đặt.
     bang_hien := PopupWindow {
         x: o_xem.x + Token.rong_bang_chon - Token.k1;
-        y: root.height + 7 * (Token.cao_nut + Token.khe) + Token.net + Token.khe;
+        y: root.height + 9 * (Token.cao_nut + Token.khe) + Token.net + Token.khe;
         width: Token.rong_bang_chon;
         TamNoi {
             VerticalLayout {
@@ -411,6 +516,16 @@ export component ThanhLenh inherits HorizontalLayout {
                 }
 
                 MucBat {
+                    ky_hieu: KyHieu.ngan_trai;
+                    chu: @tr("Navigation pane");
+                    bat: GD.hien_ngan_trai;
+                    bam => {
+                        GD.hien_ngan_trai = !GD.hien_ngan_trai;
+                        GD.luu_bo_cuc();
+                    }
+                }
+
+                MucBat {
                     ky_hieu: KyHieu.khung_phai;
                     chu: @tr("Side panel");
                     bat: GD.hien_khung_phai;
@@ -430,6 +545,69 @@ export component ThanhLenh inherits HorizontalLayout {
             VerticalLayout {
                 padding: Token.k1;
                 spacing: Token.khe;
+                // Commands folded out of the bar (narrow window).
+                // Lệnh bị gấp khỏi thanh (cửa sổ hẹp).
+                if root.gap >= 3: MucLenh {
+                    ky_hieu: KyHieu.cat;
+                    chu: @tr("Cut");
+                    phim: "Ctrl+X";
+                    lenh: "cat";
+                    duoc: GD.co_chon;
+                }
+                if root.gap >= 3: MucLenh {
+                    ky_hieu: KyHieu.chep;
+                    chu: @tr("Copy");
+                    phim: "Ctrl+C";
+                    lenh: "chep";
+                    duoc: GD.co_chon;
+                }
+                if root.gap >= 3: MucLenh {
+                    ky_hieu: KyHieu.dan;
+                    chu: @tr("Paste");
+                    phim: "Ctrl+V";
+                    lenh: "dan";
+                    duoc: GD.co_dan;
+                }
+                if root.gap >= 3: MucLenh {
+                    ky_hieu: KyHieu.doi_ten;
+                    chu: @tr("Rename");
+                    phim: "F2";
+                    lenh: "doi_ten";
+                    duoc: GD.co_chon;
+                }
+                if root.gap >= 3: MucLenh {
+                    ky_hieu: KyHieu.xoa;
+                    chu: @tr("Move to Recycle Bin");
+                    phim: "Delete";
+                    lenh: "xoa";
+                    duoc: GD.co_chon;
+                }
+                if root.gap >= 2: MucLenh {
+                    ky_hieu: KyHieu.lien_ket;
+                    chu: @tr("Copy path");
+                    phim: "Ctrl+Shift+C";
+                    lenh: "duong_dan";
+                    duoc: GD.co_chon;
+                }
+                if root.gap >= 2: MucLenh {
+                    ky_hieu: KyHieu.mo_vi_tri;
+                    chu: @tr("Open file location");
+                    lenh: "mo_vi_tri";
+                    duoc: GD.mo_vi_tri_duoc;
+                }
+                if root.gap >= 2: MucLenh {
+                    ky_hieu: GD.da_ghim ? KyHieu.bo_ghim : KyHieu.ghim;
+                    chu: GD.da_ghim ? @tr("Unpin from Quick access") : @tr("Pin to Quick access");
+                    lenh: "ghim";
+                    duoc: GD.ghim_duoc;
+                }
+                if root.gap >= 2: Rectangle {
+                    height: Token.k2;
+                    Rectangle {
+                        height: Token.net;
+                        background: Token.vien;
+                    }
+                }
                 MucBat {
                     ky_hieu: KyHieu.chon_het;
                     chu: @tr("Select all");
@@ -464,6 +642,7 @@ export component ThanhLenh inherits HorizontalLayout {
                     }
                 }
 
+                // Undo / redo, compress / extract (src/lenh_tep.rs); unavailable items are dimmed.
                 // Hoàn tác / làm lại, nén / giải nén (src/lenh_tep.rs); mục chưa dùng được mờ.
                 Rectangle {
                     height: Token.k2;
@@ -526,7 +705,19 @@ export component ThanhLenh inherits HorizontalLayout {
         horizontal-stretch: 1;
     }
 
-    VerticalLayout {
+    if root.gap >= 1: VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        NutBieuTuong {
+            ky_hieu: KyHieu.chia_doi;
+            bat: GD.chia_doi;
+            goi_y: GD.chia_doi ? @tr("Single pane") : @tr("Split view");
+            bam => {
+                GD.bat_tat_chia_doi();
+            }
+        }
+    }
+    if root.gap == 0: VerticalLayout {
         alignment: center;
         horizontal-stretch: 0;
         PhanDoan {
@@ -557,6 +748,7 @@ export component ThanhLenh inherits HorizontalLayout {
         }
     }
 
+    // App settings (backdrop material, density, selection border, accent color, window).
     // Cài đặt của ứng dụng (chất liệu nền, mật độ, viền chọn, màu nhấn, cửa sổ).
     VerticalLayout {
         alignment: center;

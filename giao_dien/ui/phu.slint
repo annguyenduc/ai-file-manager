@@ -1,3 +1,5 @@
+// Auxiliary pieces: the button column between the two panes when split, the status bar,
+// the pill notification at the bottom.
 // Các mảnh phụ: cột nút giữa hai ngăn khi chia đôi, thanh trạng thái, thông
 // báo viên thuốc ở đáy.
 
@@ -6,6 +8,8 @@ import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NutBieuTuong, NutNho, NutVien, VachNgang, VienBao } from "co_ban.slint";
 import { GD } from "trang_thai.slint";
 
+// Three icon buttons stacked vertically between the two panes. Arrows point from the active
+// pane to the other pane.
 // Ba nút biểu tượng xếp dọc giữa hai ngăn. Mũi tên chỉ từ ngăn đang hoạt
 // động sang ngăn bên kia.
 export component CotChuyen inherits VerticalLayout {
@@ -44,6 +48,8 @@ export component CotChuyen inherits VerticalLayout {
     }
 }
 
+// Status bar 28 tall, text 12 in text color 3: item count, selected count, running
+// job; right-aligned are the color mode and view layout.
 // Thanh trạng thái cao 28, chữ 12 màu chữ 3: số mục, số mục đang chọn, việc
 // đang chạy; dồn phải là chế độ màu và kiểu xem.
 export component ThanhTrangThai inherits HorizontalLayout {
@@ -66,6 +72,7 @@ export component ThanhTrangThai inherits HorizontalLayout {
             mau_chu: Token.nhan;
         }
     }
+    // Progress bar of the running copy/move, with a Cancel button.
     // Thanh tiến độ của việc chép/chuyển đang chạy, kèm nút Huỷ.
     if GD.tien_do >= 0: VerticalLayout {
         alignment: center;
@@ -93,6 +100,7 @@ export component ThanhTrangThai inherits HorizontalLayout {
             }
         }
     }
+    // Pause / Resume (the copy step pauses mid-copy) and the Details sheet (src/quy_tac_gd.rs).
     // Tạm dừng / Tiếp tục (bước chép dừng ngay trong lúc chép) và bảng Chi tiết (src/quy_tac_gd.rs).
     if GD.co_the_huy: VerticalLayout {
         alignment: center;
@@ -179,6 +187,8 @@ export component ThanhTrangThai inherits HorizontalLayout {
     }
 }
 
+// Drive selection sheet for "Search whole PC" (opened from the gear button in the search box). Saved in
+// the settings file in the app's data folder.
 // Bảng chọn ổ đĩa cho "Tìm cả máy" (mở từ nút bánh răng trong ô tìm). Lưu ở
 // tệp cài đặt trong thư mục dữ liệu của ứng dụng.
 export component BangCaiDatTim inherits Rectangle {
@@ -191,6 +201,7 @@ export component BangCaiDatTim inherits Rectangle {
     drop-shadow-color: Token.bong;
     drop-shadow-offset-y: Token.bong_y;
     drop-shadow-blur: Token.bong_mo;
+    // Swallows the click so it does not fall through to the overlay that closes the sheet.
     // Nuốt cú bấm để không rơi xuống lớp phủ đóng bảng.
     TouchArea { }
     noi_dung := VerticalLayout {
@@ -283,6 +294,7 @@ export component BangCaiDatTim inherits Rectangle {
     }
 }
 
+// One menu item (New, Sort): icon, text, check mark if in use.
 // Một mục của bảng chọn (Mới, Sắp xếp): biểu tượng, chữ, dấu chọn nếu đang dùng.
 component MucBang inherits Rectangle {
     in property <string> ky_hieu;
@@ -333,6 +345,7 @@ component MucBang inherits Rectangle {
     }
 }
 
+// Common menu frame: surface panel, thin border, shadow; swallows clicks.
 // Khung chung của bảng chọn: tấm nền mặt, viền mảnh, bóng; nuốt cú bấm.
 component TamBang inherits Rectangle {
     border-radius: Token.bo_the;
@@ -346,6 +359,8 @@ component TamBang inherits Rectangle {
     @children
 }
 
+// Menu of the "New" button: new folder or common empty files, then the Windows file types
+// registered in ShellNew (Word, Excel, Compressed (zipped) Folder, Shortcut...; src/moi_mau.rs).
 // Bảng chọn của nút "Mới": thư mục mới hoặc tệp rỗng thông dụng, rồi các loại tệp Windows
 // đăng ký ở ShellNew (Word, Excel, Thư mục nén ZIP, Lối tắt...; src/moi_mau.rs).
 export component BangMoi inherits TamBang {
@@ -399,8 +414,10 @@ export component BangMoi inherits TamBang {
     }
 }
 
+// Menu of the "Sort" button: column and direction, group by; folders always come before files.
 // Bảng chọn của nút "Sắp xếp": cột và chiều, nhóm theo; thư mục luôn đứng trước tệp.
 export component BangSapXep inherits TamBang {
+    // Criteria of the active pane.
     // Tiêu chí của ngăn đang hoạt động.
     in property <int> cot;
     in property <bool> giam;
@@ -476,6 +493,7 @@ export component BangSapXep inherits TamBang {
 
         VachNgang { }
 
+        // Group by, like File Explorer; group headers are clickable to collapse.
         // Nhóm theo (Group by) như File Explorer; tiêu đề nhóm bấm để thu gọn.
         HorizontalLayout {
             padding-left: Token.k3;
@@ -516,10 +534,13 @@ export component BangSapXep inherits TamBang {
     }
 }
 
+// In-app confirmation dialog (drawn in Slint): before running a rule plan, before
+// permanent deletion. Title, button text, button style (danger) are set by Rust.
 // Hộp xác nhận nội bộ (vẽ bằng Slint): trước khi làm kế hoạch quy tắc, trước
 // khi xoá vĩnh viễn. Tiêu đề, chữ nút, kiểu nút (nguy) do Rust đặt.
 export component HopXacNhan inherits Rectangle {
     background: Token.phu_nen;
+    // Swallows every click outside the dialog.
     // Nuốt mọi cú bấm ngoài hộp.
     TouchArea { }
     Rectangle {
@@ -577,12 +598,15 @@ export component HopXacNhan inherits Rectangle {
     }
 }
 
+// Pill notification at the bottom of the window (disappears after a few seconds when Rust clears
+// the string). May carry a button (e.g. "Undo") on the right.
 // Thông báo viên thuốc ở đáy cửa sổ (tự tắt sau vài giây, do Rust xoá
 // chuỗi). Có thể kèm một nút (ví dụ "Hoàn tác") ở bên phải.
 export component ThongBao inherits Rectangle {
     in property <length> rong_toi_da;
     property <bool> co_nut: GD.nut_thong_bao != "";
     property <length> rong_nut: co_nut ? do_chu_nut.preferred-width + Token.co_bt_nho + Token.k1 + 2 * Token.k3 : 0px;
+    // Button text used only to measure width (the button is inside an `if` branch so it cannot be measured directly).
     // Chữ của nút chỉ để đo bề rộng (nút nằm trong nhánh `if` nên không đo trực tiếp được).
     do_chu_nut := Text {
         visible: false;

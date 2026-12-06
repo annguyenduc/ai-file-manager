@@ -1,6 +1,10 @@
+//! Open the index, wait until ready, search for the given keywords.
+//! ONLY prints result counts, timings and memory; NEVER file names or paths.
 //! Mở chỉ mục, đợi sẵn sàng, tìm các từ khoá truyền vào.
 //! CHỈ in số kết quả, thời gian và bộ nhớ; KHÔNG in tên tệp hay đường dẫn.
 //!
+//! Usage: `cargo run --release --example thu_tim -- [--luu <save folder>] [--goc <root>]... <keyword>...`
+//! Without `--goc`, every fixed drive is indexed.
 //! Dùng: `cargo run --release --example thu_tim -- [--luu <thư mục lưu>] [--goc <gốc>]... <từ khoá>...`
 //! Không có `--goc` thì lập chỉ mục mọi ổ cố định.
 
@@ -23,6 +27,7 @@ fn main() {
 
     let t_mo = Instant::now();
     let cm = ChiMuc::mo(ch);
+    // Track progress during the first indexing (print every 2 seconds).
     // Theo dõi tiến độ khi lập lần đầu (in mỗi 2 giây).
     let mut lan_in = Instant::now();
     let mut da_lap = false;

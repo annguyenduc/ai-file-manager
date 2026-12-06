@@ -1,3 +1,7 @@
+//! Parsing of on-disk NTFS structures (read-only, pure functions, testable with hand-built data).
+//! Boot sector, FILE records (fixup), attributes, data runs, FILE_NAME, $ATTRIBUTE_LIST.
+//! Taken from the do5 measurement code (`do5/src/ntfs.rs`), with a "lenient" fixup added for records
+//! fetched via FSCTL_GET_NTFS_FILE_RECORD (which may already have the fixup applied).
 //! Phân tích cấu trúc NTFS trên đĩa (chỉ đọc, thuần hàm, kiểm thử được bằng dữ liệu tự dựng).
 //! Boot sector, bản ghi FILE (fixup), thuộc tính, data runs, FILE_NAME, $ATTRIBUTE_LIST.
 //! Lấy từ mã đo do5 (`do5/src/ntfs.rs`), thêm fixup "linh hoạt" cho bản ghi
@@ -49,6 +53,7 @@ pub fn parse_boot(b: &[u8]) -> Result<Boot, &'static str> {
     Ok(Boot { bytes_per_sector: bps, cluster, mft_lcn: r64(b, 0x30), mftmirr_lcn: r64(b, 0x38), record_size, total_sectors: r64(b, 0x28) })
 }
 
+/// Apply the fixup (update sequence array) in place. Fixed 512-byte sector stride.
 /// Áp fixup (update sequence array) tại chỗ. Bước sector cố định 512 byte.
 pub fn apply_fixup(rec: &mut [u8]) -> Result<(), &'static str> {
     if rec.len() < 48 {
@@ -71,6 +76,8 @@ pub fn apply_fixup(rec: &mut [u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Like `apply_fixup`, but also accepts a record with the fixup already applied (each sector end
+/// already equals the value stored in the USA array). Applying it again changes nothing.
 /// Như `apply_fixup`, nhưng nhận cả bản ghi đã áp fixup sẵn (cuối mỗi sector
 /// đã bằng giá trị lưu trong mảng USA). Áp lại lần nữa cũng không đổi gì.
 pub fn fixup_linh_hoat(rec: &mut [u8]) -> Result<(), &'static str> {
@@ -94,18 +101,24 @@ pub fn fixup_linh_hoat(rec: &mut [u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Form of a record's sector ends relative to the USA (update sequence array).
 /// Dạng cuối sector của một bản ghi so với mảng USA (update sequence array).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DangUsa {
+    /// As on disk: every sector end equals the USN, the real data is in the USA.
     /// Như trên đĩa: mọi cuối sector bằng số USN, dữ liệu thật nằm trong USA.
     Tho,
+    /// Fixup applied and the USA still matches the sector-end data.
     /// Đã áp fixup và USA còn khớp dữ liệu cuối sector.
     DaApKhop,
+    /// Fixup applied but the USA is stale: NTFS changed the record in its cache without
+    /// writing it to disk (the USA is only recomputed on write). Not corruption.
     /// Đã áp fixup nhưng USA cũ: NTFS đổi bản ghi trong bộ nhớ đệm mà chưa
     /// ghi xuống đĩa (USA chỉ được tính lại lúc ghi). Không phải hỏng.
     DaApUsaCu,
 }
 
+/// Determine which form the record is in (changes nothing).
 /// Xem bản ghi đang ở dạng nào (không đổi gì).
 pub fn dang_usa(rec: &[u8]) -> Result<DangUsa, &'static str> {
     if rec.len() < 48 {
@@ -126,6 +139,12 @@ pub fn dang_usa(rec: &[u8]) -> Result<DangUsa, &'static str> {
     Ok(DangUsa::DaApUsaCu)
 }
 
+/// Fixup for records fetched via FSCTL_GET_NTFS_FILE_RECORD. Windows returns the copy
+/// from NTFS's cache, with the USN markers at sector ends already removed; the USA array in the
+/// record header is only recomputed when NTFS writes the record to disk. A just-changed record
+/// (e.g. hard link added/removed, attributes moved) not yet written has sector ends
+/// that differ from the USA: that is the NEWEST data, not a torn record. Only apply the
+/// fixup when the record is still in raw form.
 /// Fixup cho bản ghi lấy bằng FSCTL_GET_NTFS_FILE_RECORD. Windows trả bản
 /// trong bộ nhớ đệm của NTFS, đã bỏ dấu USN ở cuối sector; mảng USA trong đầu
 /// bản ghi chỉ được tính lại khi NTFS ghi bản ghi xuống đĩa. Bản ghi vừa đổi
@@ -168,6 +187,7 @@ pub struct Attr<'a> {
     pub raw: &'a [u8],
 }
 impl<'a> Attr<'a> {
+    /// Value of a resident attribute.
     /// Giá trị của thuộc tính thường trú.
     pub fn value(&self) -> Option<&'a [u8]> {
         if self.nonres || self.raw.len() < 24 {
@@ -177,6 +197,7 @@ impl<'a> Attr<'a> {
         let o = r16(self.raw, 20) as usize;
         self.raw.get(o..o + l)
     }
+    /// (lowest_vcn, data_size, initialized_size, mapping pairs) of a non-resident attribute.
     /// (lowest_vcn, data_size, initialized_size, mapping pairs) của thuộc tính không thường trú.
     pub fn nonres_info(&self) -> Option<(u64, u64, u64, &'a [u8])> {
         if !self.nonres || self.raw.len() < 64 {
@@ -187,6 +208,7 @@ impl<'a> Attr<'a> {
     }
 }
 
+/// Iterate the attributes of a fixed-up record. Stops safely on corrupt data.
 /// Duyệt thuộc tính của một bản ghi đã fixup. Dừng an toàn khi dữ liệu hỏng.
 pub fn attrs(rec: &[u8]) -> Vec<Attr<'_>> {
     let mut v = vec![];
@@ -208,6 +230,7 @@ pub fn attrs(rec: &[u8]) -> Vec<Attr<'_>> {
     v
 }
 
+/// Decode data runs -> list of (lcn, so_cluster); lcn = None is a sparse range.
 /// Giải mã data runs -> danh sách (lcn, so_cluster); lcn = None là vùng thưa.
 pub fn decode_runs(mp: &[u8]) -> Vec<(Option<u64>, u64)> {
     let mut v = vec![];
@@ -235,7 +258,7 @@ pub fn decode_runs(mp: &[u8]) -> Vec<(Option<u64>, u64)> {
                 d |= (mp[i + 1 + ln + k] as i64) << (8 * k);
             }
             let sh = 64 - 8 * on as u32;
-            d = (d << sh) >> sh; // mở rộng dấu
+            d = (d << sh) >> sh; // sign extension / mở rộng dấu
             lcn += d;
             v.push((Some(lcn as u64), len));
         }
@@ -272,6 +295,7 @@ pub struct AlEntry {
     pub name_len: u8,
 }
 
+/// Parse the contents of $ATTRIBUTE_LIST.
 /// Phân tích nội dung $ATTRIBUTE_LIST.
 pub fn parse_attr_list(v: &[u8]) -> Vec<AlEntry> {
     let mut out = vec![];
@@ -288,6 +312,7 @@ pub fn parse_attr_list(v: &[u8]) -> Vec<AlEntry> {
     out
 }
 
+/// Result of parsing one FILE record.
 /// Kết quả phân tích một bản ghi FILE.
 #[derive(Debug, Clone, Default)]
 pub struct RecInfo {
@@ -300,15 +325,19 @@ pub struct RecInfo {
     pub names: Vec<FName>,
     pub has_attr_list: bool,
     pub attr_list_nonres: bool,
+    /// FILE_NAME entries in $ATTRIBUTE_LIST pointing to other records (only when the list is resident).
     /// Các mục FILE_NAME trong $ATTRIBUTE_LIST trỏ sang bản ghi khác (chỉ khi danh sách thường trú).
     pub al_fn_other: u32,
     pub al_entries: u32,
+    /// Extension records (48-bit number, with the sequence number in the high 16 bits) holding FILE_NAME per the resident $ATTRIBUTE_LIST.
     /// Bản ghi phụ (số thứ tự 48 bit, kèm số thứ tự lần dùng ở 16 bit cao) có FILE_NAME theo $ATTRIBUTE_LIST thường trú.
     pub al_fn_records: Vec<u64>,
+    /// Non-resident $ATTRIBUTE_LIST: (data runs, data length).
     /// $ATTRIBUTE_LIST không thường trú: (data runs, độ dài dữ liệu).
     pub al_nonres: Option<(Vec<(Option<u64>, u64)>, u64)>,
 }
 
+/// Extension records holding FILE_NAME according to the $ATTRIBUTE_LIST contents `v` of record `idx`.
 /// Các bản ghi phụ có FILE_NAME theo nội dung $ATTRIBUTE_LIST `v` của bản ghi `idx`.
 pub fn al_fn_ngoai(v: &[u8], idx: u64) -> Vec<u64> {
     let mut ra = Vec::new();
@@ -320,17 +349,22 @@ pub fn al_fn_ngoai(v: &[u8], idx: u64) -> Vec<u64> {
     ra
 }
 
+/// Parse one FILE record (applying the fixup on the copy `rec`). `idx` is the record number.
 /// Phân tích một bản ghi FILE (áp fixup trên bản sao chỗ `rec`). `idx` là số bản ghi.
 pub fn parse_record(rec: &mut [u8], idx: u64) -> RecInfo {
     parse_record_voi(rec, idx, apply_fixup)
 }
 
+/// Like `parse_record`, also accepting a record with the fixup applied whose USA still matches (old way;
+/// rejects cached records with a stale USA, see `parse_record_fsctl`).
 /// Như `parse_record`, nhận cả bản ghi đã áp fixup mà USA còn khớp (cách cũ;
 /// từ chối bản ghi trong bộ nhớ đệm có USA cũ, xem `parse_record_fsctl`).
 pub fn parse_record_linh_hoat(rec: &mut [u8], idx: u64) -> RecInfo {
     parse_record_voi(rec, idx, fixup_linh_hoat)
 }
 
+/// Parse a record fetched via FSCTL_GET_NTFS_FILE_RECORD (see `fixup_fsctl`).
+/// Also returns the USA form (None if not a FILE record or the USA is out of range).
 /// Phân tích bản ghi lấy bằng FSCTL_GET_NTFS_FILE_RECORD (xem `fixup_fsctl`).
 /// Trả thêm dạng USA (None nếu không phải bản ghi FILE hoặc USA ngoài phạm vi).
 pub fn parse_record_fsctl(rec: &mut [u8], idx: u64) -> (RecInfo, Option<DangUsa>) {
@@ -390,6 +424,8 @@ fn parse_record_voi(rec: &mut [u8], idx: u64, mut fixup: impl FnMut(&mut [u8]) -
     r
 }
 
+/// Pick the representative name: prefer Win32 / Win32&DOS, then POSIX; drop the DOS 8.3 name if another exists.
+/// Returns the links (non-DOS names) in priority order.
 /// Chọn tên đại diện: ưu tiên Win32 / Win32&DOS, rồi POSIX; bỏ tên DOS 8.3 nếu có tên khác.
 /// Trả các liên kết (tên khác DOS) theo thứ tự ưu tiên.
 pub fn links(names: &[FName]) -> Vec<&FName> {
@@ -424,6 +460,7 @@ mod tests {
         s.encode_utf16().collect()
     }
 
+    /// Build a resident attribute.
     /// Dựng thuộc tính thường trú.
     fn res_attr(typ: u32, val: &[u8]) -> Vec<u8> {
         let vo = 24usize;
@@ -468,6 +505,7 @@ mod tests {
         e
     }
 
+    /// Build a 1024-byte FILE record with fixup as on disk.
     /// Dựng bản ghi FILE 1024 byte có fixup như trên đĩa.
     fn record(flags: u16, seq: u16, base: u64, attrs_bytes: &[Vec<u8>], usn: u16) -> Vec<u8> {
         let mut r = vec![0u8; 1024];
@@ -487,6 +525,7 @@ mod tests {
         o += 8;
         r[24..28].copy_from_slice(&(o as u32).to_le_bytes());
         r[28..32].copy_from_slice(&1024u32.to_le_bytes());
+        // fixup: save the last 2 bytes of each sector into the usa, overwrite them with the usn
         // fixup: lưu 2 byte cuối mỗi sector vào usa, ghi usn đè lên
         r[48..50].copy_from_slice(&usn.to_le_bytes());
         for i in 1..3 {
@@ -515,7 +554,7 @@ mod tests {
         assert_eq!(x.mft_lcn, 786432);
         b[0x40] = 0xF4; // -12 -> 4096
         assert_eq!(parse_boot(&b).unwrap().record_size, 4096);
-        b[0x0D] = 0xF4; // 2^12 sector/cluster (cụm lớn)
+        b[0x0D] = 0xF4; // 2^12 sectors/cluster (large clusters) / 2^12 sector/cluster (cụm lớn)
         assert_eq!(parse_boot(&b).unwrap().cluster, 512 * 4096);
         b[3] = b'X';
         assert!(parse_boot(&b).is_err());
@@ -523,6 +562,7 @@ mod tests {
 
     #[test]
     fn runs() {
+        // 0x31: len 1 byte, off 3 bytes: len 0x40, lcn 0x0C0000 ; 0x21: len 0x10, off -0x100 (2 bytes) ; 0x01: sparse len 5
         // 0x31: len 1 byte, off 3 byte: len 0x40, lcn 0x0C0000 ; 0x21: len 0x10, off -0x100 (2 byte) ; 0x01: thưa len 5
         let mp = [0x31, 0x40, 0x00, 0x00, 0x0C, 0x21, 0x10, 0x00, 0xFF, 0x01, 0x05, 0x00];
         let r = decode_runs(&mp);
@@ -535,6 +575,7 @@ mod tests {
         let a2 = res_attr(ATTR_FILE_NAME, &fn_val((3u64 << 48) | 5, NS_DOS, "TAILIE~1.DOC"));
         let a3 = res_attr(ATTR_FILE_NAME, &fn_val((7u64 << 48) | 900, NS_POSIX, "lien_ket_cung.docx"));
         let mut r = record(FL_IN_USE, 9, 0, &[a1, a2, a3], 0x1234);
+        // real data at the end of sector 1 is hidden by the usn: must be restored
         // dữ liệu thật ở cuối sector 1 bị usn che: phải khôi phục
         assert_eq!(&r[510..512], &0x1234u16.to_le_bytes());
         let info = parse_record(&mut r, 100);
@@ -554,6 +595,7 @@ mod tests {
         let mut r = record(FL_IN_USE, 3, 0, &[a1], 0x0202);
         let mut da_ap = r.clone();
         apply_fixup(&mut da_ap).unwrap();
+        // applied copy: plain apply_fixup rejects it, the lenient version accepts it
         // bản đã áp: apply_fixup thường từ chối, bản linh hoạt nhận
         let mut x = da_ap.clone();
         assert!(apply_fixup(&mut x).is_err());
@@ -561,6 +603,7 @@ mod tests {
         let i2 = parse_record_linh_hoat(&mut r, 7);
         assert!(i1.ok && i2.ok);
         assert_eq!(i1.names, i2.names);
+        // truly corrupt data is still rejected
         // dữ liệu hỏng thật vẫn bị từ chối
         let mut h = record(FL_IN_USE, 3, 0, &[res_attr(ATTR_FILE_NAME, &fn_val(5, NS_WIN32, "x"))], 0x0303);
         h[510] ^= 0x55;
@@ -571,7 +614,7 @@ mod tests {
     fn fixup_hong() {
         let a1 = res_attr(ATTR_FILE_NAME, &fn_val(5, NS_WIN32, "x"));
         let mut r = record(FL_IN_USE, 1, 0, &[a1], 0x0101);
-        r[1022] ^= 0xFF; // phá dấu cuối sector 2 (viết dở)
+        r[1022] ^= 0xFF; // corrupt the end-of-sector-2 marker (torn write) / phá dấu cuối sector 2 (viết dở)
         let info = parse_record(&mut r, 1);
         assert!(info.bad_fixup && !info.ok);
     }
@@ -590,6 +633,7 @@ mod tests {
 
     #[test]
     fn attribute_list_and_extension() {
+        // base record 200 has $ATTRIBUTE_LIST: FILE_NAME in 200 and in extension record 201
         // bản ghi gốc 200 có $ATTRIBUTE_LIST: FILE_NAME ở 200 và ở bản ghi phụ 201
         let mut al = al_entry(ATTR_FILE_NAME, (4u64 << 48) | 200);
         al.extend(al_entry(ATTR_FILE_NAME, (1u64 << 48) | 201));
@@ -601,6 +645,7 @@ mod tests {
         assert_eq!(ib.al_entries, 3);
         assert_eq!(ib.al_fn_other, 1);
         assert_eq!(ib.al_fn_records, vec![(1u64 << 48) | 201]);
+        // extension record: base points back to 200 (seq 4), carries one more hard link
         // bản ghi phụ: base trỏ về 200 (seq 4), mang thêm một liên kết cứng
         let ext_fn = res_attr(ATTR_FILE_NAME, &fn_val(77, NS_WIN32, "lien_ket_2.txt"));
         let mut e = record(FL_IN_USE, 1, (4u64 << 48) | 200, &[ext_fn], 3);
@@ -608,6 +653,7 @@ mod tests {
         assert_eq!(ie.base & 0xFFFF_FFFF_FFFF, 200);
         assert_eq!(ie.base >> 48, 4);
         assert_eq!(ie.names.len(), 1);
+        // non-resident list
         // danh sách không thường trú
         let mut c = record(FL_IN_USE, 1, 0, &[nonres_attr(ATTR_ATTRIBUTE_LIST, &[0x11, 0x01, 0x10, 0x00], 4096)], 3);
         let ic = parse_record(&mut c, 300);
@@ -622,6 +668,7 @@ mod tests {
 
     #[test]
     fn hong_khong_hoang() {
+        // garbage data must not crash the program
         // dữ liệu rác không được làm chương trình hỏng
         let mut r = vec![0xAAu8; 1024];
         r[0..4].copy_from_slice(b"FILE");

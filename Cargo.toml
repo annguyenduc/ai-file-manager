@@ -1,3 +1,7 @@
+# File manager (trial build): the workspace holds the core, the UI and four
+# libraries plugged into the UI (whole-PC search, rule set, previews, large agent),
+# plus the elevated background indexer `chi_muc_nen` (fast index, installed
+# together with the app; the "Whole PC" search box uses it for drive C: when it runs).
 # Trình quản lý tệp (bản chạy thử): workspace gồm lõi, giao diện và bốn thư
 # viện ghép vào giao diện (tìm cả máy, bộ quy tắc, hình xem trước, agent lớn),
 # cùng tiến trình chỉ mục nền quyền cao `chi_muc_nen` (chỉ mục nhanh, bộ cài
@@ -14,6 +18,10 @@ publish = false
 [workspace.dependencies]
 windows-sys = "0.59"
 
+# Release builds favour a small executable and fast startup.
+# panic = "unwind" (the default): a fatal error in a background thread (search index,
+# preview generation, rule jobs) only stops that part and is reported to the UI,
+# instead of bringing down the whole app as "abort" would.
 # Bản release ưu tiên tệp chạy nhỏ, khởi động nhanh.
 # panic = "unwind" (mặc định): lỗi nặng ở một luồng nền (chỉ mục tìm, tạo hình
 # xem trước, việc quy tắc) chỉ làm phần đó ngừng và được báo lên giao diện,

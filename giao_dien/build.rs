@@ -1,3 +1,9 @@
+// Compiles the .slint files into Rust code. Uses the "fluent" style (not locked to
+// light) so scrollbars follow the light / dark mode the window sets on Palette.
+//
+// Embeds the app icon (res/quanlytep.ico) and version info into the exe: writes the
+// .res resource file itself (res/tai_nguyen.rs, shared with the installer) and hands it
+// straight to the MSVC linker. No rc.exe needed, no extra crates.
 // Biên dịch các tệp .slint thành mã Rust. Dùng kiểu "fluent" (không khoá
 // sáng) để thanh cuộn đổi theo chế độ sáng / tối mà cửa sổ đặt cho Palette.
 //

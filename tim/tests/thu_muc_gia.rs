@@ -1,3 +1,7 @@
+//! Tests with a real fake folder on disk, in `ung_dung/thu_nghiem/tam_kiem_thu/tim/`:
+//! first walk, following the journal while open (create, rename, delete files and
+//! folders), saving on close, loading then catching up with changes made while closed.
+//! Requires the `thu_nghiem` folder to be on an NTFS drive (drive C:).
 //! Kiểm thử với thư mục giả thật trên ổ đĩa, trong `ung_dung/thu_nghiem/tam_kiem_thu/tim/`:
 //! duyệt lần đầu, theo nhật ký khi đang mở (tạo, đổi tên, xoá tệp và thư
 //! mục), lưu khi đóng, nạp rồi bắt kịp thay đổi xảy ra lúc đóng.
@@ -29,6 +33,7 @@ fn mo(goc: &Path, luu: &Path) -> ChiMuc {
     cm
 }
 
+/// Wait until `dk` holds for the search result of `q`, up to 10 seconds. Returns the wait time.
 /// Chờ tới khi `dk` đúng với kết quả tìm `q`, tối đa 10 giây. Trả thời gian chờ.
 fn cho(cm: &ChiMuc, q: &str, dk: impl Fn(&tim::KetQuaTim) -> bool) -> Duration {
     let t = Instant::now();
@@ -56,6 +61,7 @@ fn duyet_theo_doi_luu_nap() {
     fs::write(goc.join("a").join("b").join("c").join("Tệp sâu.txt"), b"x").unwrap();
     fs::write(goc.join("README.md"), b"x").unwrap();
 
+    // 1. First build by walking.
     // 1. Lập lần đầu bằng duyệt.
     let cm = mo(&goc, &luu);
     match cm.trang_thai() {
@@ -69,6 +75,7 @@ fn duyet_theo_doi_luu_nap() {
     let kq = cm.tim("bao", 10);
     assert!(kq.muc[0].la_thu_muc);
 
+    // 2. Follow the journal while open.
     // 2. Theo nhật ký khi đang mở.
     fs::write(goc.join("Mới tạo.txt"), b"x").unwrap();
     let tre = cho(&cm, "moi tao", |k| k.tong_so == 1);
@@ -79,23 +86,28 @@ fn duyet_theo_doi_luu_nap() {
     fs::remove_file(goc.join("Đã đổi tên.txt")).unwrap();
     cho(&cm, "da doi ten", |k| k.tong_so == 0);
 
+    // New folder with a file inside (created first, then the file written into it).
     // Thư mục mới có tệp bên trong (tạo rồi mới ghi tệp vào).
     fs::create_dir_all(goc.join("thư mục mới").join("con")).unwrap();
     fs::write(goc.join("thư mục mới").join("con").join("cháu.bin"), b"x").unwrap();
     let kq_dk = |k: &tim::KetQuaTim| k.tong_so == 1;
     cho(&cm, "chau.bin", kq_dk);
 
+    // Rename a folder with a subtree: the subtree follows.
     // Đổi tên thư mục có nhánh con: nhánh đi theo.
     fs::rename(goc.join("a"), goc.join("a2")).unwrap();
     cho(&cm, "tep sau", |k| k.tong_so == 1 && duoi(k, 0, &goc).starts_with("a2\\"));
+    // Move a folder elsewhere.
     // Chuyển thư mục sang chỗ khác.
     fs::rename(goc.join("a2").join("b"), goc.join("Báo cáo").join("b")).unwrap();
     cho(&cm, "tep sau", |k| k.tong_so == 1 && duoi(k, 0, &goc) == "Báo cáo\\b\\c\\Tệp sâu.txt");
+    // Delete a whole subtree.
     // Xoá cả nhánh.
     fs::remove_dir_all(goc.join("Báo cáo").join("b")).unwrap();
     cho(&cm, "tep sau", |k| k.tong_so == 0);
     assert_eq!(cm.tim("c", 50).muc.iter().filter(|m| m.duong_dan.ends_with("c")).count(), 0);
 
+    // 3. Close: save to disk.
     // 3. Đóng: lưu xuống đĩa.
     cm.dong();
     assert_eq!(cm.trang_thai(), TrangThai::DaDong);
@@ -103,6 +115,7 @@ fn duyet_theo_doi_luu_nap() {
     assert_eq!(so_tep, 1);
     drop(cm);
 
+    // 4. Changes while closed, reopen: load the file and catch up from the journal.
     // 4. Thay đổi lúc đóng, mở lại: nạp tệp và bắt kịp theo nhật ký.
     fs::write(goc.join("Tạo lúc đóng.txt"), b"x").unwrap();
     fs::remove_file(goc.join("README.md")).unwrap();

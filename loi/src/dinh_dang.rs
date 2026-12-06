@@ -1,3 +1,4 @@
+//! Format display strings the Vietnamese way: sizes, dates and times, measured durations.
 //! Định dạng chuỗi hiển thị kiểu Việt Nam: kích thước, ngày giờ, thời gian đo.
 
 use crate::muc::MucTep;
@@ -6,6 +7,7 @@ const KB: u64 = 1024;
 const MB: u64 = 1024 * KB;
 const GB: u64 = 1024 * MB;
 
+/// Number with one decimal digit, comma as the decimal separator: 1,8.
 /// Số thập phân một chữ số, dấu phẩy làm dấu thập phân: 1,8.
 fn mot_so_le(gia_tri: f64) -> String {
     // English keeps the decimal point (1.8); Vietnamese uses a comma (1,8).
@@ -14,6 +16,8 @@ fn mot_so_le(gia_tri: f64) -> String {
     if crate::ngon_ngu::la_tieng_viet() { chu.replace('.', ",") } else { chu }
 }
 
+/// File size: "640 KB", "1,8 MB", "2,5 GB". Below 1 MB rounds up to KB
+/// like File Explorer.
 /// Kích thước tệp: "640 KB", "1,8 MB", "2,5 GB". Dưới 1 MB làm tròn lên KB
 /// như File Explorer.
 pub fn kich_thuoc(byte: u64) -> String {
@@ -28,6 +32,7 @@ pub fn kich_thuoc(byte: u64) -> String {
     }
 }
 
+/// Size to show in the column: blank for directories.
 /// Kích thước để hiện ở cột: thư mục để trống.
 pub fn kich_thuoc_muc(muc: &MucTep) -> String {
     if muc.la_thu_muc {
@@ -37,11 +42,13 @@ pub fn kich_thuoc_muc(muc: &MucTep) -> String {
     }
 }
 
+/// Date and time as "18/11/2026 09:12" from components already in local time.
 /// Ngày giờ dạng "18/11/2026 09:12" từ các thành phần đã ở giờ địa phương.
 pub fn ngay_gio(nam: u16, thang: u16, ngay: u16, gio: u16, phut: u16) -> String {
     format!("{:02}/{:02}/{:04} {:02}:{:02}", ngay, thang, nam, gio, phut)
 }
 
+/// Modified date of an entry in local time; blank if it cannot be read.
 /// Ngày sửa của một mục theo giờ địa phương; trống nếu không đọc được.
 pub fn ngay_sua_muc(muc: &MucTep) -> String {
     muc.ngay_sua
@@ -50,6 +57,7 @@ pub fn ngay_sua_muc(muc: &MucTep) -> String {
         .unwrap_or_default()
 }
 
+/// Number with dots as thousands separators: 1.234.567.
 /// Số có dấu chấm ngăn nhóm nghìn: 1.234.567.
 pub fn so_nhom(so: u64) -> String {
     let chu = so.to_string();
@@ -66,6 +74,7 @@ pub fn so_nhom(so: u64) -> String {
     ra
 }
 
+/// Measured time in milliseconds: below 10 ms shows one decimal.
 /// Thời gian đo tính bằng mili giây: dưới 10 ms hiện một số lẻ.
 pub fn mili_giay(ms: f64) -> String {
     if ms < 10.0 {

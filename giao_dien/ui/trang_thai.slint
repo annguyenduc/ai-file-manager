@@ -1,22 +1,35 @@
+// Bridge between the UI and the Rust code: data to draw and the callbacks.
+// The UI holds no logic of its own; every action calls into Rust, Rust calls the core then
+// sets the properties here again.
 // Cầu nối giữa giao diện và mã Rust: dữ liệu để vẽ và các lời gọi lại.
 // Giao diện không tự giữ lô-gíc; mọi thao tác gọi về Rust, Rust gọi lõi rồi
 // đặt lại các thuộc tính ở đây.
 
+// One row of the file list (strings preformatted for display).
 // Một hàng của danh sách tệp (chuỗi đã định dạng sẵn để hiện).
+import { Token } from "token.slint";
+
 export struct HangTep {
     ten: string,
     ngay: string,
     loai: string,
     kich_thuoc: string,
+    // The real Windows icon for the file type, size 16 (Details, Compact layouts).
     // Biểu tượng thật của Windows theo loại tệp, cỡ 16 (kiểu chi tiết, gọn).
     bieu_tuong: image,
+    // "Large icons" layout: 96 thumbnail if available (co_hinh), otherwise the large icon.
     // Kiểu "Hình lớn": hình thu nhỏ 96 nếu có (co_hinh), không thì biểu tượng lớn.
     hinh: image,
     co_hinh: bool,
+    // Search results (whole machine, or within the folder and subfolders): the folder containing this item.
     // Kết quả tìm (cả máy, hoặc trong thư mục và thư mục con): thư mục chứa mục này.
     vi_tri: string,
+    // This item is in the selection (multi-select: Ctrl, Shift, Ctrl+A).
     // Mục này nằm trong vùng chọn (chọn nhiều: Ctrl, Shift, Ctrl+A).
     chon: bool,
+    // Home, This PC: the item's section (0 Quick access / Folders, 1 Recent / Drives),
+    // symbol like LoiTatGD.bieu_tuong (-1 means use the Windows icon), used fraction
+    // of the drive (negative means none), capacity text, pinned folder.
     // Trang chủ, Máy này: khối của mục (0 Truy cập nhanh / Thư mục, 1 Gần đây / Ổ đĩa),
     // ký hiệu như LoiTatGD.bieu_tuong (-1 là dùng biểu tượng của Windows), phần đã
     // dùng của ổ (âm là không có), câu dung lượng, thư mục đã ghim.
@@ -25,22 +38,34 @@ export struct HangTep {
     da_dung: float,
     mo_ta: string,
     ghim: bool,
+    // Hidden item (shown dimmed like File Explorer), Date created column, Attributes column ("HSA").
     // Mục ẩn (hiện mờ như File Explorer), cột Ngày tạo, cột Thuộc tính ("HSA").
     an: bool,
     ngay_tao: string,
     thuoc_tinh: string,
+    // Windows property columns (column id 7 + index; src/cot_shell.rs), empty until read.
+    // Cột thuộc tính Windows (mã cột 7 + chỉ số; src/cot_shell.rs), rỗng cho tới khi đọc xong.
+    shell: [string],
+    // Folder in the icon views: its first picture, drawn in front of a folder (src/dai_dien.rs).
+    // Thư mục ở các kiểu biểu tượng: ảnh đầu tiên của nó, vẽ phía trước một thư mục (src/dai_dien.rs).
+    hinh_con: image,
+    co_hinh_con: bool,
 }
 
+// One Details column (src/xem_gd.rs): 1 date modified, 2 type, 3 size,
+// 4 date created, 5 attributes, 6 location (search results). The Name column (0) is always present and fills the remaining space.
 // Một cột của kiểu Chi tiết (src/xem_gd.rs): 1 ngày sửa, 2 loại, 3 kích thước,
 // 4 ngày tạo, 5 thuộc tính, 6 vị trí (kết quả tìm). Cột Tên (0) luôn có, giãn hết chỗ còn lại.
 export struct CotGD {
     ma: int,
     ten: string,
     rong: length,
+    // Right-aligned (size).
     // Canh phải (kích thước).
     phai: bool,
 }
 
+// One column in the column menu (right-click on the header row).
 // Một cột trong bảng chọn cột (chuột phải vào hàng tiêu đề).
 export struct CotChonGD {
     ma: int,
@@ -48,6 +73,8 @@ export struct CotChonGD {
     bat: bool,
 }
 
+// One display row when "Group by" is on: a group header (la_nhom), or a run of
+// consecutive items from index `dau` (one item in row layouts, up to the column count in grid layouts).
 // Một dòng hiển thị khi bật "Nhóm theo": tiêu đề nhóm (la_nhom), hoặc một dãy
 // mục liền nhau từ chỉ số `dau` (một mục ở kiểu hàng, tới số cột ở kiểu lưới).
 export struct DongGD {
@@ -60,18 +87,23 @@ export struct DongGD {
     so_o: int,
 }
 
+// One step of a rule plan, for preview.
 // Một bước của kế hoạch quy tắc, để xem trước.
 export struct BuocGD {
+    // 0 rename, 1 move, 2 create folder, 3 send to Recycle Bin, 4 copy, 5 create file, 6 delete permanently.
     // 0 đổi tên, 1 chuyển, 2 tạo thư mục, 3 đưa vào Thùng rác, 4 chép, 5 tạo tệp, 6 xoá vĩnh viễn.
     kieu: int,
     truoc: string,
     sau: string,
     ly_do: string,
     khong_chac: bool,
+    // Conflict message; empty means it can be done.
     // Câu báo xung đột; trống là làm được.
     xung_dot: string,
 }
 
+// One name conflict in the "Let me decide for each file" dialog (src/trung_ten.rs): name, containing folder,
+// date modified and size of the incoming file and of the file at the destination, two checkboxes.
 // Một chỗ trùng tên ở hộp "Để tôi chọn từng tệp" (src/trung_ten.rs): tên, thư mục chứa,
 // ngày sửa và kích thước của tệp mang tới và của tệp đang ở đích, hai ô đánh dấu.
 export struct TrungTenGD {
@@ -85,12 +117,14 @@ export struct TrungTenGD {
     giu_dich: bool,
 }
 
+// One file type under "New ▸" taken from Windows ShellNew (src/moi_mau.rs).
 // Một loại tệp ở "Mới ▸" lấy từ ShellNew của Windows (src/moi_mau.rs).
 export struct MucMoiGD {
     ten: string,
     duoi: string,
 }
 
+// A drive that can be indexed for whole-PC search.
 // Một ổ đĩa có thể lập chỉ mục cho tìm cả máy.
 export struct OTimGD {
     ten: string,
@@ -99,98 +133,191 @@ export struct OTimGD {
 
 export struct TabGD {
     tieu_de: string,
+    // Page of the active pane, for the tab icon: 0 folder, 1 Home, 2 This PC, 3 Settings,
+    // 4 Recycle Bin, 5 Gallery, 6 Network, 7 Libraries.
+    // Trang của ngăn hoạt động, cho biểu tượng tab: 0 thư mục, 1 Trang chủ, 2 Máy này, 3 Cài đặt,
+    // 4 Thùng rác, 5 Thư viện ảnh, 6 Mạng, 7 Thư viện.
+    ao: int,
 }
 
+// One address bar segment: click to jump up to that folder.
 // Một mảnh của ô địa chỉ: bấm để nhảy lên thư mục đó.
 export struct ManhDiaChi {
     ten: string,
     duong_dan: string,
 }
 
+// One shortcut in the left navigation pane.
 // Một lối tắt ở ngăn điều hướng trái.
 export struct LoiTatGD {
     ten: string,
     duong_dan: string,
+    // 0 home, 1 desktop, 2 downloads, 3 documents, 4 pictures, 5 drive, 6 music, 7 videos,
+    // 8 folder, 9 this PC, 10 file.
     // 0 nhà, 1 màn hình nền, 2 tải về, 3 tài liệu, 4 ảnh, 5 ổ đĩa, 6 nhạc, 7 video,
     // 8 thư mục, 9 máy này, 10 tệp.
     bieu_tuong: int,
+    // 0 Home, 1 pinned folder (Quick access), 2 drive (indented under This PC),
+    // 3 common folder, 4 This PC.
     // 0 Trang chủ, 1 thư mục ghim (Truy cập nhanh), 2 ổ đĩa (thụt dưới Máy này),
     // 3 thư mục quen, 4 Máy này.
     nhom: int,
+    // Used fraction of the drive (0..1); negative means not read (removable, network drives).
     // Phần đã dùng của ổ (0..1); âm là không đọc (ổ rời, ổ mạng).
     da_dung: float,
+    // Tooltip: free space.
     // Tooltip: dung lượng còn trống.
     mo_ta: string,
 }
 
+// One item of the Windows 11-style context menu (src/menu_moi.rs).
+// Một mục của bảng chọn chuột phải kiểu Windows 11 (src/menu_moi.rs).
+export struct MucMenuGD {
+    ten: string,
+    // Glyph (Segoe Fluent Icons) or "" ; `hinh` (an app's icon, Open with) wins when set.
+    // Ký hiệu (Segoe Fluent Icons) hoặc ""; `hinh` (biểu tượng ứng dụng, Mở bằng) được ưu tiên khi có.
+    ky_hieu: string,
+    hinh: image,
+    phim: string,
+    // Command sent to GD.menu_chon.
+    // Lệnh gửi cho GD.menu_chon.
+    lenh: string,
+    // 0 item, 1 separator, 2 submenu.
+    // 0 mục, 1 vạch ngăn, 2 bảng con.
+    loai: int,
+    duoc: bool,
+    chon: bool,
+}
+
+// One row of the folder tree (navigation pane, Tree mode; src/cay_thu_muc.rs).
+// Một hàng của cây thư mục (ngăn điều hướng, chế độ Cây; src/cay_thu_muc.rs).
+export struct NutCayGD {
+    ten: string,
+    duong_dan: string,
+    // Depth (0 = root), indents the row.
+    // Độ sâu (0 = gốc), để thụt hàng.
+    cap: int,
+    mo: bool,
+    // Draw the open / close arrow (false once known to have no subfolder).
+    // Vẽ mũi tên mở / đóng (false khi đã biết không có thư mục con).
+    co_con: bool,
+    dang_tai: bool,
+    // Glyph (KyHieu.theo_so) of a navigation entry; -1: ordinary folder, drawn with `hinh`.
+    // Ký hiệu (KyHieu.theo_so) của một mục điều hướng; -1: thư mục thường, vẽ bằng `hinh`.
+    ky_hieu: int,
+    hinh: image,
+    nhom: int,
+    da_dung: float,
+    mo_ta: string,
+}
+
+// State of one list pane.
 // Trạng thái của một ngăn danh sách.
 export struct NganGD {
     tieu_de: string,
+    // Parent folder name, shown dimmed before the name in the pane header when split.
     // Tên thư mục cha, hiện mờ trước tên ở đầu ngăn khi chia đôi.
     cha: string,
     duong_dan: string,
+    // Selected row, -1 means none.
     // Hàng đang chọn, -1 là chưa chọn.
     chon: int,
+    // Error message; empty means no error.
     // Câu báo lỗi; trống là không lỗi.
     loi: string,
     dang_tai: bool,
     co_len: bool,
+    // Sort column (0 name, 1 date modified, 2 type, 3 size) and direction.
     // Cột sắp xếp (0 tên, 1 ngày sửa, 2 loại, 3 kích thước) và chiều.
     cot: int,
     giam: bool,
     so_hang: int,
     dang_loc: bool,
+    // The pane is showing whole-PC search results (has a Location column, no grid layouts).
     // Ngăn đang hiện kết quả tìm cả máy (có cột Vị trí, không có kiểu lưới).
     la_tim: bool,
+    // Text replacing "This folder is empty" when the list is empty (indexing progress...).
     // Câu thay cho "Thư mục này trống" khi danh sách rỗng (tiến độ lập chỉ mục...).
     cau_trong: string,
+    // Showing search results within the folder and subfolders (has a Location column, renamable).
     // Đang hiện kết quả tìm trong thư mục và thư mục con (có cột Vị trí, đổi tên được).
     tim_tm: bool,
-    // Trang ảo: 0 thư mục thường, 1 Trang chủ, 2 Máy này.
+    // Virtual page: 0 normal folder, 1 Home, 2 This PC, 3 Settings, 4 Recycle Bin, 5 Gallery, 6 Network, 7 Libraries.
+    // Trang ảo: 0 thư mục thường, 1 Trang chủ, 2 Máy này, 3 Cài đặt, 4 Thùng rác, 5 Thư viện ảnh, 6 Mạng, 7 Thư viện.
     ao: int,
+    // A network computer (`\\name`, its shared folders) or a library (its folders merged):
+    // nothing can be created there.
+    // Một máy trong mạng (`\\tên`, các thư mục chia sẻ) hay một thư viện (các thư mục của nó gộp
+    // lại): không tạo được gì ở đó.
+    may_chu: bool,
+    // Virtual page: item count of the first section (placed before the items of the next section).
     // Trang ảo: số mục của khối đầu (đứng trước các mục của khối sau).
     so_khoi_dau: int,
+    // Pane layout (loi::xem::kieu): 0 details, 1 compact, 2 large icons, 3 list,
+    // 4 medium icons, 5 small icons, 6 tiles.
     // Bố cục của ngăn (loi::xem::kieu): 0 chi tiết, 1 gọn, 2 biểu tượng lớn, 3 danh sách,
     // 4 biểu tượng vừa, 5 biểu tượng nhỏ, 6 ô.
     kieu: int,
+    // Grouped (the list draws from GD.dong_trai / dong_phai); the row containing the current item and
+    // the number of group headers before it (for scrolling to it).
     // Đang nhóm (danh sách vẽ theo GD.dong_trai / dong_phai); dòng chứa hàng đang trỏ và
     // số tiêu đề nhóm đứng trước nó (để cuộn tới).
     co_nhom: bool,
     chon_dong: int,
     nhom_truoc: int,
+    // Every visible item is selected (the checkbox in the header row).
     // Mọi mục đang hiện đều đã chọn (ô đánh dấu ở hàng tiêu đề).
     chon_het: bool,
 }
 
+// Info for the "Preview" pane (selected item of the active pane).
 // Thông tin cho khung "Xem trước" (mục đang chọn của ngăn hoạt động).
+// One row of the Details section: label and value.
+// Một dòng của mục Chi tiết: nhãn và giá trị.
+export struct DongChiTietGD {
+    nhan: string,
+    gia_tri: string,
+}
+
 export struct XemTruocGD {
     co_chon: bool,
     ten: string,
     loai: string,
     kich_thuoc: string,
     ngay: string,
+    // Large Windows icon (when the file has no preview image).
     // Biểu tượng lớn của Windows (khi tệp không có hình xem trước).
     bieu_tuong: image,
+    // 256 preview image of the file (images, PDF, Office, DWG, video...).
     // Hình xem trước 256 của tệp (ảnh, PDF, Office, DWG, video...).
     hinh: image,
     co_hinh: bool,
+    // Caption under the image: generating, no image...
     // Dòng chú dưới hình: đang tạo, không có hình...
     chu_hinh: string,
+    // When nothing is selected: name of the open folder and item count.
     // Khi chưa chọn: tên thư mục đang mở và số mục.
     thu_muc: string,
     so_muc: string,
+    // Multiple items selected: item count and total size (co_chon is then false).
     // Chọn nhiều mục: số mục và tổng dung lượng (co_chon khi đó là false).
     so_chon: int,
     tong: string,
+    // Caption under the total (e.g. "Includes 2 folders, size of their contents not counted").
     // Dòng chú dưới tổng (ví dụ "Gồm 2 thư mục, chưa tính dung lượng bên trong").
     chu_tong: string,
+    // Details of the single selected item (date created, attributes, Windows properties).
+    // Chi tiết của mục đang chọn (ngày tạo, thuộc tính, thuộc tính Windows).
+    chi_tiet: [DongChiTietGD],
 }
 
 export global GD {
+    // ----- Data set by Rust -----
     // ----- Dữ liệu do Rust đặt -----
     in property <[TabGD]> tab;
     in property <int> tab_hien;
     in-out property <string> dia_chi;
+    // The last path segments, shown in the address bar when not typing.
     // Các mảnh cuối của đường dẫn, hiện ở ô địa chỉ khi không gõ.
     in property <[ManhDiaChi]> manh_dia_chi;
     in-out property <string> loc;
@@ -204,54 +331,141 @@ export global GD {
     in property <[HangTep]> hang_trai;
     in property <[HangTep]> hang_phai;
     in property <[LoiTatGD]> loi_tat;
+    // Item count, selected count.
     // Số mục, số mục đang chọn.
     in property <[string]> trang_thai;
+    // Running job (empty means none), shown as a pill in the status bar.
     // Việc đang chạy (trống là không có), hiện thành viên thuốc ở thanh trạng thái.
     in property <string> viec_dang_chay;
     in property <string> thong_bao;
     in property <XemTruocGD> xem;
+    // Right-hand pane (combining Preview and Agent): whether shown, which section is active.
+    // Closed when the app starts; the button at the right end of the command bar opens / closes it.
     // Khung bên phải (gộp Xem trước và Agent): có hiện không, đang ở mục nào.
     // Đóng sẵn khi mở ứng dụng; nút ở góc phải thanh lệnh mở / đóng.
     in-out property <bool> hien_khung_phai: false;
+    // 0 Preview, 1 Agent.
     // 0 Xem trước, 1 Agent.
     in-out property <int> muc_khung_phai: 0;
+    // ----- Adaptive layout (ui/cua_so.slint keeps rong_cua_so up to date) -----
+    // ----- Bố cục thích ứng (ui/cua_so.slint cập nhật rong_cua_so) -----
+    in-out property <length> rong_cua_so: Token.rong_cua_so;
+    out property <bool> hep: rong_cua_so < Token.diem_hep;
+    out property <bool> rat_hep: rong_cua_so < Token.diem_rat_hep;
+    // Widths dragged by the user (saved to cai_dat.txt by luu_bo_cuc).
+    // Bề rộng người dùng kéo (luu_bo_cuc ghi vào cai_dat.txt).
+    in-out property <length> rong_ngan_trai: Token.rong_ngan_trai;
+    in-out property <length> rong_khung_phai: Token.rong_khung_phai;
+    in-out property <length> rong_khung_agent: Token.rong_khung_agent;
+    in-out property <bool> hien_ngan_trai: true;
+    in-out property <bool> ngan_trai_gon: false;
+    // Navigation pane drawn as icons only (collapsed by the user or the window is very narrow).
+    // Ngăn điều hướng vẽ chỉ biểu tượng (người dùng thu lại hoặc cửa sổ rất hẹp).
+    out property <bool> ngan_trai_chi_bieu_tuong: ngan_trai_gon || rat_hep;
+    // Agent input box: height dragged by the user; expanded over the whole pane.
+    // Ô nhập Agent: chiều cao người dùng kéo; đang mở rộng phủ cả khung.
+    in-out property <length> cao_nhap_agent: Token.cao_nhap_mac_dinh;
+    in-out property <bool> mo_rong_nhap: false;
+    callback luu_bo_cuc();
+    // ----- Home (ui/trang_ao.slint, src/dieu_khien.rs lenh_trang_chu) -----
+    // More Recent files than shown ("Show more"); sections collapsed (saved like the layout).
+    // Còn tệp gần đây chưa hiện ("Xem thêm"); khối đang thu gọn (lưu như bố cục).
+    in property <bool> con_gan_day;
+    in-out property <bool> thu_khoi_dau: false;
+    in-out property <bool> thu_khoi_sau: false;
+    // Navigation pane mode: 0 Quick access (flat list), 1 folder tree (saved like the layout).
+    // Chế độ ngăn điều hướng: 0 Truy cập nhanh (danh sách phẳng), 1 cây thư mục (lưu như bố cục).
+    in-out property <int> che_do_ngan: 0;
+    // Folder tree rows, highlighted row (folder of the active pane), row to scroll into view
+    // (applied each time cay_lan_cuon changes).
+    // Các hàng cây thư mục, hàng được tô (thư mục của ngăn hoạt động), hàng cần cuộn tới
+    // (áp mỗi lần cay_lan_cuon đổi).
+    in property <[NutCayGD]> cay;
+    in property <int> cay_chon: -1;
+    in property <int> cay_cuon;
+    in property <int> cay_lan_cuon;
+    // Deepest level among the tree rows: the indent step shrinks so that level still fits.
+    // Cấp sâu nhất trong các hàng cây: bước thụt lề co lại để cấp đó vẫn vừa.
+    in property <int> cay_cap_sau;
+    // Tree: open / close a row, switched to Tree mode, parent row, type-to-jump, drag hover.
+    // Cây: mở / đóng một hàng, vừa chuyển sang Cây, hàng cha, gõ để nhảy, rê khi kéo.
+    callback cay_mo(int);
+    // F2 on a tree row: rename box (GD.doi_ten_ngan 2, GD.doi_ten_hang = the row).
+    // F2 trên một hàng cây: ô đổi tên (GD.doi_ten_ngan 2, GD.doi_ten_hang = hàng).
+    callback cay_doi_ten(int);
+    callback cay_bat();
+    pure callback cay_cha(int) -> int;
+    callback cay_nhay(string, int) -> int;
+    callback cay_keo(int);
+    // ----- Windows 11-style context menu (src/menu_moi.rs) -----
+    // Shown, anchor point (logical px in the window), top icon row, body, open submenu (row of the body
+    // it belongs to, -1 none). Shift+right-click / "Show more options" open the classic Windows menu.
+    // ----- Bảng chọn chuột phải kiểu Windows 11 (src/menu_moi.rs) -----
+    // Đang hiện, điểm neo (px lô-gíc trong cửa sổ), hàng biểu tượng đầu, thân bảng, bảng con đang mở
+    // (thuộc hàng nào của thân, -1 không có). Shift+chuột phải / "Hiện thêm tuỳ chọn" mở bảng cổ điển.
+    in-out property <bool> menu_hien;
+    in property <length> menu_x;
+    in property <length> menu_y;
+    in property <[MucMenuGD]> menu_dau;
+    in property <[MucMenuGD]> menu_than;
+    in property <[MucMenuGD]> menu_con;
+    in-out property <int> menu_con_cua: -1;
+    callback menu_chon(string);
+    callback menu_mo_con(int);
+    // Next selectable row from `tu` in direction ±1 (body, or submenu when the bool is true).
+    // Hàng chọn được kế tiếp từ `tu` theo hướng ±1 (thân, hoặc bảng con khi bool là true).
+    pure callback menu_buoc(int, int, bool) -> int;
+    callback lenh_trang_chu(string);
     in-out property <string> viec_agent;
+    // Bottom notification with a button (e.g. "Undo"); empty means no button.
     // Thông báo ở đáy có nút (ví dụ "Hoàn tác"); trống là không có nút.
     in property <string> nut_thong_bao;
 
+    // ----- View layout of the active pane (loi::xem::kieu, see NganGD.kieu) -----
     // ----- Kiểu xem của ngăn đang hoạt động (loi::xem::kieu, xem NganGD.kieu) -----
     in property <int> kieu_xem: 0;
+    // Group by of the active pane: 0 none, 1 name, 2 date modified, 3 type, 4 size.
     // Nhóm theo của ngăn hoạt động: 0 không, 1 tên, 2 ngày sửa, 3 loại, 4 kích thước.
     in property <int> nhom_theo: 0;
+    // View ▸ Show: hidden items, file name extensions, item check boxes (saved in cai_dat.txt).
     // Xem ▸ Hiện: mục ẩn, đuôi tên tệp, ô đánh dấu (lưu ở cai_dat.txt).
     in property <bool> hien_an;
     in property <bool> hien_duoi: true;
     in property <bool> o_danh_dau;
+    // Display rows when grouped, Details columns (per pane width), all columns for choosing.
     // Dòng hiển thị khi có nhóm, cột của kiểu Chi tiết (theo bề rộng từng ngăn), mọi cột để chọn.
     in property <[DongGD]> dong_trai;
     in property <[DongGD]> dong_phai;
     in property <[CotGD]> cot_trai;
     in property <[CotGD]> cot_phai;
     in property <[CotChonGD]> cot_tat_ca;
+    // Step of the up / down and left / right keys in the active pane (0: left / right do not move).
     // Bước của phím lên / xuống và trái / phải ở ngăn hoạt động (0: trái / phải không dời).
     in property <int> buoc_doc: 1;
     in property <int> buoc_ngang: 0;
+    // Column count of the "Large icons" grid in the left pane (computed by the UI, used by up/down keys).
     // Số cột của lưới "Hình lớn" ở ngăn trái (giao diện tự tính, phím lên/xuống dùng).
     in-out property <int> so_cot_luoi: 1;
 
+    // ----- Whole-PC search -----
+    // The search box is in "Whole PC" mode (not filtering the open folder).
     // ----- Tìm cả máy -----
     // Ô tìm đang ở chế độ "Cả máy" (không phải lọc thư mục đang mở).
     in property <bool> tim_ca_may;
+    // The left pane is showing whole-PC search results.
     // Ngăn trái đang hiện kết quả tìm cả máy.
     in property <bool> dang_hien_tim;
     in property <NganGD> ngan_tim;
     in property <[HangTep]> hang_tim;
+    // Drives that can be indexed, and whether the settings sheet is open.
     // Các ổ đĩa có thể lập chỉ mục, và bảng cài đặt có đang mở không.
     in property <[OTimGD]> o_tim;
     in-out property <bool> hien_cai_dat_tim;
+    // Fast index status (elevated process, drive C:), empty when not yet queried.
     // Trạng thái chỉ mục nhanh (tiến trình quyền cao, ổ C:), trống khi chưa hỏi.
     in property <string> chi_muc_nhanh;
 
+    // ----- Rule sets (Agent pane) -----
     // ----- Bộ quy tắc (khung Agent) -----
     in property <bool> co_ke_hoach;
     in property <string> ten_ke_hoach;
@@ -259,110 +473,178 @@ export global GD {
     in property <string> ghi_chu_ke_hoach;
     in property <int> so_khong_chac;
     in property <int> so_xung_dot;
+    // Planning, running or undoing in the background.
     // Đang lập kế hoạch, đang làm hoặc đang hoàn tác ở nền.
     in property <string> viec_quy_tac;
+    // Confirmation dialog before running (drawn in Slint, not a Windows dialog).
     // Hộp xác nhận trước khi làm (vẽ bằng Slint, không phải hộp thoại Windows).
     in-out property <bool> hien_xac_nhan;
     in property <string> cau_xac_nhan;
+    // The previous run (read from the saved log) can still be undone: description text, empty means none.
     // Lần làm trước (đọc từ nhật ký đã lưu) còn hoàn tác được: câu mô tả, trống là không có.
     in property <string> lan_lam_truoc;
 
+    // ----- Large agent (Claude Code / Antigravity, src/agent_gd.rs) -----
+    // Phase: 0 off, 1 no session yet, 2 opening session, 3 ready, 4 thinking, 5 error.
     // ----- Agent lớn (Claude Code / Antigravity, src/agent_gd.rs) -----
     // Pha: 0 tắt, 1 chưa mở phiên, 2 đang mở phiên, 3 sẵn sàng, 4 đang nghĩ, 5 lỗi.
     in property <int> agent_pha;
+    // Name of the runtime in use ("Claude Code", "Antigravity"); empty when off.
     // Tên nơi chạy đang dùng ("Claude Code", "Antigravity"); trống khi tắt.
     in property <string> agent_ten;
+    // Status line ("Thinking… 3 seconds", "Ready"...).
     // Dòng trạng thái ("Đang nghĩ… 3 giây", "Sẵn sàng"...).
     in property <string> agent_trang_thai;
+    // Error reason or reason it is off, in plain words.
     // Lý do lỗi hoặc lý do đang tắt, nói bằng lời thường.
     in property <string> agent_loi;
+    // The agent's reply and the rejected steps (with reasons); empty means none.
     // Lời trả lời của agent và các bước bị loại (kèm lý do); trống là không có.
     in-out property <string> agent_tra_loi;
     in-out property <string> agent_bi_loai;
+    // Settings › Agent: 0 Claude Code, 1 Antigravity, 2 Off; thorough mode; preopen at startup.
     // Cài đặt › Agent: 0 Claude Code, 1 Antigravity, 2 Tắt; mức Kỹ; mở sẵn khi khởi động.
     in property <int> agent_chon: 2;
     in property <bool> agent_ky;
     in property <bool> agent_mo_san;
+    // Whether the program was found on the machine (for the note in Settings).
     // Tìm thấy chương trình trên máy không (để ghi chú trong Cài đặt).
     in property <bool> agent_co_claude;
     in property <bool> agent_co_agy;
 
+    // ----- Toolbar commands -----
+    // The active pane has a selected item (Cut, Copy, Rename, Delete are available).
     // ----- Lệnh thanh công cụ -----
     // Ngăn hoạt động có mục đang chọn (Cắt, Chép, Đổi tên, Xoá dùng được).
     in property <bool> co_chon;
+    // The clipboard holds files (Paste is available).
     // Bảng tạm có tệp (Dán dùng được).
     in property <bool> co_dan;
+    // There is something to undo (Ctrl+Z), with a description for the tooltip.
     // Có việc hoàn tác được (Ctrl+Z), kèm câu mô tả cho tooltip.
     in property <bool> co_hoan_tac;
     in property <string> mo_ta_hoan_tac;
+    // "New" and "Sort" menus (drawn inside the window, clicking outside closes them).
     // Bảng chọn "Mới" và "Sắp xếp" (vẽ trong cửa sổ, bấm ra ngoài thì đóng).
     in-out property <bool> hien_moi;
     in-out property <bool> hien_sap_xep;
+    // In-place rename: pane and row being renamed (-1 means none), text being typed, byte position of the end
+    // of the name part (excluding the extension) for preselection.
     // Đổi tên tại hàng: ngăn và hàng đang đổi (-1 là không), chữ đang gõ, vị trí byte cuối
     // phần tên (không gồm đuôi) để chọn sẵn.
     in-out property <int> doi_ten_ngan: -1;
     in-out property <int> doi_ten_hang: -1;
     in-out property <string> doi_ten_chu;
     in property <int> doi_ten_cuoi;
+    // Shared confirmation dialog: title, button text, danger-style button (permanent delete).
     // Hộp xác nhận dùng chung: tiêu đề, chữ nút, nút kiểu nguy (xoá vĩnh viễn).
     in property <string> tieu_de_xac_nhan: @tr("Run this plan?");
     in property <string> nut_xac_nhan: @tr("Run");
     in property <bool> xac_nhan_nguy;
+    // Background copy/move job: progress 0..1 (negative hides the bar), whether it can be cancelled.
     // Việc chép/chuyển đang chạy ở nền: tiến độ 0..1 (âm là không hiện thanh), huỷ được không.
     in property <float> tien_do: -1;
     in property <bool> co_the_huy;
+    // Pause / resume the running job; "Details" sheet (items, bytes, speed, remaining; one fact per line).
     // Tạm dừng / tiếp tục việc đang chạy; bảng "Chi tiết" (mục, byte, tốc độ, còn lại; mỗi dòng một ý).
     in property <bool> dang_tam_dung;
     in property <string> chi_tiet_viec;
     in-out property <bool> hien_chi_tiet_viec;
     callback tam_dung_viec();
+    // Redo (Ctrl+Y) of the last undo, with a description for the tooltip.
     // Làm lại (Ctrl+Y) lần vừa hoàn tác, kèm câu mô tả cho tooltip.
     in property <bool> co_lam_lai;
     in property <string> mo_ta_lam_lai;
+    // Name conflict dialog (src/trung_ten.rs): 0 hidden, 1 three-choice dialog, 2 "Let me decide for each file" list.
     // Hộp trùng tên (src/trung_ten.rs): 0 ẩn, 1 hộp ba lựa chọn, 2 danh sách "Để tôi chọn từng tệp".
     in-out property <int> hien_trung_ten;
     in property <string> trung_ten_tieu_de;
     in property <string> trung_ten_cau;
+    // Conflicts remaining after the current one (the "Do this for the next N conflicts" checkbox).
     // Số chỗ trùng còn lại sau chỗ đang hỏi (ô "Làm tương tự cho N xung đột còn lại").
     in property <int> trung_ten_con_lai;
     in-out property <bool> trung_ten_tuong_tu: true;
     in property <[TrungTenGD]> trung_ten_ds;
     in property <string> trung_ten_tu;
     in property <string> trung_ten_vao;
+    // 0 replace, 1 skip, 2 let me decide for each file.
     // 0 thay, 1 bỏ qua, 2 để tôi chọn từng tệp.
     callback giai_trung_ten(int);
+    // Checkbox in the list: row (-1 whole column), whether on the incoming-file side, value.
     // Ô đánh dấu ở danh sách: hàng (-1 cả cột), bên tệp mang tới không, giá trị.
     callback doi_giu_trung_ten(int, bool, bool);
     callback xong_trung_ten();
     callback huy_trung_ten();
+    // "New ▸": Windows file types registered in ShellNew (Word, Excel, ZIP...), after the four fixed items.
     // "Mới ▸": các loại tệp Windows đăng ký ở ShellNew (Word, Excel, ZIP...), sau bốn mục cố định.
     in property <[MucMoiGD]> loai_moi;
     callback tao_moi_loai(int);
+    // Drag and drop (src/keo_tha.rs): Rust sets 1 (row, shortcut, tab) or 2 (whole pane) while probing
+    // the pointer position; the probe area reports back via keo_qua(kind 0 row / 1 shortcut / 2 tab / 3 pane, pane or
+    // tab position, row, path).
     // Kéo thả (src/keo_tha.rs): Rust đặt 1 (hàng, lối tắt, tab) hoặc 2 (cả ngăn) trong lúc dò
     // chỗ con trỏ; vùng dò báo về bằng keo_qua(loại 0 hàng / 1 lối tắt / 2 tab / 3 ngăn, ngăn hay
     // vị trí tab, hàng, đường dẫn).
     in property <int> keo_do;
     callback keo_qua(int, int, int, string);
 
+    // ----- Settings (gear button at the right end of the command bar) -----
     // ----- Cài đặt (nút bánh răng ở góc phải thanh lệnh) -----
     in-out property <bool> hien_cai_dat;
+    // Settings page (tab "::{…settings}", ui/trang_cai_dat.slint): always show icons instead of thumbnails,
+    // the tree expands to the open folder, default layout (loi::xem::kieu), Explorer's Home switches
+    // (Recent files, Frequent folders, Office.com files).
+    // Trang Cài đặt (tab "::{…settings}", ui/trang_cai_dat.slint): luôn hiện biểu tượng thay hình thu nhỏ,
+    // cây tự mở tới thư mục đang mở, bố cục mặc định (loi::xem::kieu), công tắc Trang chủ của Explorer
+    // (tệp gần đây, thư mục hay dùng, tệp Office.com).
+    in property <bool> chi_bieu_tuong;
+    in property <bool> cay_mo_rong: true;
+    // Libraries in the navigation pane (Settings, default off like File Explorer).
+    // Thư viện ở ngăn điều hướng (Cài đặt, mặc định tắt như File Explorer).
+    in property <bool> hien_thu_vien: false;
+    in property <int> kieu_mac_dinh;
+    in property <bool> tc_gan_day: true;
+    in property <bool> tc_hay_dung: true;
+    in property <bool> tc_office: true;
+    // Opens (or switches to) the Settings tab.
+    // Mở (hoặc chuyển tới) tab Cài đặt.
+    callback mo_trang_cai_dat();
+    // Selected group and search text of the Settings page (kept while switching tabs).
+    // Nhóm đang chọn và chữ tìm của trang Cài đặt (giữ khi chuyển tab).
+    in-out property <int> nhom_cai_dat: 0;
+    in-out property <string> tim_cai_dat;
+    // Settings page commands: "dat_lai_kieu_xem", "dat_lai_bo_cuc", "mo_du_lieu", "trang_chu:<command>".
+    // Lệnh của trang Cài đặt: "dat_lai_kieu_xem", "dat_lai_bo_cuc", "mo_du_lieu", "trang_chu:<lệnh>".
+    callback lenh_cai_dat(string);
+    // Whether a setting's text matches the page search (case and diacritics ignored).
+    // Chữ của một cài đặt có khớp ô tìm của trang không (bỏ qua hoa thường và dấu).
+    pure callback cai_dat_khop(string, string) -> bool;
+    // Accent color: false follows Windows, true EHD blue.
     // Màu nhấn: false theo Windows, true xanh EHD.
     in property <bool> nhan_ehd;
+    // Opening a new folder (second launch of the app): false new tab in the open window, true new window.
     // Mở thư mục mới (lần mở thứ hai của ứng dụng): false tab mới trong cửa sổ đang mở, true cửa sổ mới.
     in property <bool> mo_cua_so_moi;
+    // "Open folders with File Manager" instead of File Explorer (HKCU registry, crate tich_hop):
+    // whether on; whether it can be toggled (only builds installed by the installer).
     // "Mở thư mục bằng Quản lý tệp" thay File Explorer (registry HKCU, crate tich_hop):
     // đang bật; bật / tắt được không (chỉ bản đã cài bằng bộ cài).
     in property <bool> mo_thu_muc_bat;
     in property <bool> mo_thu_muc_duoc;
+    // Win+E note depending on the Windows build (empty if Windows still honors the Win+E key).
     // Ghi chú Win+E theo bản Windows (trống nếu Windows còn nghe khoá Win+E).
     in property <string> ghi_chu_win_e;
+    // How many items are selected in the active pane.
     // Ngăn hoạt động có bao nhiêu mục đang chọn.
     in property <int> so_chon;
+    // Exactly one real folder is selected (can be pinned / unpinned to Quick access), and whether it is pinned.
     // Đúng một thư mục thật đang chọn (ghim / bỏ ghim vào Truy cập nhanh được), và nó đã ghim chưa.
     in property <bool> ghim_duoc;
     in property <bool> da_ghim;
+    // The selected item lives somewhere other than the open folder (search results, Home): "Open file location".
     // Mục đang chọn nằm ở nơi khác thư mục đang mở (kết quả tìm, Trang chủ): "Mở vị trí tệp".
     in property <bool> mo_vi_tri_duoc;
+    // "Open the app at" setting: false Home, true This PC.
     // Cài đặt "Mở ứng dụng tại": false Trang chủ, true Máy này.
     in property <bool> mo_tai_may_nay;
     // Language setting: 0 Auto (follow Windows), 1 English, 2 Vietnamese.
@@ -375,14 +657,18 @@ export global GD {
     // Phiên bản ứng dụng ghi ở mục Giới thiệu (lấy từ Cargo.toml).
     in property <string> phien_ban;
 
+    // ----- Window state (set by Rust from Windows messages) -----
     // ----- Trạng thái cửa sổ (Rust đặt theo thông điệp của Windows) -----
     in property <bool> phong_to;
     in property <bool> cua_so_hoat_dong: true;
+    // Hover and press on the maximize button while Windows owns that button area (to show
+    // the Windows 11 snap layouts flyout).
     // Rê chuột và nhấn nút phóng to khi Windows giữ vùng nút đó (để hiện
     // bảng bố cục bám cạnh của Windows 11).
     in property <bool> nut_giua_ro;
     in property <bool> nut_giua_nhan;
 
+    // ----- Callbacks into Rust -----
     // ----- Lời gọi về Rust -----
     callback them_tab();
     callback dong_tab(int);
@@ -395,16 +681,21 @@ export global GD {
     callback di_toi(string);
     callback dat_loc(string);
     callback mo_loi_tat(string);
+    // Selected item (search results, Home item): go to its containing folder with it preselected.
     // Mục đang chọn (kết quả tìm, mục của Trang chủ): tới thư mục chứa nó và chọn sẵn.
     callback mo_vi_tri();
+    // Pin / unpin the selected folder to Windows Quick access.
     // Ghim / bỏ ghim thư mục đang chọn vào Truy cập nhanh của Windows.
     callback doi_ghim();
     callback bam_cot(int, int);
     callback chon_hang(int, int);
+    // Click on a row: pane, row, Ctrl held, Shift held.
     // Bấm chuột vào hàng: ngăn, hàng, có giữ Ctrl, có giữ Shift.
     callback bam_hang(int, int, bool, bool);
+    // Ctrl+A: select every visible item in the active pane.
     // Ctrl+A: chọn mọi mục đang hiện của ngăn hoạt động.
     callback chon_het();
+    // Shift + arrow / Home / End / PageUp / PageDown: extend the selection.
     // Shift + mũi tên / Home / End / PageUp / PageDown: mở rộng vùng chọn.
     callback doi_chon_mo_rong(int);
     callback mo_hang(int, int);
@@ -415,53 +706,82 @@ export global GD {
     callback bat_tat_chia_doi();
     callback doi_cho_hai_ngan();
     callback sang_ben_kia(bool);
+    // Agent pane button (prototype, not wired yet): the argument is the action name.
     // Nút của khung agent (bản chạy thử chưa nối): tham số là tên việc.
     callback chua_noi(string);
+    // Toolbar and shortcut commands: "cat", "chep", "dan", "doi_ten", "xoa",
+    // "xoa_vinh_vien", "duong_dan" (copy path), "hoan_tac".
     // Lệnh của thanh công cụ và phím tắt: "cat", "chep", "dan", "doi_ten", "xoa",
     // "xoa_vinh_vien", "duong_dan" (sao chép đường dẫn), "hoan_tac".
     callback lenh(string);
+    // New: 0 folder, 1 .txt file, 2 .md file, 3 .csv file.
     // Mới: 0 thư mục, 1 tệp .txt, 2 tệp .md, 3 tệp .csv.
     callback tao_moi(int);
+    // Sort: column (0 name, 1 date modified, 2 type, 3 size), descending or not.
     // Sắp xếp: cột (0 tên, 1 ngày sửa, 2 loại, 3 kích thước), giảm dần không.
     callback dat_sap_xep(int, bool);
+    // In-place rename: Enter (or leaving the box) confirms, Esc cancels; each keystroke filters forbidden characters.
     // Đổi tên tại hàng: Enter (hoặc rời ô) thì xác nhận, Esc thì huỷ; mỗi lần gõ thì lọc ký tự cấm.
     callback xac_nhan_doi_ten(string);
     callback huy_doi_ten();
     callback loc_ten(string) -> string;
+    // Cancel the running copy/move.
     // Huỷ việc chép/chuyển đang chạy.
     callback huy_viec();
     callback khoi_phuc_dia_chi();
+    // Change the active pane's view layout (loi::xem::kieu); remembered for the open folder.
     // Đổi kiểu xem của ngăn hoạt động (loi::xem::kieu); nhớ cho thư mục đang mở.
     callback doi_kieu_xem(int);
+    // ----- View, selection (src/xem_gd.rs) -----
+    // Group by (numbers as in nhom_theo); collapse / expand a group (pane, group index).
     // ----- Xem, chọn (src/xem_gd.rs) -----
     // Nhóm theo (số như nhom_theo); thu gọn / mở một nhóm (ngăn, chỉ số nhóm).
     callback dat_nhom(int);
     callback bat_tat_nhom(int, int);
+    // View ▸ Show: "an", "duoi", "o_danh_dau".
     // Xem ▸ Hiện: "an", "duoi", "o_danh_dau".
     callback bat_tat_hien(string);
+    // 0 select all, 1 select none, 2 invert selection.
     // 0 chọn tất cả, 1 bỏ chọn, 2 đảo chọn.
     callback lenh_chon(int);
+    // Ctrl+Space: toggle the current row in the selection.
     // Ctrl+Space: thêm / bỏ hàng đang trỏ.
     callback dao_chon_tro();
+    // Type to jump to an item (returns true when the key was used); Ctrl+Shift+1…8 (the key's character).
     // Gõ chữ để nhảy tới mục (trả true khi đã dùng phím); Ctrl+Shift+1…8 (chữ của phím).
     callback go_nhanh(string) -> bool;
     callback phim_xem(string) -> bool;
+    // A pane reports its grid column count, rows per column (List layout) and its width.
     // Ngăn báo số cột lưới, số hàng mỗi cột (kiểu Danh sách) và bề rộng của nó.
     callback bao_luoi(int, int, int, length);
+    // Details column: resize (id, width), mouse release (save), toggle, move (id, -1 / +1), size to fit.
     // Cột Chi tiết: kéo giãn (mã, bề rộng), thả chuột (lưu), bật / tắt, dời (mã, -1 / +1), vừa nội dung.
     callback doi_rong_cot(int, length);
     callback xong_rong_cot();
     callback bat_tat_cot(int);
     callback doi_cho_cot(int, int);
     callback vua_cot();
+    // Dragging a header cell to reorder (like File Explorer): the column being dragged (-1: none), the
+    // pointer's x in the window, and the drop target (column id × 2, + 1 = after it; -1: none).
+    // Released: tha_cot(column dragged, drop target).
+    // Kéo ô tiêu đề để đổi chỗ cột (như File Explorer): cột đang kéo (-1: không), x của con trỏ trong
+    // cửa sổ, và đích thả (mã cột × 2, + 1 = sau nó; -1: không). Thả: tha_cot(cột đang kéo, đích).
+    in-out property <int> keo_cot: -1;
+    in-out property <length> keo_cot_x;
+    in-out property <int> keo_cot_den: -1;
+    callback tha_cot(int, int);
+    // Search: switch between Folder / Whole PC mode; toggle a drive in the search settings.
     // Tìm: đổi chế độ Thư mục / Cả máy; bật tắt một ổ trong cài đặt tìm.
     callback doi_che_do_tim();
     callback bat_tat_o_tim(int);
+    // Rule sets: 0 normalize names, 1 sync names, 2 clean up junk.
     // Bộ quy tắc: 0 chuẩn hoá tên, 1 đồng bộ tên, 2 dọn rác.
     callback chay_quy_tac(int);
+    // Command box: Enter / send button tries the rules first, then the large agent; Ctrl+Enter asks the large agent directly.
     // Ô ra lệnh: Enter / nút gửi thử quy tắc trước rồi mới tới agent lớn; Ctrl+Enter hỏi thẳng agent lớn.
     callback gui_agent(string);
     callback hoi_agent(string);
+    // Preopen the large agent session (open the Agent section, click the command box); Stop the thinking turn; Retry after an error.
     // Mở sẵn phiên agent lớn (mở mục Agent, bấm vào ô ra lệnh); Dừng lượt đang nghĩ; Thử lại sau lỗi.
     callback mo_san_agent();
     callback dung_agent();
@@ -471,30 +791,42 @@ export global GD {
     callback lam_ke_hoach();
     callback xac_nhan_lam();
     callback hoan_tac();
+    // Clicking the button on the bottom notification.
     // Bấm nút trên thông báo ở đáy.
     callback bam_nut_thong_bao();
+    // Window draws its own frame.
     // Cửa sổ tự vẽ khung.
     callback keo_cua_so();
+    // Direction: 0 left, 1 right, 2 top, 3 bottom, 4 top-left, 5 top-right, 6 bottom-left, 7 bottom-right.
     // Hướng: 0 trái, 1 phải, 2 trên, 3 dưới, 4 trên trái, 5 trên phải, 6 dưới trái, 7 dưới phải.
     callback doi_kich(int);
     callback thu_nho();
     callback phong_to_khoi_phuc();
     callback dong_cua_so();
+    // Ctrl+N: open a new window at the open folder.
     // Ctrl+N: mở một cửa sổ mới ở thư mục đang mở.
     callback cua_so_moi();
+    // Settings sheet: key ("chat_lieu", "mat_do", "vien_chon", "mau_nhan", "mo_thu_muc_moi",
+    // "mo_thu_muc", "mo_tai", "agent_lon", "agent_muc", "agent_mo_san") and value.
     // Bảng Cài đặt: khoá ("chat_lieu", "mat_do", "vien_chon", "mau_nhan", "mo_thu_muc_moi",
     // "mo_thu_muc", "mo_tai", "agent_lon", "agent_muc", "agent_mo_san") và giá trị.
     callback doi_cai_dat(string, int);
+    // Light / dark mode actually changed (so Rust switches the backdrop accordingly).
     // Chế độ sáng / tối thật sự đổi (để Rust đổi backdrop theo).
     callback doi_toi(bool);
 
+    // ----- Context menu (src/menu_phai.rs) -----
+    // Right mouse release on a list pane: pane, row (-1 means empty space).
     // ----- Bảng chọn chuột phải (src/menu_phai.rs) -----
     // Nhả chuột phải trên ngăn danh sách: ngăn, hàng (-1 là chỗ trống).
     callback menu_phai(int, int);
+    // Shift+F10 / Menu key: increment this; the active pane computes the coordinates of the current
+    // row then calls menu_phai_phim(pane, row, x, y) (window coordinates).
     // Shift+F10 / phím Menu: tăng số này; ngăn đang hoạt động tính toạ độ hàng đang
     // trỏ rồi gọi menu_phai_phim(ngăn, hàng, x, y) (toạ độ trong cửa sổ).
     in-out property <int> menu_phim;
     callback menu_phai_phim(int, int, length, length);
+    // Right-click on a navigation pane shortcut (path), on a tab (position).
     // Chuột phải trên lối tắt của ngăn điều hướng (đường dẫn), trên tab (vị trí).
     callback menu_loi_tat(string);
     callback menu_tab(int);

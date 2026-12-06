@@ -1,3 +1,10 @@
+// One file list pane. Layout follows NganGD.kieu (loi::xem::kieu): Details /
+// Compact (rows, with a column header row that can be resized and chosen), List (small
+// icons flowing in columns, horizontal scroll), Large / Medium / Small icons and Tiles (an evenly
+// stretched grid of tiles). With "Group by" on, draws from Rust's rows (GD.dong_trai / dong_phai):
+// a group header clickable to collapse, then the group's rows / tile rows. ListView only
+// builds the rows currently in view; each item's data is fetched from the Rust-side
+// model when needed. When split, the pane has a thin border; the active pane gets an accent border.
 // Một ngăn danh sách tệp. Bố cục theo NganGD.kieu (loi::xem::kieu): Chi tiết /
 // Gọn (hàng, có hàng tiêu đề cột kéo giãn và chọn được), Danh sách (biểu tượng
 // nhỏ chảy theo cột, cuộn ngang), Biểu tượng lớn / vừa / nhỏ và Ô (lưới ô giãn
@@ -12,9 +19,12 @@ import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NutBieuTuong } from "co_ban.slint";
 import { GD, HangTep, NganGD, DongGD, CotGD } from "trang_thai.slint";
 import { Cot, HangDanhSach, ODanhDau, OLuoi } from "hang_tep.slint";
-import { BangCot, ONho, OTieuDeCot, OTile, OVua, TieuDeNhom } from "o_xem.slint";
+import { BangCot, ONho, ONoiDung, OTieuDeCot, OTile, OVua, TieuDeNhom } from "o_xem.slint";
 import { TrangAo } from "trang_ao.slint";
+import { TrangCaiDat } from "trang_cai_dat.slint";
 
+// One tile for the grid layouts (large, medium, small, tiles) and for the List layout: picks
+// the right tile type for the layout, calls the pane's callbacks directly.
 // Một ô của các kiểu lưới (lớn, vừa, nhỏ, ô) và của kiểu Danh sách: chọn
 // đúng loại ô theo bố cục, gọi thẳng các lời gọi của ngăn.
 component OTheoKieu inherits Rectangle {
@@ -25,8 +35,10 @@ component OTheoKieu inherits Rectangle {
     in property <bool> la_tim;
     callback duoc_bam();
     property <bool> doi_ten: GD.doi_ten_ngan == root.so && GD.doi_ten_hang == root.chi_so && !root.la_tim;
-    if root.kieu == 2: OLuoi {
+    if root.kieu == 2 || root.kieu == 7: OLuoi {
         width: root.width;
+        height: root.kieu == 7 ? Token.cao_o_rat_lon : Token.cao_o_luoi;
+        co_hinh: root.kieu == 7 ? Token.co_hinh_rat_lon : Token.co_hinh_luoi;
         du_lieu: root.du_lieu;
         dang_chon: root.du_lieu.chon;
         dang_doi_ten: root.doi_ten;
@@ -39,6 +51,7 @@ component OTheoKieu inherits Rectangle {
             GD.bam_hang(root.so, root.chi_so, true, false);
             root.duoc_bam();
         }
+        // Double-click: the app detects it itself in GD.bam_hang (src/noi_day.rs, la_bam_dup).
         // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
         mo => { }
         bam_phai => {
@@ -60,6 +73,7 @@ component OTheoKieu inherits Rectangle {
             GD.bam_hang(root.so, root.chi_so, true, false);
             root.duoc_bam();
         }
+        // Double-click: the app detects it itself in GD.bam_hang (src/noi_day.rs, la_bam_dup).
         // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
         mo => { }
         bam_phai => {
@@ -81,6 +95,29 @@ component OTheoKieu inherits Rectangle {
             GD.bam_hang(root.so, root.chi_so, true, false);
             root.duoc_bam();
         }
+        // Double-click: the app detects it itself in GD.bam_hang (src/noi_day.rs, la_bam_dup).
+        // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
+        mo => { }
+        bam_phai => {
+            GD.menu_phai(root.so, root.chi_so);
+            root.duoc_bam();
+        }
+    }
+    if root.kieu == 8: ONoiDung {
+        width: root.width;
+        du_lieu: root.du_lieu;
+        dang_chon: root.du_lieu.chon;
+        dang_doi_ten: root.doi_ten;
+        o_danh_dau: GD.o_danh_dau;
+        bam(ctrl, shift) => {
+            GD.bam_hang(root.so, root.chi_so, ctrl, shift);
+            root.duoc_bam();
+        }
+        bam_o => {
+            GD.bam_hang(root.so, root.chi_so, true, false);
+            root.duoc_bam();
+        }
+        // Double-click: the app detects it itself in GD.bam_hang (src/noi_day.rs, la_bam_dup).
         // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
         mo => { }
         bam_phai => {
@@ -102,6 +139,7 @@ component OTheoKieu inherits Rectangle {
             GD.bam_hang(root.so, root.chi_so, true, false);
             root.duoc_bam();
         }
+        // Double-click: the app detects it itself in GD.bam_hang (src/noi_day.rs, la_bam_dup).
         // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
         mo => { }
         bam_phai => {
@@ -109,6 +147,7 @@ component OTheoKieu inherits Rectangle {
             root.duoc_bam();
         }
     }
+    // Drag and drop (src/keo_tha.rs): the probe area is only enabled while Rust probes the pointer position.
     // Kéo thả (src/keo_tha.rs): vùng dò chỉ bật trong lúc Rust dò chỗ con trỏ.
     TouchArea {
         enabled: GD.keo_do == 1;
@@ -121,38 +160,57 @@ component OTheoKieu inherits Rectangle {
 }
 
 export component NganDanhSach inherits Rectangle {
+    // 0 is the left pane, 1 the right pane.
     // 0 là ngăn trái, 1 là ngăn phải.
     in property <int> so;
     in property <NganGD> ngan;
     in property <[HangTep]> hang;
+    // Display rows when grouped, Details columns (Rust builds them to fit the pane width).
     // Dòng hiển thị khi có nhóm, cột của kiểu Chi tiết (Rust dựng theo bề rộng ngăn).
     in property <[DongGD]> dong;
     in property <[CotGD]> cot;
+    // Active pane when split: draw the accent border.
     // Ngăn đang hoạt động khi chia đôi: vẽ viền nhấn.
     in property <bool> nhan_vien;
+    // Show the pane header (up button, folder name) and border when split.
     // Hiện đầu ngăn (nút lên, tên thư mục) và viền khi chia đôi.
     in property <bool> co_dau;
+    // The user just clicked the pane: the window returns keyboard focus to the list.
     // Người dùng vừa bấm vào ngăn: cửa sổ đưa tiêu điểm bàn phím về danh sách.
     callback duoc_bam();
+    // Search results (whole machine, or within the folder and subfolders): add the Location column.
     // Kết quả tìm (cả máy, hoặc trong thư mục và thư mục con): thêm cột Vị trí.
-    property <bool> co_vi_tri: ngan.la_tim || ngan.tim_tm;
+    property <bool> co_vi_tri: ngan.la_tim || ngan.tim_tm || ngan.ao == 4;
+    // Layout actually drawn: whole-machine search results are always Details; Home, This PC have their own page.
     // Bố cục thật sự vẽ: kết quả tìm cả máy luôn là Chi tiết; Trang chủ, Máy này có trang riêng.
-    property <int> kieu: ngan.la_tim || ngan.ao != 0 ? 0 : ngan.kieu;
+    // The list itself is shown (a folder, or the Recycle Bin which is drawn as a Details list).
+    // Hiện chính danh sách (thư mục, hoặc Thùng rác được vẽ thành danh sách Chi tiết).
+    property <bool> la_ds: ngan.ao == 0 || ngan.ao == 4 || ngan.ao == 5 || ngan.ao == 6 || ngan.ao == 7;
+    property <int> kieu: ngan.la_tim || (ngan.ao != 0 && ngan.ao != 5 && ngan.ao != 6 && ngan.ao != 7) ? 0 : ngan.kieu;
     property <bool> kieu_hang: root.kieu == 0 || root.kieu == 1;
-    property <bool> co_nhom: ngan.co_nhom && !ngan.la_tim && ngan.ao == 0;
+    property <bool> co_nhom: ngan.co_nhom && !ngan.la_tim && root.la_ds;
+    // List layout (ungrouped): flows in columns, horizontal scroll. When grouped, drawn like small icons.
     // Kiểu Danh sách (không nhóm): chảy theo cột, cuộn ngang. Có nhóm thì vẽ như biểu tượng nhỏ.
-    property <bool> ds: root.kieu == 3 && !root.co_nhom && ngan.ao == 0;
+    property <bool> ds: root.kieu == 3 && !root.co_nhom && root.la_ds;
+    // The tile grid layouts.
     // Các kiểu lưới ô.
-    property <bool> luoi: !root.kieu_hang && !root.ds && ngan.ao == 0;
+    property <bool> luoi: !root.kieu_hang && !root.ds && root.la_ds;
+    // Height of one row in the row layouts (Compact: shorter).
     // Chiều cao một hàng của kiểu hàng (Gọn: thấp hơn).
     property <length> cao_dong: root.kieu == 1 ? Token.cao_hang_gon : Token.cao_hang;
-    property <length> rong_o_min: root.kieu == 2 ? Token.rong_o_luoi : root.kieu == 4 ? Token.rong_o_vua : root.kieu == 6 ? Token.rong_o_tile : Token.rong_o_nho;
-    property <length> cao_o: root.kieu == 2 ? Token.cao_o_luoi : root.kieu == 4 ? Token.cao_o_vua : root.kieu == 6 ? Token.cao_o_tile : Token.cao_hang;
     property <length> rong_luoi: root.width - 2 * (root.co_dau ? Token.khe : 0px) - 2 * Cot.le;
+    // Content: a single column across the whole width.
+    // Nội dung: một cột suốt bề ngang.
+    property <length> rong_o_min: root.kieu == 2 ? Token.rong_o_luoi : root.kieu == 4 ? Token.rong_o_vua : root.kieu == 6 ? Token.rong_o_tile
+        : root.kieu == 7 ? Token.rong_o_rat_lon : root.kieu == 8 ? max(Token.rong_o_tile, root.rong_luoi) : Token.rong_o_nho;
+    property <length> cao_o: root.kieu == 2 ? Token.cao_o_luoi : root.kieu == 4 ? Token.cao_o_vua : root.kieu == 6 ? Token.cao_o_tile
+        : root.kieu == 7 ? Token.cao_o_rat_lon : root.kieu == 8 ? Token.cao_o_noi_dung : Token.cao_hang;
     property <int> so_cot: max(1, floor(root.rong_luoi / root.rong_o_min));
+    // Actual width of a tile: the remaining horizontal space split evenly across the columns.
     // Bề rộng thật của một ô: chia đều phần ngang còn lại cho số cột.
     property <length> rong_o: max(root.rong_o_min, root.rong_luoi / root.so_cot);
     property <int> so_hang_luoi: ceil(hang.length / so_cot);
+    // List layout: rows per column, number of columns, first visible column (only visible columns are built by hand).
     // Kiểu Danh sách: số hàng mỗi cột, số cột, cột đầu đang thấy (dựng tay chỉ các cột trong tầm nhìn).
     property <int> so_hang_ds: max(1, floor(khung_ds.height / Token.cao_hang));
     property <int> so_cot_ds: ceil(hang.length / so_hang_ds);
@@ -162,9 +220,12 @@ export component NganDanhSach inherits Rectangle {
     property <int> chon_dong: ngan.chon_dong;
     property <string> duong_dan: ngan.duong_dan;
     property <length> le_cot: Cot.le + Token.k3;
+    // Column menu: where the header row was right-clicked.
     // Bảng chọn cột: chỗ bấm chuột phải trên hàng tiêu đề.
     property <length> x_bang_cot;
 
+    // Tells Rust the grid column count, the rows per column of the List layout and the pane width
+    // (Rust builds the group rows, the arrow-key step, the Details columns fitting the width).
     // Báo Rust số cột lưới, số hàng mỗi cột của kiểu Danh sách và bề rộng ngăn
     // (Rust dựng dòng nhóm, bước phím mũi tên, các cột Chi tiết vừa bề rộng).
     function bao() {
@@ -175,6 +236,7 @@ export component NganDanhSach inherits Rectangle {
     }
     changed so_cot => {
         self.bao();
+        // Up/down keys in the grid step by the pane's column count (kept for old code reading GD.so_cot_luoi).
         // Phím lên, xuống ở lưới đi theo số cột của ngăn (giữ cho mã cũ đọc GD.so_cot_luoi).
         if (root.so == GD.ngan_hoat_dong) {
             GD.so_cot_luoi = root.luoi ? root.so_cot : 1;
@@ -193,6 +255,7 @@ export component NganDanhSach inherits Rectangle {
         self.bao();
     }
 
+    // Scroll so the current row is fully in view (when selecting by keyboard, typing to jump).
     // Cuộn để hàng đang trỏ nằm trọn trong tầm nhìn (khi chọn bằng bàn phím, gõ chữ để nhảy).
     function dam_bao_thay() {
         if (root.hang_chon < 0) {
@@ -234,6 +297,7 @@ export component NganDanhSach inherits Rectangle {
     changed chon_dong => {
         self.dam_bao_thay();
     }
+    // Moving to another folder returns to the top of the list.
     // Sang thư mục khác thì về đầu danh sách.
     changed duong_dan => {
         khung.content-y = 0;
@@ -241,6 +305,8 @@ export component NganDanhSach inherits Rectangle {
         khung_nhom.content-y = 0;
         khung_ds.content-x = 0;
     }
+    // Shift+F10 / Menu key (GD.menu_phim increments): the active pane opens the context
+    // menu at the current row (if in view), or at the top corner of the list if there is none.
     // Shift+F10 / phím Menu (GD.menu_phim tăng): ngăn đang hoạt động mở bảng chọn chuột
     // phải ở hàng đang trỏ (trong tầm nhìn), không có hàng thì ở góc trên danh sách.
     property <int> menu_phim: GD.menu_phim;
@@ -264,15 +330,18 @@ export component NganDanhSach inherits Rectangle {
                 khung.absolute-position.y + clamp(khung.content-y + (root.hang_chon + 1) * root.cao_dong, 0px, khung.visible-height));
         }
     }
+    // Same preferred width so both panes share space evenly when split.
     // Cùng bề rộng mong muốn để hai ngăn chia đều chỗ khi chia đôi.
     preferred-width: Token.rong_ngan_ds;
     min-width: Token.rong_ngan_ds_min;
     border-radius: Token.bo_the;
+    // Split: the right pane gets a light accent tint and an accent-blended border to differ from the left pane.
     // Chia đôi: ngăn phải phủ nhẹ màu nhấn và viền pha nhấn để khác ngăn trái.
     background: co_dau && so == 1 ? Token.nen_ngan_phai : Token.mat_ngan;
     border-width: !co_dau ? 0px : nhan_vien ? Token.vien_chon : Token.net;
     border-color: nhan_vien ? Token.nhan : so == 1 ? Token.vien_ngan_phai : Token.vien;
 
+    // Clicking empty space in the pane also activates it.
     // Bấm vào chỗ trống của ngăn cũng làm ngăn hoạt động.
     TouchArea {
         pointer-event(su_kien) => {
@@ -280,6 +349,7 @@ export component NganDanhSach inherits Rectangle {
                 GD.kich_hoat_ngan(root.so);
                 root.duoc_bam();
             }
+            // Right-click on empty space: the folder's background context menu.
             // Chuột phải vào chỗ trống: bảng chọn nền của thư mục.
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 GD.menu_phai(root.so, -1);
@@ -291,6 +361,7 @@ export component NganDanhSach inherits Rectangle {
         padding: root.co_dau ? Token.khe : 0px;
         padding-bottom: Token.k1;
 
+        // Pane header (only when split): up button and folder name.
         // Đầu ngăn (chỉ khi chia đôi): nút lên và tên thư mục.
         if root.co_dau: HorizontalLayout {
             height: Token.cao_dieu_huong - Token.k2;
@@ -335,11 +406,14 @@ export component NganDanhSach inherits Rectangle {
             }
         }
 
+        // Column header row (only in Details / Compact): click to sort, drag a divider
+        // to resize a column, right-click to choose columns. Grid layouts only leave a small gap.
         // Hàng tiêu đề cột (chỉ ở kiểu Chi tiết / Gọn): bấm để sắp xếp, kéo vạch ngăn
         // để giãn cột, chuột phải để chọn cột. Các kiểu lưới chỉ chừa một khe nhỏ.
         tieu_de := Rectangle {
-            height: root.ngan.ao != 0 ? 0px : root.kieu_hang ? Token.cao_hang : Token.k1;
-            visible: root.kieu_hang && root.ngan.ao == 0;
+            height: !root.la_ds ? 0px : root.kieu_hang ? Token.cao_hang : Token.k1;
+            visible: root.kieu_hang && root.la_ds;
+            // Right-clicking the empty part of the header row also opens the column menu.
             // Chuột phải vào phần trống của hàng tiêu đề cũng mở bảng chọn cột.
             TouchArea {
                 pointer-event(su_kien) => {
@@ -356,6 +430,7 @@ export component NganDanhSach inherits Rectangle {
                 padding-left: root.le_cot;
                 padding-right: root.le_cot;
                 spacing: Cot.cach;
+                // Checkbox in the header row: select all / deselect all.
                 // Ô đánh dấu ở hàng tiêu đề: chọn hết / bỏ chọn hết.
                 if GD.o_danh_dau: ODanhDau {
                     bat: root.ngan.chon_het && root.ngan.so_hang > 0;
@@ -373,6 +448,7 @@ export component NganDanhSach inherits Rectangle {
                 OTieuDeCot {
                     horizontal-stretch: 1;
                     ten: @tr("Name");
+                    ma: 0;
                     dang_xep: root.ngan.cot == 0;
                     giam: root.ngan.giam;
                     bam => {
@@ -389,9 +465,12 @@ export component NganDanhSach inherits Rectangle {
                     ten: c.ten;
                     canh_phai: c.phai;
                     keo_duoc: true;
+                    ma: c.ma;
+                    doi_cho_duoc: true;
                     dang_xep: root.ngan.cot == c.ma;
                     giam: root.ngan.giam;
                     bam => {
+                        // The Location column is not sortable.
                         // Cột Vị trí không sắp xếp được.
                         if (c.ma <= 5) {
                             GD.bam_cot(root.so, c.ma);
@@ -414,16 +493,20 @@ export component NganDanhSach inherits Rectangle {
                 x: root.x_bang_cot;
                 y: parent.height;
                 close-policy: close-on-click-outside;
-                BangCot { }
+                BangCot {
+                    cao_toi_da: max(Token.cao_nut * 4, root.height - parent.y - Token.k2);
+                }
             }
         }
 
+        // List area.
         // Vùng danh sách.
         vung_ds := Rectangle {
             vertical-stretch: 1;
+            // Details / Compact, ungrouped.
             // Chi tiết / Gọn, không nhóm.
             khung := ListView {
-                visible: root.kieu_hang && !root.co_nhom && root.ngan.ao == 0;
+                visible: root.kieu_hang && !root.co_nhom && root.la_ds;
                 for dong[i] in (root.kieu_hang && !root.co_nhom ? root.hang : []): HangDanhSach {
                     height: root.cao_dong;
                     du_lieu: dong;
@@ -441,6 +524,7 @@ export component NganDanhSach inherits Rectangle {
                         GD.bam_hang(root.so, i, true, false);
                         root.duoc_bam();
                     }
+                    // Double-click: the app detects it itself in GD.bam_hang (src/noi_day.rs, la_bam_dup).
                     // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
                     mo => { }
                     bam_phai => {
@@ -458,6 +542,7 @@ export component NganDanhSach inherits Rectangle {
                 }
             }
 
+            // Tile grid (large, medium, small, tiles), ungrouped: virtualized by tile row.
             // Lưới ô (lớn, vừa, nhỏ, ô), không nhóm: ảo hoá theo dòng ô.
             khung_luoi := ListView {
                 visible: root.luoi && !root.co_nhom;
@@ -466,6 +551,7 @@ export component NganDanhSach inherits Rectangle {
                     padding-left: Cot.le;
                     padding-right: Cot.le;
                     alignment: start;
+                    // Columns stretch evenly across the full width (no gap on the right).
                     // Các cột giãn đều cho hết bề ngang (không hở bên phải).
                     for cot_luoi[c] in root.so_cot: Rectangle {
                         width: root.rong_o;
@@ -485,6 +571,7 @@ export component NganDanhSach inherits Rectangle {
                 }
             }
 
+            // Grouped: group headers and the group's rows / tile rows, following the rows Rust builds.
             // Có nhóm: tiêu đề nhóm và các hàng / dòng ô của nhóm, theo dòng Rust dựng.
             khung_nhom := ListView {
                 visible: root.co_nhom;
@@ -518,6 +605,7 @@ export component NganDanhSach inherits Rectangle {
                             GD.bam_hang(root.so, d.dau, true, false);
                             root.duoc_bam();
                         }
+                        // Double-click: the app detects it itself in GD.bam_hang (src/noi_day.rs, la_bam_dup).
                         // Bấm đúp: ứng dụng tự nhận ở GD.bam_hang (src/noi_day.rs, la_bam_dup).
                         mo => { }
                         bam_phai => {
@@ -553,6 +641,8 @@ export component NganDanhSach inherits Rectangle {
                 }
             }
 
+            // List layout: columns of small icons, horizontal scroll (the mouse wheel also scrolls horizontally).
+            // Only the visible columns are built.
             // Kiểu Danh sách: các cột biểu tượng nhỏ, cuộn ngang (lăn chuột cũng cuộn ngang).
             // Chỉ dựng các cột đang thấy.
             khung_ds := Flickable {
@@ -588,8 +678,9 @@ export component NganDanhSach inherits Rectangle {
                 }
             }
 
+            // Home, This PC.
             // Trang chủ, Máy này.
-            if root.ngan.ao != 0: TrangAo {
+            if root.ngan.ao == 1 || root.ngan.ao == 2: TrangAo {
                 so: root.so;
                 ngan: root.ngan;
                 hang: root.hang;
@@ -599,6 +690,11 @@ export component NganDanhSach inherits Rectangle {
                 }
             }
 
+            // Settings page (tab "::{…settings}").
+            // Trang Cài đặt (tab "::{…settings}").
+            if root.ngan.ao == 3: TrangCaiDat { }
+
+            // Error line: the folder cannot be opened.
             // Dòng báo lỗi: thư mục không mở được.
             if root.ngan.loi != "": HorizontalLayout {
                 x: root.le_cot;
@@ -620,7 +716,7 @@ export component NganDanhSach inherits Rectangle {
                     horizontal-stretch: 1;
                 }
             }
-            if root.ngan.loi == "" && root.ngan.so_hang == 0 && !root.co_nhom && root.ngan.ao == 0: Text {
+            if root.ngan.loi == "" && root.ngan.so_hang == 0 && !root.co_nhom && root.la_ds: Text {
                 x: root.le_cot;
                 y: Token.k2;
                 width: parent.width - 2 * root.le_cot;
@@ -634,6 +730,7 @@ export component NganDanhSach inherits Rectangle {
         }
     }
 
+    // Drag and drop, second probe pass: if no row is hit, the whole pane is the target (the open folder).
     // Kéo thả, lượt dò thứ hai: không trúng hàng nào thì cả ngăn là đích (thư mục đang mở).
     TouchArea {
         enabled: GD.keo_do == 2;

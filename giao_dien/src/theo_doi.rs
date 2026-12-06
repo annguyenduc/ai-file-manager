@@ -1,3 +1,13 @@
+//! Auto-refresh: watches the open folder of each visible pane with
+//! `ReadDirectoryChangesW` (overlapped, one background thread per folder). A burst of
+//! changes (extracting, copying many files) is coalesced: wait for [`LANG_MS`] of quiet
+//! before reporting, but never more than [`TOI_DA_MS`] after the first change, so the
+//! list still advances gradually during a long write. Reports to the UI thread
+//! by pane id; the UI re-lists silently, keeping the selection and scroll position.
+//!
+//! The list of folders to watch is recomputed by `dieu_khien::dong_bo` each time
+//! (the visible real-folder panes); [`cap_nhat`] compares with the previous one, stops
+//! threads no longer needed (moved to another folder, tab closed, split turned off) and starts new ones.
 //! Tự làm mới: theo dõi thư mục đang mở của mỗi ngăn đang hiện bằng
 //! `ReadDirectoryChangesW` (overlapped, một luồng nền mỗi thư mục). Một đợt
 //! thay đổi dồn dập (giải nén, chép nhiều tệp) gộp lại: chờ yên [`LANG_MS`]
@@ -15,11 +25,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// How long it must stay quiet for a burst of changes to count as finished.
 /// Yên bao lâu thì coi một đợt thay đổi đã xong.
 pub const LANG_MS: u64 = 150;
+/// Longest wait since the first change of a burst (long writes are still reported).
 /// Chờ lâu nhất kể từ thay đổi đầu của một đợt (việc ghi kéo dài vẫn được báo).
 pub const TOI_DA_MS: u64 = 1000;
 
+/// Coalesces a burst of changes (pure, testable without a file system).
 /// Gộp một đợt thay đổi (thuần, để thử không cần hệ thống tệp).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Gop {
@@ -28,6 +41,7 @@ pub struct Gop {
 }
 
 impl Gop {
+    /// Records a change at time `luc`.
     /// Ghi nhận một thay đổi lúc `luc`.
     pub fn co_doi(&mut self, luc: Instant) {
         if self.dau.is_none() {
@@ -36,6 +50,7 @@ impl Gop {
         self.cuoi = Some(luc);
     }
 
+    /// How much longer to wait before reporting; `None` when nothing is pending.
     /// Còn phải chờ bao lâu nữa mới báo; `None` khi không có gì đang chờ.
     pub fn con_cho(&self, luc: Instant) -> Option<Duration> {
         let (dau, cuoi) = (self.dau?, self.cuoi?);
@@ -43,6 +58,7 @@ impl Gop {
         Some(han.saturating_duration_since(luc))
     }
 
+    /// Whether it is time to report; if so, clears the burst (returns `true` once).
     /// Tới hạn báo chưa; tới rồi thì xoá đợt (trả `true` một lần).
     pub fn den_han(&mut self, luc: Instant) -> bool {
         if self.con_cho(luc) == Some(Duration::ZERO) {
@@ -54,11 +70,13 @@ impl Gop {
     }
 }
 
+/// Callback run when the folder of pane `ma` changes (runs on a background thread).
 /// Việc gọi khi thư mục của ngăn `ma` đổi (chạy ở luồng nền).
 pub type KhiDoi = Arc<dyn Fn(u64) + Send + Sync>;
 
 struct Luong {
     duong: PathBuf,
+    /// Stop event (HANDLE as a number so it can live in thread_local); the thread closes it itself.
     /// Sự kiện dừng (HANDLE dạng số để giữ được trong thread_local); luồng tự đóng nó.
     dung: usize,
 }
@@ -68,11 +86,13 @@ thread_local! {
     static KHI_DOI: RefCell<Option<KhiDoi>> = const { RefCell::new(None) };
 }
 
+/// Sets the callback for changes (once at startup).
 /// Đặt việc gọi khi có thay đổi (một lần lúc khởi động).
 pub fn dat_khi_doi(viec: KhiDoi) {
     KHI_DOI.with(|k| *k.borrow_mut() = Some(viec));
 }
 
+/// Watches exactly the folders in `muon` (pane id, path); stops the remaining threads.
 /// Theo dõi đúng các thư mục `muon` (mã ngăn, đường dẫn); dừng những luồng còn lại.
 pub fn cap_nhat(muon: &[(u64, PathBuf)]) {
     let Some(khi_doi) = KHI_DOI.with(|k| k.borrow().clone()) else { return };
@@ -96,6 +116,7 @@ pub fn cap_nhat(muon: &[(u64, PathBuf)]) {
     });
 }
 
+/// Number of folders being watched (for self-test scripts).
 /// Số thư mục đang theo dõi (cho kịch bản tự thử).
 #[allow(dead_code)]
 pub fn so_dang_theo() -> usize {
@@ -117,9 +138,11 @@ mod he_thong {
     use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForMultipleObjects, INFINITE};
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
+    /// Opens the folder and runs the watcher thread; returns the stop event.
     /// Mở thư mục và chạy luồng theo dõi; trả sự kiện dừng.
     pub fn bat_dau(ma: u64, duong: &Path, khi_doi: KhiDoi) -> Option<usize> {
         let ten: Vec<u16> = duong.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        // SAFETY: the name is NUL-terminated; handles are checked and closed by the thread below.
         // SAFETY: tên kết thúc bằng 0; các handle được kiểm và do luồng dưới đóng.
         unsafe {
             let thu_muc = CreateFileW(
@@ -160,8 +183,10 @@ mod he_thong {
         }
     }
 
+    /// Signals the thread to stop (the thread cancels its read and closes every handle).
     /// Báo luồng dừng (luồng tự huỷ lệnh đọc và đóng mọi handle).
     pub fn dung(dung: usize) {
+        // SAFETY: the handle stays alive until the thread sees it signaled.
         // SAFETY: handle còn sống tới khi luồng thấy nó được bật.
         unsafe {
             SetEvent(dung as HANDLE);
@@ -169,6 +194,8 @@ mod he_thong {
     }
 
     fn chay(ma: u64, thu_muc: HANDLE, dung: HANDLE, co_doi: HANDLE, khi_doi: KhiDoi) {
+        // Buffer DWORD-aligned as the function requires; its contents need not be read (every change
+        // leads to a re-list), and a buffer overflow also just means "something changed".
         // Bộ đệm căn theo DWORD như hàm yêu cầu; nội dung không cần đọc (mọi thay đổi
         // đều dẫn tới liệt kê lại), tràn bộ đệm cũng chỉ là "có thay đổi".
         let mut dem = vec![0u32; 4096];
@@ -179,6 +206,7 @@ mod he_thong {
             | FILE_NOTIFY_CHANGE_LAST_WRITE
             | FILE_NOTIFY_CHANGE_CREATION;
         let mut gop = Gop::default();
+        // SAFETY: the OVERLAPPED and buffer live until the read completes or is cancelled and waited on.
         // SAFETY: OVERLAPPED và bộ đệm sống tới khi lệnh đọc xong hoặc đã huỷ và chờ xong.
         unsafe {
             let mut ov: OVERLAPPED = std::mem::zeroed();
@@ -199,6 +227,7 @@ mod he_thong {
                         None,
                     );
                     if ok == 0 {
+                        // The folder is gone (deleted, drive removed): report one last time and stop.
                         // Thư mục đã mất (bị xoá, ổ rút ra): báo lần cuối rồi thôi.
                         khi_doi(ma);
                         break;
@@ -248,6 +277,7 @@ mod he_thong {
     pub fn dung(_: usize) {}
 }
 
+/// Whether the path can be watched (a real folder that exists on disk).
 /// Đường dẫn có theo dõi được không (thư mục thật, có trên đĩa).
 pub fn theo_duoc(duong: &Path) -> bool {
     !duong.as_os_str().is_empty() && duong.is_dir()
@@ -264,12 +294,14 @@ mod kiem_thu {
         let mut g = Gop::default();
         assert_eq!(g.con_cho(t0), None);
         assert!(!g.den_han(ms(5000)));
+        // One change: report after 150 ms of quiet.
         // Một thay đổi: báo sau 150 ms yên.
         g.co_doi(t0);
         assert_eq!(g.con_cho(t0), Some(Duration::from_millis(LANG_MS)));
         assert!(!g.den_han(ms(100)));
         assert!(g.den_han(ms(150)));
         assert_eq!(g.con_cho(ms(150)), None);
+        // A burst every 100 ms: no report midway, but not more than 1 second.
         // Đợt dồn dập mỗi 100 ms: không báo giữa chừng, nhưng không quá 1 giây.
         let mut g = Gop::default();
         let mut bao = Vec::new();
@@ -280,6 +312,7 @@ mod kiem_thu {
             g.co_doi(ms(n));
         }
         assert_eq!(bao, vec![1000]);
+        // Last change at 1400: report at 1550.
         // Thay đổi cuối lúc 1400: báo lúc 1550.
         assert!(!g.den_han(ms(1500)));
         assert!(g.den_han(ms(1550)));
@@ -301,6 +334,7 @@ mod kiem_thu {
         for i in 0..5 {
             std::fs::write(goc.join(format!("tep_{i}.txt")), b"x").unwrap();
         }
+        // Five files in a row coalesce into one report.
         // Năm tệp liền nhau gộp thành một lần báo.
         assert_eq!(nhan.recv_timeout(Duration::from_secs(3)), Ok(7));
         assert!(nhan.recv_timeout(Duration::from_millis(400)).is_err());

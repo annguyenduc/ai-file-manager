@@ -1,0 +1,307 @@
+// Windows 11-style context menu drawn by the app (same panel, rows, icons as its other menus):
+// a top row of icon buttons (Cut, Copy, Rename, Copy path, Delete), the body (Open, Open with ▸,
+// Open in new tab, Pin, Compress ▸, Properties…; on empty space View ▸, Sort by ▸, Group by ▸,
+// Paste, Undo, New ▸, Open in Terminal…) and "Show more options" for the classic Windows menu.
+// The content comes from src/menu_moi.rs; every choice goes back through GD.menu_chon.
+// Keys: Up / Down, Right opens a submenu, Left / Esc closes it, Enter / Space choose, Esc closes.
+// Bảng chọn chuột phải kiểu Windows 11 do ứng dụng vẽ (cùng tấm, hàng, biểu tượng như các bảng
+// chọn khác): hàng nút biểu tượng đầu (Cắt, Chép, Đổi tên, Sao chép đường dẫn, Xoá), thân bảng
+// (Mở, Mở bằng ▸, Mở trong tab mới, Ghim, Nén ▸, Thuộc tính…; ở chỗ trống: Xem ▸, Sắp xếp ▸,
+// Nhóm ▸, Dán, Hoàn tác, Mới ▸, Mở trong Terminal…) và "Hiện thêm tuỳ chọn" cho bảng cổ điển.
+// Nội dung do src/menu_moi.rs dựng; mọi lựa chọn đi về GD.menu_chon.
+// Phím: lên / xuống, phải mở bảng con, trái / Esc đóng bảng con, Enter / Space chọn, Esc đóng.
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { VachNgang } from "co_ban.slint";
+import { GoiY } from "goi_y.slint";
+import { GD, MucMenuGD } from "trang_thai.slint";
+
+// Panel of the menu and its submenus.
+// Tấm của bảng chọn và bảng con.
+component TamMenu inherits Rectangle {
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    drop-shadow-color: Token.bong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    accessible-role: list;
+    // Swallows clicks on the panel's padding (they must not close the menu).
+    // Nuốt cú bấm vào phần đệm của tấm (không được đóng bảng chọn).
+    TouchArea { }
+    @children
+}
+
+// Icon button of the top row; tooltip = name and shortcut.
+// Nút biểu tượng của hàng đầu; tooltip = tên và phím tắt.
+component NutDau inherits Rectangle {
+    in property <MucMenuGD> muc;
+    callback bam();
+    property <string> loi_goi_y: muc.phim == "" ? muc.ten : muc.ten + " (" + muc.phim + ")";
+    width: Token.cao_nut + Token.k2;
+    height: Token.cao_nut + Token.k1;
+    border-radius: Token.bo_28;
+    background: !muc.duoc ? Token.trong : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    opacity: muc.duoc ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: muc.ten;
+    BieuTuong {
+        ky_hieu: root.muc.ky_hieu;
+        color: Token.chu;
+    }
+
+    vung := TouchArea {
+        enabled: root.muc.duoc;
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.loi_goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.loi_goi_y);
+            }
+        }
+    }
+}
+
+// One row: icon (an app's image or a glyph), name, shortcut, check mark or submenu arrow; or a separator.
+// Một hàng: biểu tượng (hình ứng dụng hoặc ký hiệu), tên, phím tắt, dấu chọn hoặc mũi tên bảng con; hoặc vạch ngăn.
+component HangMenu inherits Rectangle {
+    in property <MucMenuGD> muc;
+    in property <bool> sang;
+    callback bam();
+    callback vao();
+    height: muc.loai == 1 ? Token.k2 + Token.net : Token.cao_nut;
+    border-radius: Token.bo_28;
+    background: muc.loai == 1 || !muc.duoc ? Token.trong : vung.pressed ? Token.nhan_xuong : root.sang ? Token.ro : Token.trong;
+    accessible-role: list-item;
+    accessible-label: muc.ten;
+    if root.muc.loai == 1: VachNgang {
+        y: (parent.height - self.height) / 2;
+    }
+    if root.muc.loai != 1: HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k2;
+        spacing: Token.k3;
+        opacity: root.muc.duoc ? 1 : 0.4;
+        Rectangle {
+            width: Token.co_bt;
+            horizontal-stretch: 0;
+            if root.muc.hinh.width > 0: Image {
+                width: Token.co_bt_tep;
+                height: Token.co_bt_tep;
+                source: root.muc.hinh;
+            }
+            if root.muc.hinh.width == 0 && root.muc.ky_hieu != "": BieuTuong {
+                ky_hieu: root.muc.ky_hieu;
+                color: Token.chu;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.muc.ten;
+            font-size: Token.co_nut;
+            color: Token.chu;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.muc.phim != "": Text {
+            text: root.muc.phim;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            vertical-alignment: center;
+        }
+        if root.muc.chon: BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: KyHieu.dau_chon;
+            font-size: Token.co_bt_nho;
+            color: Token.nhan;
+        }
+        if root.muc.loai == 2: BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: KyHieu.phai_nho;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_2;
+        }
+    }
+
+    vung := TouchArea {
+        enabled: root.muc.loai != 1 && root.muc.duoc;
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                root.vao();
+            }
+        }
+    }
+}
+
+export component MenuChuotPhai inherits Rectangle {
+    callback xong();
+    // Highlighted row of the body / submenu (mouse or keys).
+    // Hàng đang sáng của thân / bảng con (chuột hoặc phím).
+    property <int> sang: -1;
+    property <int> sang_con: -1;
+    // Top of the row whose submenu is open, relative to the menu panel.
+    // Mép trên của hàng có bảng con đang mở, tính từ tấm bảng chọn.
+    property <length> y_hang_con;
+    property <length> rong: Token.rong_bang_chon * 1.45;
+    property <length> rong_con: Token.rong_bang_chon * 1.3;
+    property <length> le: Token.k1;
+    function dong() {
+        GD.menu_hien = false;
+        GD.menu_con_cua = -1;
+        root.xong();
+    }
+    // Closes the menu (focus back to the list) then runs the command.
+    // Đóng bảng chọn (trả tiêu điểm về danh sách) rồi chạy lệnh.
+    function chay(lenh: string) {
+        root.dong();
+        GD.menu_chon(lenh);
+    }
+    function chon(i: int) {
+        if (i < 0 || i >= GD.menu_than.length || !GD.menu_than[i].duoc) {
+            return;
+        }
+        if (GD.menu_than[i].loai == 2) {
+            GD.menu_mo_con(i);
+            root.sang_con = GD.menu_buoc(-1, 1, true);
+        } else if (GD.menu_than[i].loai == 0) {
+            root.chay(GD.menu_than[i].lenh);
+        }
+    }
+
+    init => {
+        phim.focus();
+    }
+
+    // Click / right-click outside the menu closes it.
+    // Bấm / bấm phải ra ngoài bảng chọn thì đóng.
+    TouchArea {
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down) {
+                root.dong();
+            }
+        }
+    }
+
+    phim := FocusScope {
+        key-pressed(su_kien) => {
+            if (su_kien.text == Key.Escape) {
+                if (GD.menu_con_cua >= 0) {
+                    GD.menu_con_cua = -1;
+                    root.sang_con = -1;
+                } else {
+                    root.dong();
+                }
+                return accept;
+            }
+            if (GD.menu_con_cua >= 0 && root.sang_con >= 0) {
+                if (su_kien.text == Key.DownArrow || su_kien.text == Key.UpArrow) {
+                    root.sang_con = GD.menu_buoc(root.sang_con, su_kien.text == Key.DownArrow ? 1 : -1, true);
+                    return accept;
+                }
+                if (su_kien.text == Key.LeftArrow) {
+                    GD.menu_con_cua = -1;
+                    root.sang_con = -1;
+                    return accept;
+                }
+                if (su_kien.text == Key.Return || su_kien.text == " ") {
+                    if (GD.menu_con[root.sang_con].duoc) {
+                        root.chay(GD.menu_con[root.sang_con].lenh);
+                    }
+                    return accept;
+                }
+                return accept;
+            }
+            if (su_kien.text == Key.DownArrow || su_kien.text == Key.UpArrow) {
+                root.sang = GD.menu_buoc(root.sang, su_kien.text == Key.DownArrow ? 1 : -1, false);
+                return accept;
+            }
+            if (su_kien.text == Key.RightArrow && root.sang >= 0 && GD.menu_than[root.sang].loai == 2) {
+                root.y_hang_con = Token.k1 + (GD.menu_dau.length > 0 ? Token.cao_nut + Token.k1 + Token.k2 + Token.net + 2 * Token.khe : 0px) + root.sang * (Token.cao_nut + Token.khe);
+                root.chon(root.sang);
+                return accept;
+            }
+            if (su_kien.text == Key.Return || su_kien.text == " ") {
+                root.chon(root.sang);
+                return accept;
+            }
+            accept
+        }
+    }
+
+    tam := TamMenu {
+        property <length> cao: noi.preferred-height;
+        // Stays inside the window; opens upwards when there is no room below (like Windows).
+        // Nằm trong cửa sổ; mở lên trên khi bên dưới hết chỗ (như Windows).
+        x: clamp(GD.menu_x, root.le, max(root.le, root.width - self.width - root.le));
+        y: clamp(GD.menu_y + self.cao > root.height - root.le ? GD.menu_y - self.cao : GD.menu_y, root.le, max(root.le, root.height - self.cao - root.le));
+        width: root.rong;
+        height: self.cao;
+        noi := VerticalLayout {
+            padding: Token.k1;
+            spacing: Token.khe;
+            if GD.menu_dau.length > 0: HorizontalLayout {
+                alignment: space-around;
+                for m[i] in GD.menu_dau: NutDau {
+                    muc: m;
+                    bam => {
+                        root.chay(m.lenh);
+                    }
+                }
+            }
+            if GD.menu_dau.length > 0: VachNgang { }
+            for m[i] in GD.menu_than: HangMenu {
+                muc: m;
+                sang: i == root.sang || i == GD.menu_con_cua;
+                vao => {
+                    root.sang = i;
+                    if (m.loai == 2) {
+                        root.y_hang_con = self.y;
+                        GD.menu_mo_con(i);
+                        root.sang_con = -1;
+                    } else {
+                        GD.menu_con_cua = -1;
+                    }
+                }
+                bam => {
+                    root.y_hang_con = self.y;
+                    root.chon(i);
+                }
+            }
+        }
+    }
+
+    if GD.menu_con_cua >= 0: TamMenu {
+        property <length> cao: noi_con.preferred-height;
+        property <length> x_phai: tam.x + tam.width - Token.k1;
+        // Right of the menu; to the left when it would leave the window.
+        // Bên phải bảng chọn; sang trái khi sẽ tràn ra ngoài cửa sổ.
+        x: self.x_phai + self.width > root.width - root.le ? max(root.le, tam.x - self.width + Token.k1) : self.x_phai;
+        y: clamp(tam.y + root.y_hang_con - Token.k1, root.le, root.height - self.cao - root.le);
+        width: root.rong_con;
+        height: self.cao;
+        noi_con := VerticalLayout {
+            padding: Token.k1;
+            spacing: Token.khe;
+            for m[i] in GD.menu_con: HangMenu {
+                muc: m;
+                sang: i == root.sang_con;
+                vao => {
+                    root.sang_con = i;
+                }
+                bam => {
+                    root.chay(m.lenh);
+                }
+            }
+        }
+    }
+}

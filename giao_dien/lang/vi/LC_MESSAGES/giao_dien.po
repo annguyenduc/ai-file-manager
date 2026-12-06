@@ -227,8 +227,8 @@ msgstr "Giới thiệu"
 msgid "AI File Manager {}"
 msgstr "Quản lý tệp {}"
 
-msgid "The interface is built with Slint and used under the Slint Royalty-free License."
-msgstr "Giao diện được dựng bằng Slint, dùng theo giấy phép Slint Royalty-free."
+msgid "Author: {}"
+msgstr "Tác giả: {}"
 
 msgid "Version {}"
 msgstr "Phiên bản {}"
@@ -878,3 +878,171 @@ msgstr "Chưa có tệp nào mở gần đây."
 
 msgid "No drives."
 msgstr "Không có ổ đĩa nào."
+
+msgid "Restore the input box (Ctrl+Shift+Enter)"
+msgstr "Thu nhỏ ô nhập (Ctrl+Shift+Enter)"
+
+msgid "Expand the input box (Ctrl+Shift+Enter)"
+msgstr "Phóng to ô nhập (Ctrl+Shift+Enter)"
+
+msgid "See more"
+msgstr "Xem thêm"
+
+msgid "Navigation pane"
+msgstr "Ngăn điều hướng"
+
+msgid "Clear history"
+msgstr "Xoá lịch sử"
+
+msgid "Remove every file from Recent (the shortcuts go to the Recycle Bin; pinned folders stay)"
+msgstr "Gỡ mọi tệp khỏi Gần đây (lối tắt vào Thùng rác; thư mục đã ghim vẫn giữ)"
+
+msgid "Show more"
+msgstr "Hiện thêm"
+
+msgid "Remove from Recent"
+msgstr "Gỡ khỏi Gần đây"
+
+msgid "Remove from Quick access"
+msgstr "Gỡ khỏi Truy cập nhanh"
+
+msgid "+ {} selected"
+msgstr "+ {} mục đã chọn"
+
+msgid "Insert the full paths of the selected items into the prompt"
+msgstr "Chèn đường dẫn đầy đủ của các mục đang chọn vào câu lệnh"
+
+msgid "Tree"
+msgstr "Cây"
+
+msgid "All settings"
+msgstr "Mọi cài đặt"
+
+msgid "General"
+msgstr "Chung"
+
+msgid "Files and folders"
+msgstr "Tệp và thư mục"
+
+msgid "Home and privacy"
+msgstr "Trang chủ và quyền riêng tư"
+
+msgid "Advanced"
+msgstr "Nâng cao"
+
+msgid "Find a setting"
+msgstr "Tìm một cài đặt"
+
+msgid "Clear"
+msgstr "Xoá"
+
+msgid "Results for “{}”"
+msgstr "Kết quả cho “{}”"
+
+msgid "Default layout"
+msgstr "Bố cục mặc định"
+
+msgid "For folders without a view of their own. Changing the layout in a folder remembers it for that folder."
+msgstr "Cho thư mục chưa có kiểu xem riêng. Đổi bố cục trong một thư mục thì thư mục đó nhớ bố cục ấy."
+
+msgid "Compact"
+msgstr "Gọn"
+
+msgid "Show files and folders marked as hidden. Protected system files stay hidden."
+msgstr "Hiện tệp và thư mục được đánh dấu ẩn. Tệp hệ thống được bảo vệ vẫn ẩn."
+
+msgid "Show extensions such as .docx for known file types. Unknown extensions are always shown."
+msgstr "Hiện đuôi như .docx cho các loại tệp đã biết. Đuôi lạ luôn hiện."
+
+msgid "A check box on each item to select several without holding Ctrl."
+msgstr "Mỗi mục có một ô đánh dấu để chọn nhiều mục mà không cần giữ Ctrl."
+
+msgid "Always show icons, never thumbnails"
+msgstr "Luôn hiện biểu tượng, không hiện hình thu nhỏ"
+
+msgid "Icon layouts show file type icons instead of picture, video and document previews. Faster on slow or network drives."
+msgstr "Các kiểu biểu tượng hiện biểu tượng loại tệp thay cho hình ảnh, video, tài liệu thu nhỏ. Nhanh hơn trên ổ chậm hoặc ổ mạng."
+
+msgid "Reset folder views"
+msgstr "Đặt lại kiểu xem thư mục"
+
+msgid "Forget the layout, sorting and grouping remembered for each folder; folders open with the default layout."
+msgstr "Quên bố cục, cách sắp xếp và nhóm đã nhớ của từng thư mục; thư mục mở bằng bố cục mặc định."
+
+msgid "Reset"
+msgstr "Đặt lại"
+
+msgid "Navigation pane shows"
+msgstr "Ngăn điều hướng hiện"
+
+msgid "Quick access: pinned folders and drives. Tree: every folder, expandable. Also switchable at the top of the pane."
+msgstr "Truy cập nhanh: thư mục đã ghim và ổ đĩa. Cây: mọi thư mục, mở rộng được. Cũng đổi được ở đầu ngăn."
+
+msgid "Expand to open folder"
+msgstr "Mở rộng tới thư mục đang mở"
+
+msgid "In Tree mode, opens the branches down to the folder shown in the active pane."
+msgstr "Ở chế độ Cây, mở các nhánh xuống tới thư mục đang hiện ở ngăn hoạt động."
+
+msgid "Reset pane layout"
+msgstr "Đặt lại bố cục ngăn"
+
+msgid "Widths of the navigation pane, Preview and Agent panes and the Agent input box go back to default."
+msgstr "Bề rộng ngăn điều hướng, khung Xem trước, khung Agent và ô nhập Agent trở về mặc định."
+
+msgid "Show recently used files"
+msgstr "Hiện tệp dùng gần đây"
+
+msgid "Shared with File Explorer (Folder Options › Privacy)."
+msgstr "Dùng chung với File Explorer (Tuỳ chọn thư mục › Quyền riêng tư)."
+
+msgid "Show frequently used folders"
+msgstr "Hiện thư mục hay dùng"
+
+msgid "Show files from Office.com"
+msgstr "Hiện tệp từ Office.com"
+
+msgid "Clear File Explorer history"
+msgstr "Xoá lịch sử File Explorer"
+
+msgid "Removes the Recent files list and the frequent folders that are not pinned. Your files are not deleted."
+msgstr "Gỡ danh sách tệp gần đây và các thư mục hay dùng chưa ghim. Tệp của bạn không bị xoá."
+
+msgid "Every shortcut of the app (also F1)."
+msgstr "Mọi phím tắt của ứng dụng (cũng mở bằng F1)."
+
+msgid "Data folder"
+msgstr "Thư mục dữ liệu"
+
+msgid "Settings, remembered folder views, the last session and the thumbnail cache are kept here."
+msgstr "Nơi giữ cài đặt, kiểu xem đã nhớ của thư mục, phiên làm việc lần trước và kho hình thu nhỏ."
+
+msgid "Open"
+msgstr "Mở"
+
+msgid "Empty Recycle Bin"
+msgstr "Dọn sạch Thùng rác"
+
+msgid "Permanently delete everything in the Recycle Bin"
+msgstr "Xoá hẳn mọi thứ trong Thùng rác"
+
+msgid "Restore the selected items to their original location"
+msgstr "Đưa các mục đang chọn về chỗ cũ"
+
+msgid "Extra large icons"
+msgstr "Biểu tượng rất lớn"
+
+msgid "Content"
+msgstr "Nội dung"
+
+msgid "Date modified: {}"
+msgstr "Ngày sửa đổi: {}"
+
+msgid "Size: {}"
+msgstr "Kích thước: {}"
+
+msgid "Show libraries"
+msgstr "Hiện Thư viện"
+
+msgid "Libraries (Documents, Music, Pictures, Videos) in the navigation pane; a library shows the items of all its folders together."
+msgstr "Thư viện (Tài liệu, Nhạc, Ảnh, Video) ở ngăn điều hướng; mở một thư viện là thấy các mục của mọi thư mục của nó cùng lúc."

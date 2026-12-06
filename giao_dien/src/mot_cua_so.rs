@@ -1,3 +1,22 @@
+//! Single window like Chrome / Edge: running `quanlytep.exe <path>` again while
+//! an instance of the same user is already running makes the running instance open that path
+//! as a new tab (and bring its window forward if the user just launched it), and the
+//! new instance exits immediately.
+//!
+//! The mechanism stays inside the user's session, no service, no registry:
+//! - a named mutex `Local\<name>-<user>` (the logon session's namespace)
+//!   tells whether a primary instance exists;
+//! - the primary listens on the named pipe `\\.\pipe\<name>-<session>-<user>`
+//!   (this machine only: `PIPE_REJECT_REMOTE_CLIENTS`; the pipe's default ACL only
+//!   lets the user, administrators and SYSTEM write);
+//! - the new instance sends a short command line and waits for "ok". So the primary can bring its
+//!   window forward, the new instance (which holds foreground rights since the user just started it)
+//!   calls `AllowSetForegroundWindow` for the primary's process before sending.
+//!
+//! Self-test modes (`--tu-chup`, `--kich-ban`, `--do-*`, `--ngam`) are always
+//! standalone: no sending, no mutex, no listening on the real-name pipe. Only with
+//! `--ten-phien <name>` (a test-only name) does a self-test instance listen
+//! on that name's pipe, and a sender using a test name never asks to bring a window forward.
 //! Một cửa sổ như Chrome / Edge: mở `quanlytep.exe <đường dẫn>` lần nữa khi
 //! đã có một bản đang chạy của cùng người dùng thì bản đang chạy mở đường dẫn
 //! đó thành tab mới (và tự đưa cửa sổ lên nếu chính người dùng vừa mở), còn
@@ -39,17 +58,21 @@ use windows_sys::Win32::System::Pipes::{
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, GetProcessTimes};
 
+/// Header of every message (changes when the format changes).
 /// Đầu mỗi lời gửi (đổi khi đổi định dạng).
 const DAU: &str = "QLT1";
 
+/// Name used for the mutex and pipe.
 /// Tên dùng cho mutex và pipe.
 #[derive(Debug, Clone)]
 pub struct TenPhien {
     goc: String,
+    /// Test-only name (`--ten-phien`).
     /// Tên riêng cho thử nghiệm (`--ten-phien`).
     pub thu: bool,
 }
 
+/// Keeps only digits, ASCII letters, '-' and '_' (system object names).
 /// Chỉ giữ chữ số, chữ cái ASCII, '-' và '_' (tên đối tượng hệ thống).
 fn sach(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
@@ -73,6 +96,7 @@ impl TenPhien {
 
     fn pipe(&self) -> String {
         let mut phien = 0u32;
+        // SAFETY: pointer to a local variable.
         // SAFETY: con trỏ tới biến cục bộ.
         unsafe { ProcessIdToSessionId(std::process::id(), &mut phien) };
         format!(r"\\.\pipe\{}-{}-{}", self.goc, phien, Self::nguoi_dung())
@@ -87,30 +111,38 @@ fn so_filetime(f: &FILETIME) -> u64 {
     ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
 }
 
+/// When Windows created this process (FILETIME, 100 ns).
 /// Lúc Windows tạo tiến trình này (FILETIME, 100 ns).
 fn luc_tao_tien_trinh() -> u64 {
     let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
     let (mut tao, mut a, mut b, mut c) = (z, z, z, z);
+    // SAFETY: pointers to local variables; the pseudo process handle needs no closing.
     // SAFETY: con trỏ tới biến cục bộ; tay nắm tiến trình giả không cần đóng.
     unsafe { GetProcessTimes(GetCurrentProcess(), &mut tao, &mut a, &mut b, &mut c) };
     so_filetime(&tao)
 }
 
+/// Now (FILETIME, 100 ns), same clock as the process creation time.
 /// Bây giờ (FILETIME, 100 ns), cùng đồng hồ với lúc tạo tiến trình.
 fn bay_gio() -> u64 {
     let mut f = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    // SAFETY: pointer to a local variable.
     // SAFETY: con trỏ tới biến cục bộ.
     unsafe { windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime(&mut f) };
     so_filetime(&f)
 }
 
+/// A request to open a folder, sent from a new instance to the primary.
 /// Một yêu cầu mở thư mục gửi từ bản mới sang bản chính.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YeuCau {
+    /// Asks the primary to bring its window forward (only when a real user launched it).
     /// Xin bản chính đưa cửa sổ lên trước (chỉ khi người dùng thật mở).
     pub dua_len: bool,
+    /// When the sender was created (to measure the time until the new tab shows).
     /// Lúc bản gửi được tạo (để đo thời gian tới khi tab mới hiện).
     pub luc_goi: u64,
+    /// Path to open; empty means the default folder for a new tab.
     /// Đường dẫn cần mở; trống là thư mục mặc định của tab mới.
     pub duong_dan: Option<PathBuf>,
 }
@@ -133,18 +165,22 @@ impl YeuCau {
     }
 }
 
+/// Keeps the mutex alive until the process ends (Windows closes it on exit).
 /// Giữ mutex sống tới hết tiến trình (Windows tự đóng khi thoát).
 static MUTEX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
+/// Creates the named mutex. Returns `true` if this is the first instance (holds the mutex).
 /// Tạo mutex có tên. Trả `true` nếu đây là bản đầu tiên (giữ mutex).
 pub fn la_ban_dau(ten: &TenPhien) -> bool {
     let ten_mutex = rong(&ten.mutex());
+    // SAFETY: the string is null-terminated; no custom security attributes.
     // SAFETY: chuỗi kết thúc bằng 0; không có thuộc tính bảo mật riêng.
     let (h, loi) = unsafe { (CreateMutexW(std::ptr::null(), 0, ten_mutex.as_ptr()), GetLastError()) };
     if h.is_null() {
         return false;
     }
     if loi == ERROR_ALREADY_EXISTS {
+        // SAFETY: handle just opened.
         // SAFETY: tay nắm vừa mở.
         unsafe { CloseHandle(h) };
         return false;
@@ -153,12 +189,53 @@ pub fn la_ban_dau(ten: &TenPhien) -> bool {
     true
 }
 
+/// Name shared by the windows that may trade tabs (keo_tab.rs): those of the same session.
+/// Automated windows without a test session name never take part.
+/// Tên chung của các cửa sổ trao đổi được tab (keo_tab.rs): các cửa sổ cùng phiên. Cửa sổ tự chạy
+/// không có tên phiên thử thì không tham gia.
+pub fn ten_trao_tab() -> Option<String> {
+    let ch = CAU_HINH.with(|c| c.borrow().clone());
+    (!ch.tu_dong || ch.ten_phien.is_some()).then(|| format!("{}-tab", TenPhien::tu(ch.ten_phien.as_deref()).goc))
+}
+
+/// After another window joined this one: if it was the primary, this window takes over listening
+/// for "open this folder" once the other process has gone (tries for a few seconds).
+/// Sau khi một cửa sổ khác nhập vào cửa sổ này: nếu đó là bản chính thì cửa sổ này nghe thay yêu
+/// cầu "mở thư mục này" khi tiến trình kia đã thoát (thử trong vài giây).
+pub fn thu_len_chinh() {
+    thread_local! {
+        static HEN: Timer = Timer::default();
+    }
+    if MUTEX.get().is_some() {
+        return;
+    }
+    let ten = CAU_HINH.with(|c| TenPhien::tu(c.borrow().ten_phien.as_deref()));
+    let con = std::cell::Cell::new(20);
+    HEN.with(|h| {
+        h.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+            con.set(con.get() - 1);
+            let duoc = la_ban_dau(&ten);
+            if duoc {
+                nghe(&ten);
+                if CAU_HINH.with(|c| c.borrow().tu_dong) {
+                    println!("[len_chinh]");
+                }
+            }
+            if duoc || con.get() <= 0 {
+                HEN.with(|h| h.stop());
+            }
+        })
+    });
+}
+
+/// Sends the request to the running instance. `Ok(())` means the other one received it.
 /// Gửi yêu cầu sang bản đang chạy. `Ok(())` là bản kia đã nhận.
 pub fn gui(ten: &TenPhien, duong_dan: Option<&Path>, dua_len: bool) -> Result<(), String> {
     let yc = YeuCau { dua_len: dua_len && !ten.thu, luc_goi: luc_tao_tien_trinh(), duong_dan: duong_dan.map(Path::to_path_buf) };
     let ten_pipe = rong(&ten.pipe());
     let het_gio = std::time::Instant::now() + Duration::from_secs(3);
     let h: HANDLE = loop {
+        // SAFETY: the string is null-terminated; opens an existing pipe for read/write.
         // SAFETY: chuỗi kết thúc bằng 0; mở một pipe có sẵn để đọc ghi.
         let h = unsafe {
             CreateFileW(ten_pipe.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut())
@@ -169,6 +246,8 @@ pub fn gui(ten: &TenPhien, duong_dan: Option<&Path>, dua_len: bool) -> Result<()
         if std::time::Instant::now() >= het_gio {
             return Err("Bản đang chạy không trả lời.".into());
         }
+        // Busy: wait for the pipe to be free; not there yet: the primary may still be starting, retry.
+        // SAFETY: the string is null-terminated.
         // Bận: chờ pipe rảnh; chưa có: bản chính có thể đang khởi động, thử lại.
         // SAFETY: chuỗi kết thúc bằng 0.
         if unsafe { GetLastError() } == ERROR_PIPE_BUSY {
@@ -180,6 +259,7 @@ pub fn gui(ten: &TenPhien, duong_dan: Option<&Path>, dua_len: bool) -> Result<()
     let ket_qua = (|| {
         if yc.dua_len {
             let mut pid = 0u32;
+            // SAFETY: h is the pipe just opened; pointer to a local variable.
             // SAFETY: h là pipe vừa mở; con trỏ tới biến cục bộ.
             if unsafe { GetNamedPipeServerProcessId(h, &mut pid) } != 0 {
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
@@ -187,12 +267,14 @@ pub fn gui(ten: &TenPhien, duong_dan: Option<&Path>, dua_len: bool) -> Result<()
         }
         let thu = yc.ma_hoa();
         let mut da_ghi = 0u32;
+        // SAFETY: buffer and length match; h is still open.
         // SAFETY: bộ đệm và độ dài khớp nhau; h còn mở.
         if unsafe { WriteFile(h, thu.as_ptr(), thu.len() as u32, &mut da_ghi, std::ptr::null_mut()) } == 0 {
             return Err("Không gửi được sang bản đang chạy.".to_string());
         }
         let mut tra_loi = [0u8; 16];
         let mut da_doc = 0u32;
+        // SAFETY: the local buffer is as large as declared.
         // SAFETY: bộ đệm cục bộ đủ chỗ như đã khai.
         let ok = unsafe { ReadFile(h, tra_loi.as_mut_ptr(), tra_loi.len() as u32, &mut da_doc, std::ptr::null_mut()) };
         if ok == 0 || &tra_loi[..da_doc as usize] != b"ok" {
@@ -200,17 +282,20 @@ pub fn gui(ten: &TenPhien, duong_dan: Option<&Path>, dua_len: bool) -> Result<()
         }
         Ok(())
     })();
+    // SAFETY: closes the handle opened above.
     // SAFETY: đóng tay nắm đã mở ở trên.
     unsafe { CloseHandle(h) };
     ket_qua
 }
 
+/// Reads a whole request (the sender writes once, then waits for the reply).
 /// Đọc trọn một yêu cầu (bên gửi ghi một lần rồi chờ trả lời).
 fn doc_yeu_cau(h: HANDLE) -> Option<YeuCau> {
     let mut du_lieu = Vec::new();
     let mut bo_dem = [0u8; 4096];
     while du_lieu.iter().filter(|b| **b == b'\n').count() < 4 && du_lieu.len() < 65536 {
         let mut da_doc = 0u32;
+        // SAFETY: the local buffer is as large as declared; h is a connected pipe.
         // SAFETY: bộ đệm cục bộ đủ chỗ như đã khai; h là pipe đã nối.
         let ok = unsafe { ReadFile(h, bo_dem.as_mut_ptr(), bo_dem.len() as u32, &mut da_doc, std::ptr::null_mut()) };
         if ok == 0 || da_doc == 0 {
@@ -221,6 +306,7 @@ fn doc_yeu_cau(h: HANDLE) -> Option<YeuCau> {
     YeuCau::giai_ma(&String::from_utf8_lossy(&du_lieu))
 }
 
+/// Primary: listens for requests on a background thread; each request is handed to the UI thread.
 /// Bản chính: nghe yêu cầu ở luồng nền; mỗi yêu cầu chuyển về luồng giao diện.
 pub fn nghe(ten: &TenPhien) {
     let ten_pipe = rong(&ten.pipe());
@@ -228,6 +314,8 @@ pub fn nghe(ten: &TenPhien) {
         let mut lan_dau = true;
         loop {
             let co = PIPE_ACCESS_DUPLEX | if lan_dau { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+            // SAFETY: the string is null-terminated; no custom security attributes (by default only
+            // this user, administrators and SYSTEM may write).
             // SAFETY: chuỗi kết thúc bằng 0; không có thuộc tính bảo mật riêng (mặc định chỉ
             // người dùng này, quản trị và SYSTEM được ghi).
             let h = unsafe {
@@ -244,6 +332,7 @@ pub fn nghe(ten: &TenPhien) {
             };
             if h == INVALID_HANDLE_VALUE {
                 if lan_dau {
+                    // The name is already taken (another instance is listening): stop listening.
                     // Tên đã có chủ (một bản khác đang nghe): không nghe nữa.
                     eprintln!("Không nghe được yêu cầu mở thư mục: pipe đã có bản khác giữ.");
                     return;
@@ -252,11 +341,13 @@ pub fn nghe(ten: &TenPhien) {
                 continue;
             }
             lan_dau = false;
+            // SAFETY: h is the pipe just created.
             // SAFETY: h là pipe vừa tạo.
             let noi = unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) } != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
             if noi {
                 if let Some(yc) = doc_yeu_cau(h) {
                     let mut da_ghi = 0u32;
+                    // SAFETY: constant buffer; h is still open.
                     // SAFETY: bộ đệm hằng; h còn mở.
                     unsafe {
                         WriteFile(h, b"ok".as_ptr(), 2, &mut da_ghi, std::ptr::null_mut());
@@ -265,6 +356,7 @@ pub fn nghe(ten: &TenPhien) {
                     let _ = slint::invoke_from_event_loop(move || nhan(yc));
                 }
             }
+            // SAFETY: disconnects and closes the pipe of this connection.
             // SAFETY: ngắt và đóng pipe của lần nối này.
             unsafe {
                 DisconnectNamedPipe(h);
@@ -274,6 +366,7 @@ pub fn nghe(ten: &TenPhien) {
     });
 }
 
+/// Shared info about this run (to open new windows, to know whether to bring the window forward).
 /// Thông tin chung của lần chạy này (để mở cửa sổ mới, để biết có đưa cửa sổ lên không).
 #[derive(Debug, Clone, Default)]
 pub struct CauHinh {
@@ -284,6 +377,7 @@ pub struct CauHinh {
 
 thread_local! {
     static CAU_HINH: RefCell<CauHinh> = RefCell::new(CauHinh::default());
+    /// Timer measuring the time until the new tab finishes listing.
     /// Bộ hẹn giờ đo thời gian tới khi tab mới liệt kê xong.
     static HEN_DO: RefCell<Option<Rc<Timer>>> = const { RefCell::new(None) };
 }
@@ -296,12 +390,13 @@ fn ms_tu(luc: u64) -> f64 {
     bay_gio().saturating_sub(luc) as f64 / 10_000.0
 }
 
+/// Primary receives a request (UI thread): opens a new tab, brings the window forward if asked.
 /// Bản chính nhận yêu cầu (luồng giao diện): mở tab mới, đưa cửa sổ lên nếu được xin.
 fn nhan(yc: YeuCau) {
     let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return };
     let tu_dong = CAU_HINH.with(|c| c.borrow().tu_dong);
     let (thu_muc, chon) = match &yc.duong_dan {
-        Some(d) if d.is_file() => (d.parent().map(Path::to_path_buf).unwrap_or_else(|| d.clone()), d.file_name().map(|t| t.to_string_lossy().into_owned())),
+        Some(d) if d.is_file() && !loi::vi_tri_ao::la_thu_vien(d) => (d.parent().map(Path::to_path_buf).unwrap_or_else(|| d.clone()), d.file_name().map(|t| t.to_string_lossy().into_owned())),
         Some(d) => (d.clone(), None),
         None => (bo.thu_muc_tab_moi(), None),
     };
@@ -324,6 +419,7 @@ fn nhan(yc: YeuCau) {
         }
     }
     if tu_dong {
+        // Measure: from when the second instance was launched until the new tab has its list and is painted.
         // Đo: từ lúc bản thứ hai được gọi tới lúc tab mới có danh sách và đã vẽ.
         let (luc, so_tab) = (yc.luc_goi, bo.trang_thai.borrow().so_tab());
         let hen = Rc::new(Timer::default());
@@ -335,6 +431,7 @@ fn nhan(yc: YeuCau) {
             }
             HEN_DO.with(|h| h.borrow_mut().take());
             let ten = bo.trang_thai.borrow().tab_hien().tieu_de();
+            // 0 ms timer: runs after the pending frame is painted.
             // Hẹn 0 ms: sau khi khung hình đang chờ được vẽ.
             Timer::single_shot(Duration::ZERO, move || {
                 println!(
@@ -349,11 +446,14 @@ fn nhan(yc: YeuCau) {
     }
 }
 
+/// Brings the primary's window forward (restoring it if minimized). Only called
+/// when the user-launched sender has allowed it (`AllowSetForegroundWindow`).
 /// Đưa cửa sổ của bản chính lên trước (khôi phục nếu đang thu nhỏ). Chỉ gọi
 /// khi bản gửi do người dùng mở đã cho phép (`AllowSetForegroundWindow`).
 fn dua_len(hwnd: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
     let h = hwnd as windows_sys::Win32::Foundation::HWND;
+    // SAFETY: h is the app's own window, still alive.
     // SAFETY: h là cửa sổ của chính ứng dụng, còn sống.
     unsafe {
         if IsIconic(h) != 0 {
@@ -363,6 +463,7 @@ fn dua_len(hwnd: isize) {
     }
 }
 
+/// Ctrl+N: opens a new window (new process, not sent to this instance) at the current folder.
 /// Ctrl+N: mở một cửa sổ mới (tiến trình mới, không gửi sang bản này) ở thư mục đang mở.
 pub fn mo_cua_so_moi(bo: &BoDieuKhien) {
     let ch = CAU_HINH.with(|c| c.borrow().clone());
@@ -389,6 +490,77 @@ pub fn mo_cua_so_moi(bo: &BoDieuKhien) {
     }
 }
 
+/// Tears tab `vi_tri` off into a window of its own (like File Explorer 11): the tab's folders, split
+/// view and active pane go to a session file that a new window (new process) opens at the drop
+/// point `(x, y)` (screen, physical pixels), then the tab closes here. Returns the new process, `None`
+/// if the tab stays (0 in test mode, where nothing is opened).
+/// Tách tab `vi_tri` ra cửa sổ riêng (như File Explorer 11): thư mục, chia đôi và ngăn hoạt động của
+/// tab ghi vào một tệp phiên, cửa sổ mới (tiến trình mới) mở tệp đó ở chỗ thả `(x, y)` (màn hình,
+/// điểm ảnh thật), rồi tab đóng ở đây. Trả về tiến trình mới, `None` nếu tab ở lại (0 ở chế độ tự
+/// thử, không mở gì).
+pub fn tach_tab(bo: &BoDieuKhien, vi_tri: usize, (x, y): (i32, i32), kich_thuoc: (f32, f32)) -> Option<u32> {
+    let ch = CAU_HINH.with(|c| c.borrow().clone());
+    let (ds, _) = bo.trang_thai.borrow().phien();
+    if ds.len() <= 1 || vi_tri >= ds.len() {
+        return None;
+    }
+    let tab = ds[vi_tri].clone();
+    // Test sessions may really open the window (hidden desktop): it closes itself after a while.
+    // Phiên thử được mở cửa sổ thật (desktop ẩn): cửa sổ đó tự đóng sau một lúc.
+    let thu_that = ch.tu_dong && ch.ten_phien.is_some() && std::env::var_os("QLT_THU_TACH").is_some();
+    if ch.tu_dong && !thu_that {
+        println!(
+            "[tach_tab] vi_tri={vi_tri} thu_muc=«{}» chia_doi={} x={x} y={y} (che do tu thu: khong mo)",
+            tab.trai.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_else(|| tab.trai.to_string_lossy().into_owned()),
+            tab.phai.is_some()
+        );
+        return Some(0);
+    }
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => {
+            bo.bao(&loi::trf!("Couldn't open a new window: {e}", "Không mở được cửa sổ mới: {e}"));
+            return None;
+        }
+    };
+    let mut lenh = std::process::Command::new(exe);
+    lenh.arg("--cua-so-moi");
+    // With a data folder the whole tab travels in a session file; without one only its folder.
+    // Có thư mục dữ liệu thì cả tab đi qua tệp phiên; không có thì chỉ thư mục của nó.
+    let tep = crate::du_lieu::duong("phien").and_then(|thu_muc| {
+        std::fs::create_dir_all(&thu_muc).ok()?;
+        let tep = thu_muc.join(format!("tach_{}_{}.txt", bay_gio(), std::process::id()));
+        std::fs::write(&tep, crate::phien::chuoi_phien(std::slice::from_ref(&tab), 0)).ok()?;
+        Some(tep)
+    });
+    match &tep {
+        Some(t) => lenh.arg("--mo-phien").arg(t),
+        None => lenh.arg("--thu-muc").arg(&tab.trai),
+    };
+    lenh.arg("--vi-tri").arg(format!("{x},{y}"));
+    lenh.arg("--kich-thuoc").arg(format!("{}x{}", kich_thuoc.0.round(), kich_thuoc.1.round()));
+    if let Some(d) = &ch.du_lieu {
+        lenh.arg("--du-lieu").arg(d);
+    }
+    if let Some(t) = &ch.ten_phien {
+        lenh.arg("--ten-phien").arg(t);
+    }
+    if thu_that {
+        lenh.arg("--kich-ban").arg("cho:4000");
+    }
+    match lenh.spawn() {
+        Ok(con) => Some(con.id()),
+        Err(e) => {
+            if let Some(t) = tep {
+                let _ = std::fs::remove_file(t);
+            }
+            bo.bao(&loi::trf!("Couldn't open a new window: {e}", "Không mở được cửa sổ mới: {e}"));
+            None
+        }
+    }
+}
+
+/// Reopens another window from last time (new process) from its session file.
 /// Mở lại một cửa sổ khác của lần trước (tiến trình mới) từ tệp phiên của nó.
 pub fn mo_cua_so_phien(bo: &BoDieuKhien, tep: &Path) {
     let ch = CAU_HINH.with(|c| c.borrow().clone());

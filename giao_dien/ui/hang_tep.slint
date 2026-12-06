@@ -1,3 +1,6 @@
+// One row of the file list and the column header cell. Row height 32 (compact 28), no
+// divider lines; hover overlays text color at 6%; selected items get a light accent background with a
+// gradient border (or a single accent color, per Settings). Multiple items can be selected at once.
 // Một hàng của danh sách tệp và ô tiêu đề cột. Hàng cao 32 (gọn 28), không
 // kẻ dòng; rê chuột phủ chữ 6%; mục chọn nền nhấn nhạt viền chuyển màu (hoặc
 // một màu nhấn, theo Cài đặt). Nhiều mục có thể cùng được chọn.
@@ -8,6 +11,7 @@ import { NenChon } from "co_ban.slint";
 import { GD, HangTep, CotGD } from "trang_thai.slint";
 import { DH } from "dieu_huong_tt.slint";
 
+// Widths of the secondary columns.
 // Bề rộng các cột phụ.
 export global Cot {
     out property <length> ngay: Token.rong_cot_ngay;
@@ -15,12 +19,17 @@ export global Cot {
     out property <length> kich_thuoc: Token.rong_cot_kich_thuoc;
     out property <length> vi_tri: Token.rong_cot_vi_tri;
     out property <length> cach: Token.k3;
+    // Left/right margin of a row within the list frame.
     // Lề trái phải của hàng trong khung danh sách.
     out property <length> le: Token.k2;
+    // Height of one row (scroll step).
     // Chiều cao một hàng (bước cuộn).
     out property <length> buoc_hang: Token.cao_hang;
 }
 
+// In-row rename box (F2, or right after creating a new item). Opens with focus
+// and the name part minus the extension preselected. Enter confirms, Esc cancels, leaving the box
+// also confirms (like File Explorer). On every keystroke, Rust strips characters Windows forbids.
 // Ô sửa tên tại hàng (F2, hoặc ngay sau khi tạo mục mới). Mở ra là có tiêu
 // điểm và chọn sẵn phần tên trừ đuôi. Enter xác nhận, Esc huỷ, rời ô cũng là
 // xác nhận (như File Explorer). Mỗi lần gõ, Rust lọc bỏ ký tự Windows cấm.
@@ -57,6 +66,7 @@ export component ODoiTen inherits Rectangle {
                 self.set-selection-offsets(0, GD.doi_ten_cuoi);
             }
             edited => {
+                // Forbidden characters are removed as soon as they're typed (Rust reports why via a notification).
                 // Ký tự cấm bị bỏ ngay khi gõ (Rust báo lý do bằng thông báo).
                 let sach = GD.loc_ten(self.text);
                 if (sach != self.text) {
@@ -76,10 +86,13 @@ export component ODoiTen inherits Rectangle {
     }
 }
 
+// Selection checkbox (View ▸ Show ▸ Item check boxes). Click: add / remove this item without
+// deselecting the others.
 // Ô đánh dấu để chọn (Xem ▸ Hiện ▸ Ô đánh dấu). Bấm: thêm / bỏ mục này mà
 // không bỏ các mục khác.
 export component ODanhDau inherits Rectangle {
     in property <bool> bat;
+    // Partially selected (the box in the header row when only some items are selected).
     // Chọn một phần (ô ở hàng tiêu đề khi chỉ vài mục đang chọn).
     in property <bool> mot_phan;
     callback bam();
@@ -102,21 +115,29 @@ export component ODanhDau inherits Rectangle {
 export component HangDanhSach inherits Rectangle {
     in property <HangTep> du_lieu;
     in property <bool> dang_chon;
+    // This row is being renamed in place.
     // Hàng này đang sửa tên tại chỗ.
     in property <bool> dang_doi_ten;
+    // The pane is wide enough to show the Date modified and Type columns.
     // Ngăn đủ rộng để hiện cột Ngày sửa và Loại.
     in property <bool> rong;
+    // Whole-machine search results: add the Location column.
     // Kết quả tìm cả máy: thêm cột Vị trí.
     in property <bool> co_vi_tri;
+    // The visible secondary columns in order (src/xem_gd.rs; the Name column fills the rest).
     // Các cột phụ đang hiện theo thứ tự (src/xem_gd.rs; cột Tên giãn phần còn lại).
     in property <[CotGD]> cot;
+    // View ▸ Show ▸ Item check boxes: box before the icon (shown on hover or when selected).
     // Xem ▸ Hiện ▸ Ô đánh dấu: ô trước biểu tượng (hiện khi rê chuột hoặc đã chọn).
     in property <bool> o_danh_dau;
+    // Left click: with Ctrl held, with Shift held (multi-select).
     // Bấm chuột trái: có giữ Ctrl, có giữ Shift (chọn nhiều).
     callback bam(bool, bool);
     callback mo();
+    // Right mouse release: context menu (Rust selects the row if it isn't selected).
     // Nhả chuột phải: bảng chọn chuột phải (Rust chọn hàng nếu chưa chọn).
     callback bam_phai();
+    // Click the checkbox: add / remove this row, keep the other items.
     // Bấm ô đánh dấu: thêm / bỏ hàng này, giữ các mục khác.
     callback bam_o();
     height: Cot.buoc_hang;
@@ -136,6 +157,7 @@ export component HangDanhSach inherits Rectangle {
                 if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                     root.bam_phai();
                 }
+                // Middle-click on a folder: open it in a background tab (src/dieu_huong.rs).
                 // Chuột giữa vào thư mục: mở trong tab nền (src/dieu_huong.rs).
                 if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
                     DH.mo_muc_tab_nen(root.du_lieu.ten, root.du_lieu.vi_tri);
@@ -157,6 +179,7 @@ export component HangDanhSach inherits Rectangle {
                     root.bam_o();
                 }
             }
+            // Slot for the Windows icon (later a thumbnail). Hidden items: dimmed.
             // Chỗ của biểu tượng Windows (sau này là hình thu nhỏ). Mục ẩn: mờ.
             VerticalLayout {
                 alignment: center;
@@ -186,11 +209,13 @@ export component HangDanhSach inherits Rectangle {
                 }
             }
 
+            // Secondary columns (date modified, type, size, date created, attributes, location) per `cot`.
             // Cột phụ (ngày sửa, loại, kích thước, ngày tạo, thuộc tính, vị trí) theo `cot`.
             for c in root.cot: Text {
                 width: c.rong;
                 text: c.ma == 1 ? root.du_lieu.ngay : c.ma == 2 ? root.du_lieu.loai : c.ma == 3 ? root.du_lieu.kich_thuoc
-                    : c.ma == 4 ? root.du_lieu.ngay_tao : c.ma == 5 ? root.du_lieu.thuoc_tinh : root.du_lieu.vi_tri;
+                    : c.ma == 4 ? root.du_lieu.ngay_tao : c.ma == 5 ? root.du_lieu.thuoc_tinh : c.ma >= 7 ? root.du_lieu.shell[c.ma - 7]
+                    : root.du_lieu.vi_tri;
                 font-size: Token.co_nut;
                 color: Token.chu_2;
                 vertical-alignment: center;
@@ -201,10 +226,80 @@ export component HangDanhSach inherits Rectangle {
     }
 }
 
+// One tile of the "Large icons" view: a 96 thumbnail (aspect ratio kept) or the large
+// Windows icon when the file has no image, with a two-line name below.
 // Một ô của kiểu xem "Hình lớn": hình thu nhỏ 96 (giữ tỉ lệ) hoặc biểu
 // tượng lớn của Windows khi tệp không có hình, tên hai dòng bên dưới.
+// Folder with its first picture in front (File Explorer 11 style), drawn at size `co` × `co`:
+// back with a tab, the picture leaning out of it, front flap covering its lower part.
+// Thư mục có ảnh đầu tiên phía trước (kiểu File Explorer 11), vẽ cỡ `co` × `co`: thân sau có tai,
+// ảnh nhô lên khỏi thân, nắp trước che phần dưới ảnh.
+export component ThuMucCoAnh inherits Rectangle {
+    in property <length> co;
+    in property <image> anh;
+    width: root.co;
+    height: root.co;
+    property <length> rong_than: root.co * 0.9;
+    property <length> cao_than: root.co * 0.68;
+    property <length> x_than: (root.co - root.rong_than) / 2;
+    property <length> y_than: root.co * 0.2;
+    // Tab of the back.
+    // Tai của thân sau.
+    Rectangle {
+        x: root.x_than;
+        y: root.y_than - root.co * 0.06;
+        width: root.rong_than * 0.38;
+        height: root.co * 0.12;
+        border-radius: root.co * 0.03;
+        background: Token.thu_muc_sau;
+    }
+    Rectangle {
+        x: root.x_than;
+        y: root.y_than;
+        width: root.rong_than;
+        height: root.cao_than;
+        border-radius: root.co * 0.04;
+        background: Token.thu_muc_sau;
+    }
+    // The picture, framed in white.
+    // Ảnh, viền trắng.
+    Rectangle {
+        x: root.x_than + root.rong_than * 0.1;
+        y: root.y_than + root.co * 0.03;
+        width: root.rong_than * 0.8;
+        height: root.cao_than * 0.78;
+        background: Token.vien_anh_thu_muc;
+        border-radius: root.co * 0.02;
+        drop-shadow-color: Token.bong;
+        drop-shadow-blur: root.co * 0.03;
+        Image {
+            x: root.co * 0.015;
+            y: root.co * 0.015;
+            width: parent.width - root.co * 0.03;
+            height: parent.height - root.co * 0.03;
+            source: root.anh;
+            image-fit: cover;
+        }
+    }
+    // Front flap.
+    // Nắp trước.
+    Rectangle {
+        x: root.x_than;
+        y: root.y_than + root.cao_than * 0.6;
+        width: root.rong_than;
+        height: root.cao_than * 0.4;
+        border-radius: root.co * 0.04;
+        background: @linear-gradient(180deg, Token.thu_muc_truoc_vien 0%, Token.thu_muc_truoc 100%);
+        border-width: max(1px, root.co * 0.008);
+        border-color: Token.thu_muc_truoc_vien;
+    }
+}
+
 export component OLuoi inherits Rectangle {
     in property <HangTep> du_lieu;
+    // Thumbnail size: 96 (Large icons) or 192 (Extra large icons).
+    // Cỡ hình: 96 (Biểu tượng lớn) hoặc 192 (Biểu tượng rất lớn).
+    in property <length> co_hinh: Token.co_hinh_luoi;
     in property <bool> dang_chon;
     in property <bool> dang_doi_ten;
     in property <bool> o_danh_dau;
@@ -226,6 +321,7 @@ export component OLuoi inherits Rectangle {
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 root.bam_phai();
             }
+            // Middle-click on a folder: open it in a background tab (src/dieu_huong.rs).
             // Chuột giữa vào thư mục: mở trong tab nền (src/dieu_huong.rs).
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
                 DH.mo_muc_tab_nen(root.du_lieu.ten, root.du_lieu.vi_tri);
@@ -241,34 +337,52 @@ export component OLuoi inherits Rectangle {
         spacing: Token.k1;
         HorizontalLayout {
             alignment: center;
-            height: Token.co_hinh_luoi;
+            height: root.co_hinh;
             if root.du_lieu.co_hinh: Image {
-                width: Token.co_hinh_luoi;
-                height: Token.co_hinh_luoi;
+                width: root.co_hinh;
+                height: root.co_hinh;
                 source: root.du_lieu.hinh;
                 image-fit: contain;
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
-            if !root.du_lieu.co_hinh: VerticalLayout {
-                alignment: center;
-                Image {
-                    width: Token.co_bt_tep_lon;
-                    height: Token.co_bt_tep_lon;
-                    source: root.du_lieu.hinh;
-                    opacity: root.du_lieu.an ? Token.mo_an : 1;
-                }
+            if root.du_lieu.co_hinh_con: ThuMucCoAnh {
+                co: root.co_hinh;
+                anh: root.du_lieu.hinh_con;
+                opacity: root.du_lieu.an ? Token.mo_an : 1;
+            }
+            // No thumbnail: the Windows icon as big as a thumbnail (made at that pixel size,
+            // src/bieu_tuong_tep.rs `Co::Luoi`), like File Explorer.
+            // Chưa có hình thu nhỏ: biểu tượng Windows to bằng hình thu nhỏ (dựng đúng số điểm ảnh đó,
+            // src/bieu_tuong_tep.rs `Co::Luoi`), như File Explorer.
+            if !root.du_lieu.co_hinh && !root.du_lieu.co_hinh_con: Image {
+                width: root.co_hinh;
+                height: root.co_hinh;
+                source: root.du_lieu.hinh;
+                image-fit: contain;
+                opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
         }
 
-        if !root.dang_doi_ten: Text {
-            text: root.du_lieu.ten;
-            font-size: Token.co_nhan;
-            color: Token.chu;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-            overflow: elide;
+        // At most two lines, the rest elided (File Explorer); clipped so a long name never runs
+        // past the tile.
+        // Tối đa hai dòng, phần còn lại thành dấu ba chấm (File Explorer); cắt để tên dài không
+        // bao giờ tràn ra ngoài ô.
+        if !root.dang_doi_ten: Rectangle {
             vertical-stretch: 1;
-            opacity: root.du_lieu.an ? Token.mo_an : 1;
+            clip: true;
+            Text {
+                y: 0;
+                width: parent.width;
+                height: min(parent.height, Token.cao_hai_dong_nhan);
+                text: root.du_lieu.ten;
+                font-size: Token.co_nhan;
+                color: Token.chu;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+                wrap: word-wrap;
+                overflow: elide;
+                opacity: root.du_lieu.an ? Token.mo_an : 1;
+            }
         }
         if root.dang_doi_ten: VerticalLayout {
             vertical-stretch: 1;
@@ -281,6 +395,7 @@ export component OLuoi inherits Rectangle {
         }
     }
 
+    // Checkbox in the top-left corner (on hover or when selected).
     // Ô đánh dấu ở góc trên trái (rê chuột hoặc đã chọn).
     if root.o_danh_dau && (vung.has-hover || root.dang_chon): ODanhDau {
         x: Token.k1;
@@ -293,6 +408,8 @@ export component OLuoi inherits Rectangle {
     }
 }
 
+// Column header cell (12 text, text color 3): click to sort, with an arrow showing the direction
+// when sorted by this column.
 // Ô tiêu đề cột (chữ 12, màu chữ 3): bấm để sắp xếp, có mũi tên chỉ chiều
 // khi đang sắp theo cột này.
 export component TieuDeCot inherits Rectangle {

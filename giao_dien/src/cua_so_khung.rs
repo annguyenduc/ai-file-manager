@@ -1,3 +1,13 @@
+//! Frameless window: drag to move, double-click to maximize / restore,
+//! drag the edges to resize (all via winit, so Windows handles snapping), three
+//! minimize / maximize / close buttons.
+//!
+//! The Windows 11 snap layouts flyout only appears when Windows sees the mouse
+//! over the window's "maximize button", so the window gets a Win32 subclass:
+//! `WM_NCHITTEST` returns `HTMAXBUTTON` over the custom-drawn maximize button area. Then
+//! Windows keeps the mouse in the button area, so the subclass itself reports hover / pressed
+//! state for Slint to draw and maximizes / restores on mouse release. The subclass also reports
+//! whether the window is active and whether it is maximized.
 //! Cửa sổ không khung: kéo để di chuyển, nháy đúp để phóng to / khôi phục,
 //! kéo mép để đổi kích thước (đều nhờ winit, để Windows tự lo bám cạnh), ba
 //! nút thu nhỏ / phóng to / đóng.
@@ -21,10 +31,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, HTMAXBUTTON, SIZE_MAXIMIZED, SIZE_MINIMIZED, WA_INACTIVE, WM_ACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY,
-    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_SIZE,
+    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOLORCHANGE,
     WM_THEMECHANGED,
 };
 
+/// Logical width of the window button area (matches Token.rong_nut_cua_so). Height
+/// follows Token.cao_tieu_de (40, or 32 when the whole app is compact), set via [`dat_cao_tieu_de`].
 /// Bề rộng lô-gíc của vùng nút cửa sổ (khớp Token.rong_nut_cua_so). Chiều cao
 /// theo Token.cao_tieu_de (40, gọn cả ứng dụng thì 32), đặt bằng [`dat_cao_tieu_de`].
 const RONG_NUT: f64 = 46.0;
@@ -37,19 +49,27 @@ thread_local! {
     static CAO_NUT: Cell<f64> = const { Cell::new(40.0) };
 }
 
+/// Logical height of the title bar (the maximize button area reported to Windows).
 /// Chiều cao lô-gíc của thanh tiêu đề (vùng nút phóng to báo cho Windows).
 pub fn dat_cao_tieu_de(cao: f32) {
     CAO_NUT.with(|c| c.set(cao as f64));
 }
 
+pub fn cao_tieu_de() -> f64 {
+    CAO_NUT.with(|c| c.get())
+}
+
+/// Sets a GD property after the current message finishes processing (do not
+/// call Slint in the middle of a Win32 message).
 /// Đặt một thuộc tính của GD sau khi thông điệp hiện tại xử lý xong (không
 /// gọi Slint giữa chừng một thông điệp Win32).
-fn dat_sau(viec: impl FnOnce(&CuaSo) + Send + 'static) {
-    let _ = slint::invoke_from_event_loop(move || {
+pub fn dat_sau(viec: impl FnOnce(&CuaSo) + Send + 'static) -> bool {
+    slint::invoke_from_event_loop(move || {
         if let Some(ui) = UI.with(|u| u.borrow().as_ref().and_then(|w| w.upgrade())) {
             viec(&ui);
         }
-    });
+    })
+    .is_ok()
 }
 
 fn dat_ro(gia_tri: bool) {
@@ -64,11 +84,15 @@ fn dat_nhan(gia_tri: bool) {
     }
 }
 
+/// Toggles maximize / restore.
 /// Đảo phóng to / khôi phục.
 fn dao_phong_to(ui: &CuaSo) {
     ui.window().with_winit_window(|w| w.set_maximized(!w.is_maximized()));
 }
 
+/// Whether the point (screen coordinates) is over the custom-drawn maximize button.
+///
+/// SAFETY: `hwnd` is a live window.
 /// Điểm (toạ độ màn hình) có nằm trên nút phóng to tự vẽ không.
 ///
 /// SAFETY: `hwnd` là cửa sổ còn sống.
@@ -86,6 +110,11 @@ unsafe fn tren_nut_phong_to(hwnd: HWND, lparam: LPARAM) -> bool {
 }
 
 unsafe extern "system" fn xu_ly(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _ma: usize, _du_lieu: usize) -> LRESULT {
+    // Tabs dragged between windows (src/keo_tab.rs).
+    // Tab kéo giữa các cửa sổ (src/keo_tab.rs).
+    if let Some(tra) = crate::keo_tab::thong_diep(hwnd, msg, wparam, lparam) {
+        return tra;
+    }
     match msg {
         WM_NCHITTEST => {
             if tren_nut_phong_to(hwnd, lparam) {
@@ -132,14 +161,22 @@ unsafe extern "system" fn xu_ly(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 dat_sau(move |ui| ui.global::<GD>().set_phong_to(phong_to));
             }
         }
-        WM_SETTINGCHANGE | WM_THEMECHANGED => {
-            // Windows đổi chủ đề: winit có thể đặt lại chế độ tối của cửa sổ theo
-            // hệ thống; đặt lại backdrop theo chế độ của ứng dụng.
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+            // Windows changed theme, contrast theme, system colors or animation setting: read them
+            // again; winit may reset the window's dark mode to follow the system, so reapply the
+            // backdrop according to the app's mode.
+            // Windows đổi chủ đề, chủ đề tương phản, màu hệ thống hay cài đặt hiệu ứng: đọc lại;
+            // winit có thể đặt lại chế độ tối của cửa sổ theo hệ thống nên đặt lại backdrop theo
+            // chế độ của ứng dụng.
             let ket_qua = DefSubclassProc(hwnd, msg, wparam, lparam);
-            dat_sau(|_| crate::nen_he_thong::dat_lai());
+            dat_sau(|ui| {
+                crate::he_thong_mau::ap_dung_tiep_can(ui);
+                crate::nen_he_thong::dat_lai();
+            });
             return ket_qua;
         }
         WM_NCDESTROY => {
+            crate::keo_tab::bo_dau(hwnd);
             RemoveWindowSubclass(hwnd, Some(xu_ly), MA_SUBCLASS);
         }
         _ => {}
@@ -147,6 +184,7 @@ unsafe extern "system" fn xu_ly(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
     DefSubclassProc(hwnd, msg, wparam, lparam)
 }
 
+/// Attaches the subclass and window shadow once winit has created the window. Returns the Win32 handle.
 /// Gắn subclass và bóng cửa sổ khi winit đã tạo cửa sổ. Trả tay nắm Win32.
 fn gan_subclass(cua_so: &winit::window::Window) -> Option<isize> {
     use winit::platform::windows::WindowExtWindows;
@@ -154,11 +192,14 @@ fn gan_subclass(cua_so: &winit::window::Window) -> Option<isize> {
     cua_so.set_undecorated_shadow(true);
     let tay_nam = cua_so.window_handle().ok()?;
     let RawWindowHandle::Win32(w) = tay_nam.as_raw() else { return None };
+    // SAFETY: the handle is a live Win32 window created by winit on this thread.
     // SAFETY: tay nắm là cửa sổ Win32 còn sống do winit tạo trên luồng này.
     unsafe { SetWindowSubclass(w.hwnd.get() as HWND, Some(xu_ly), MA_SUBCLASS, 0) };
+    crate::keo_tab::danh_dau(w.hwnd.get());
     Some(w.hwnd.get())
 }
 
+/// Wires the window frame callbacks.
 /// Nối các lời gọi lại của khung cửa sổ.
 pub fn noi(ui: &CuaSo) {
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
@@ -166,6 +207,7 @@ pub fn noi(ui: &CuaSo) {
 
     let yeu = ui.as_weak();
     gd.on_keo_cua_so(move || {
+        crate::keo_tab::xin_keo_cua_so(false);
         if let Some(ui) = yeu.upgrade() {
             ui.window().with_winit_window(|w| {
                 let _ = w.drag_window();
@@ -175,6 +217,7 @@ pub fn noi(ui: &CuaSo) {
     let yeu = ui.as_weak();
     gd.on_doi_kich(move |huong| {
         use winit::window::ResizeDirection as H;
+        crate::keo_tab::xin_keo_cua_so(false);
         let huong = match huong {
             0 => H::West,
             1 => H::East,
@@ -207,12 +250,14 @@ pub fn noi(ui: &CuaSo) {
         let _ = slint::quit_event_loop();
     });
 
+    // The winit window exists only once the event loop is running.
     // Cửa sổ winit chỉ có khi vòng lặp sự kiện đã chạy.
     let yeu = ui.as_weak();
     let _ = slint::spawn_local(async move {
         let Some(ui) = yeu.upgrade() else { return };
         if let Ok(cua_so) = ui.window().winit_window().await {
             if let Some(hwnd) = gan_subclass(&cua_so) {
+                // The backdrop material (Mica, Acrylic...) needs the window handle.
                 // Chất liệu nền (Mica, Acrylic...) cần tay nắm cửa sổ.
                 crate::cai_dat::khi_co_cua_so(&ui, hwnd);
             }

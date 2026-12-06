@@ -1,3 +1,21 @@
+//! Agent pane: a formatted command-line window wired straight to the real CLI (Claude Code
+//! `claude` or Antigravity `agy`, crate `agent_lon`).
+//!
+//! - ONE CLI process stays open for the whole conversation (two-way stream-json), running in the
+//!   folder of the pane that was active when the session opened. Each typed message is one line
+//!   sent to stdin; every event the CLI prints (streaming text, tools, results, denials, turn end)
+//!   goes into [`BanGhi`] and is drawn as blocks (ui/khung_agent.slint, ui/agent_tt.slint).
+//! - Folder: with no conversation yet, the session follows the folder being viewed. Once there is
+//!   one, the session keeps the old folder (shown at the top of the pane), the pane shows
+//!   "Viewing: …" and only `/cd` switches. Claude Code stores sessions per folder so `/cd` opens a
+//!   new session; agy can resume (`--conversation`) so `/cd` continues, with a note telling the
+//!   model about the new folder.
+//! - Permission level (Read only / Allow file edits / Full access) becomes CLI flags when the
+//!   process opens ([`CauHinh::co_quyen`]); changing the level reopens the process and resumes the
+//!   conversation. Full access is never saved; it asks again every time it is turned on.
+//! - Stop (button, Esc, Ctrl+C, `/dung`): kills the whole process tree (Job object); the next
+//!   message reopens the process and resumes the conversation.
+//! - Turns with file-editing / command-running tools: reload the file list when the turn ends.
 //! Khung Agent: một cửa sổ dòng lệnh đã định dạng, nối thẳng với CLI thật (Claude Code
 //! `claude` hoặc Antigravity `agy`, crate `agent_lon`).
 //!
@@ -32,9 +50,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Returned to `AG.lich_su` when the input box is not changed (arrow keys behave as usual).
 /// Trả về cho `AG.lich_su` khi không đổi ô nhập (phím mũi tên đi như thường).
 const KHONG_DOI: &str = "\u{1}";
 
+// Phase (as in `AG.pha`).
 // Pha (như `AG.pha`).
 const TAT: i32 = 0;
 const CHUA_MO: i32 = 1;
@@ -42,6 +62,7 @@ const SAN_SANG: i32 = 3;
 const DANG_CHAY: i32 = 4;
 const LOI: i32 = 5;
 
+/// Command-line flags related to the big agent.
 /// Cờ dòng lệnh liên quan tới agent lớn.
 pub struct KhoiTao {
     pub tu_dong: bool,
@@ -63,30 +84,42 @@ struct TT {
     co_agy: Option<ChuongTrinh>,
     chuong_trinh_ep: Option<PathBuf>,
     tu_dong: bool,
+    /// 0 Claude Code, 1 Antigravity, 2 Off (as in the segmented control in Settings).
     /// 0 Claude Code, 1 Antigravity, 2 Tắt (như phân đoạn trong Cài đặt).
     chon: i32,
     quyen: MucQuyen,
+    /// Model from Settings: 0 CLI default, 1 fast, 2 thorough.
     /// Mô hình theo Cài đặt: 0 mặc định của CLI, 1 nhanh, 2 kỹ.
     muc: i32,
+    /// Model typed with `/model` (overrides `muc`).
     /// Mô hình gõ bằng `/model` (đè `muc`).
     mo_hinh_ep: Option<String>,
+    /// Model the CLI reports at startup (shown when using the default).
     /// Mô hình CLI báo khi khởi động (để hiện khi dùng mặc định).
     mo_hinh_that: String,
     phien: Option<Phien>,
+    /// Incremented each time a process opens / closes: messages from an old process are dropped.
     /// Tăng mỗi khi mở / đóng tiến trình: tin của tiến trình cũ bị bỏ.
     the_he: u64,
+    /// Conversation id for resuming (`--resume` / `--conversation`).
     /// Mã cuộc trò chuyện để nối tiếp (`--resume` / `--conversation`).
     ma_phien: Option<String>,
+    /// Working folder of the session (or of the session about to open).
     /// Thư mục làm việc của phiên (hoặc của phiên sắp mở).
     thu_muc_phien: Option<PathBuf>,
+    /// Folder the active pane is viewing (a real folder; `None` is a virtual location).
     /// Thư mục ngăn đang hoạt động đang xem (thư mục thật; `None` là vị trí ảo).
     dang_xem: Option<PathBuf>,
+    /// Number of turns sent in the current conversation.
     /// Số lượt đã gửi trong cuộc trò chuyện hiện tại.
     so_luot: u32,
+    /// agy: the next message carries a permission-level note (agy has no system-prompt flag).
     /// agy: câu gửi kế tiếp kèm ghi chú mức quyền (agy không có cờ lời nhắc hệ thống).
     can_ghi_chu: bool,
+    /// agy: the next message carries a folder-change notice.
     /// agy: câu gửi kế tiếp kèm báo đổi thư mục.
     ghi_chu_thu_muc: Option<String>,
+    /// Model / level changed during a turn: reopen the process when the turn ends.
     /// Đổi mô hình / mức trong lúc chạy lượt: mở lại tiến trình khi lượt xong.
     mo_lai_sau_luot: bool,
     pha: i32,
@@ -200,6 +233,8 @@ impl TT {
     }
 }
 
+/// The user answered the permission prompt in block `i` (0 deny, 1 allow, 2 whole session):
+/// send the answer to the CLI as when pressing the answer key in a terminal.
 /// Người dùng bấm trả lời câu hỏi xin phép ở khối `i` (0 từ chối, 1 cho phép, 2 cả phiên):
 /// gửi câu trả lời cho CLI như khi bấm phím trả lời trong terminal.
 fn tra_loi_quyen(t: &mut TT, i: usize, chon: i32) {
@@ -210,12 +245,15 @@ fn tra_loi_quyen(t: &mut TT, i: usize, chon: i32) {
     }
 }
 
+/// Closes the process (kills the whole tree), drops every message still in flight. Keeps the
+/// conversation id.
 /// Đóng tiến trình (giết cả cây), bỏ mọi tin còn trên đường về. Giữ mã cuộc trò chuyện.
 fn dong_phien(t: &mut TT) {
     t.the_he += 1;
     t.phien = None;
 }
 
+/// Drops the conversation (CLI change, `/moi`, `/cd` with Claude Code).
 /// Bỏ cuộc trò chuyện (đổi CLI, `/moi`, `/cd` với Claude Code).
 fn bo_cuoc(t: &mut TT) {
     dong_phien(t);
@@ -226,6 +264,7 @@ fn bo_cuoc(t: &mut TT) {
     t.mo_lai_sau_luot = false;
 }
 
+/// Opens the CLI process in `thu_muc`. On error, writes an error / install-guide block to the log.
 /// Mở tiến trình CLI trong `thu_muc`. Lỗi thì ghi khối lỗi / hướng dẫn cài vào bản ghi.
 fn mo_phien(t: &mut TT, thu_muc: &Path, hien_lenh: bool) -> bool {
     let Some(noi) = t.noi() else {
@@ -276,6 +315,7 @@ fn mo_phien(t: &mut TT, thu_muc: &Path, hien_lenh: bool) -> bool {
     }
 }
 
+/// Folder of the active pane (real folders only).
 /// Thư mục ngăn đang hoạt động (chỉ thư mục thật).
 fn thu_muc_dang_xem() -> Option<PathBuf> {
     let bo = bo_hien_tai()?;
@@ -283,6 +323,7 @@ fn thu_muc_dang_xem() -> Option<PathBuf> {
     p.is_dir().then_some(p)
 }
 
+/// Path for display: the home folder becomes "~".
 /// Đường dẫn để hiện: thư mục nhà thành "~".
 fn hien_duong(p: &Path) -> String {
     let s = p.to_string_lossy().into_owned();
@@ -293,6 +334,7 @@ fn hien_duong(p: &Path) -> String {
     }
 }
 
+/// Shortened path for the pane header: the last two levels.
 /// Đường dẫn rút gọn cho đầu khung: hai cấp cuối.
 fn hien_ngan(p: &Path) -> String {
     let day_du = hien_duong(p);
@@ -309,6 +351,8 @@ fn gio_bay_gio() -> String {
     loi::he_thong::gio_dia_phuong(giay).map(|(_, _, _, gio, phut)| format!("{gio:02}:{phut:02}")).unwrap_or_default()
 }
 
+/// List of items in the folder (for agy at levels without shell commands: agy has no folder-listing
+/// tool that works when commands are forbidden).
 /// Danh sách mục của thư mục (cho agy ở mức không có lệnh shell: agy không có công cụ liệt kê
 /// thư mục nào chạy được khi cấm lệnh).
 fn liet_ke(thu_muc: &Path) -> String {
@@ -334,6 +378,7 @@ fn liet_ke(thu_muc: &Path) -> String {
     s
 }
 
+// ---------------------------------------------------------------- drawing
 // ---------------------------------------------------------------- vẽ
 
 fn doan_cua(md: &str) -> Vec<DoanGD> {
@@ -343,6 +388,7 @@ fn doan_cua(md: &str) -> Vec<DoanGD> {
             if d.ma {
                 DoanGD { ma: true, chu: Default::default(), tho: d.chu.trim_end_matches('\n').into(), ngon_ngu: d.ngon_ngu.into() }
             } else {
+                // `tach_doan` has already fixed the text segment for StyledText (md_an_toan); if broken, show plain text.
                 // `tach_doan` đã sửa đoạn chữ cho StyledText (md_an_toan); hỏng thì hiện chữ thường.
                 let chu = slint::StyledText::from_markdown(&d.chu)
                     .unwrap_or_else(|_| slint::StyledText::from_plain_text(chu_thuong(&d.chu).replace(r"\<", "<").trim()));
@@ -380,6 +426,7 @@ fn sang_gd(k: &Khoi) -> KhoiGD {
     }
 }
 
+/// Schedules a redraw of the log (batches text fragments arriving within 40 ms).
 /// Hẹn vẽ lại bản ghi (gộp các mẩu chữ đến dồn trong 40 ms).
 fn hen_ve() {
     HEN_VE.with(|h| {
@@ -389,6 +436,7 @@ fn hen_ve() {
     });
 }
 
+/// Pushes the changed part of the log to the UI model.
 /// Đẩy phần bản ghi đã đổi sang mô hình của giao diện.
 fn ve() {
     enum Doi {
@@ -437,6 +485,7 @@ fn ve() {
     cap_nhat();
 }
 
+/// Pushes the state (pane header) to the UI.
 /// Đẩy trạng thái (đầu khung) sang giao diện.
 pub fn cap_nhat() {
     let Some(ui) = ui() else { return };
@@ -484,6 +533,7 @@ pub fn cap_nhat() {
     });
 }
 
+// ---------------------------------------------------------------- CLI messages
 // ---------------------------------------------------------------- tin của CLI
 
 fn loi_de_hieu(loi: &str, loi_ra: &str) -> String {
@@ -493,6 +543,7 @@ fn loi_de_hieu(loi: &str, loi_ra: &str) -> String {
     }
 }
 
+/// Receives one message from the process (on the UI thread).
 /// Nhận một tin của tiến trình (ở luồng giao diện).
 fn nhan(the_he: u64, b: BaoPhien) {
     let mut tai_lai = false;
@@ -528,6 +579,7 @@ fn nhan(the_he: u64, b: BaoPhien) {
                 t.pha = t.pha_nghi();
             }
             BaoPhien::SuKien(SuKien::YeuCauLa { ma, loai }) => {
+                // The CLI waits for an answer to every control request: reply "unsupported" so it carries on.
                 // CLI chờ trả lời mọi yêu cầu điều khiển: báo không hỗ trợ để nó đi tiếp.
                 if let Some(p) = &t.phien {
                     let _ = p.gui_dong(&agent_lon::su_kien::dong_bao_loi_yeu_cau(&ma, &loai));
@@ -596,8 +648,10 @@ fn nhan(the_he: u64, b: BaoPhien) {
     }
 }
 
+// ---------------------------------------------------------------- sending, local commands
 // ---------------------------------------------------------------- gửi, lệnh tại chỗ
 
+/// Message typed in the input box (Enter / send button).
 /// Câu gõ ở ô nhập (Enter / nút gửi).
 pub fn gui_cau(cau: &str) {
     let cau = cau.trim().to_string();
@@ -638,6 +692,8 @@ fn gui_cli(cau: String) {
             t.ban_ghi.thong_bao(tr("Agent is off", "Agent đang tắt"), tr("Type `/claude` or `/anti` to turn it on, or choose in Settings › Agent.", "Gõ `/claude` hoặc `/anti` để bật, hoặc chọn trong Cài đặt › Agent."));
             return;
         }
+        // No conversation yet: the session follows the folder being viewed (a pre-opened process in
+        // another folder is dropped).
         // Chưa có cuộc trò chuyện: phiên theo thư mục đang xem (tiến trình mở sẵn ở thư mục khác
         // thì bỏ).
         if !t.co_cuoc() {
@@ -669,6 +725,7 @@ fn gui_cli(cau: String) {
             noi_dung.push_str(g);
             noi_dung.push_str("\n\n");
         }
+        // agy cannot list folders when commands are forbidden: send the listing along on the first turn.
         // agy không liệt kê được thư mục khi cấm lệnh: gửi kèm danh sách ở lượt đầu.
         if t.noi() == Some(NoiChay::Antigravity) && t.quyen != MucQuyen::ToanQuyen && (t.so_luot == 0 || doi_thu_muc.is_some()) {
             let ds = liet_ke(&thu_muc);
@@ -787,6 +844,7 @@ fn lenh_cuc(l: LenhCuc, cau: &str) {
     }
 }
 
+/// Switches CLI via Settings (saves the choice).
 /// Đổi CLI qua Cài đặt (ghi lại lựa chọn).
 fn chon_noi(chon: i32) {
     if voi(dang_chay_thi_bao) {
@@ -824,6 +882,7 @@ fn doi_noi_trong(chon: i32) {
     });
 }
 
+/// Sets the permission level (0..2). Level 2 asks for confirmation first.
 /// Đặt mức quyền (0..2). Mức 2 hỏi xác nhận trước.
 fn dat_quyen(muc: i32) {
     let m = MucQuyen::tu_so(muc);
@@ -872,6 +931,7 @@ fn xac_nhan_toan_quyen(dong_y: bool) {
     cap_nhat();
 }
 
+/// `/cd`, "Switch": moves the session to the folder being viewed.
 /// `/cd`, "Chuyển": phiên sang thư mục đang xem.
 fn chuyen_thu_muc() {
     let dang_xem = thu_muc_dang_xem();
@@ -934,6 +994,7 @@ fn chuyen_thu_muc() {
     cap_nhat();
 }
 
+/// Stops the running turn: kills the whole process tree; the next message resumes the conversation.
 /// Dừng lượt đang chạy: giết cả cây tiến trình; câu sau nối tiếp cuộc trò chuyện.
 fn dung_luot() -> bool {
     let tai_lai = voi(|t| {
@@ -996,6 +1057,7 @@ fn sao_chep(i: i32) {
     let (chu, tu_dong) = voi(|t| (usize::try_from(i).ok().and_then(|i| t.ban_ghi.khoi.get(i)).map(Khoi::chu_chep), t.tu_dong));
     let (Some(chu), Some(ui)) = (chu, ui()) else { return };
     let bo = bo_hien_tai();
+    // Automated mode does not write to the user's clipboard.
     // Chế độ tự chạy không ghi bảng tạm của người dùng.
     let kq = if tu_dong { Ok(()) } else { crate::bang_tam::ghi_chu(&chu, crate::che_do::hwnd(&ui).unwrap_or(0)) };
     if let Some(bo) = bo {
@@ -1006,8 +1068,11 @@ fn sao_chep(i: i32) {
     }
 }
 
+// ---------------------------------------------------------------- init, API for other modules
 // ---------------------------------------------------------------- khởi tạo, API cho nơi khác
 
+/// Sets the initial config, wires the pane's callbacks; looks for `claude` / `agy` on a background
+/// thread (only checks files, runs nothing).
 /// Đặt cấu hình ban đầu, nối lời gọi của khung; tìm `claude` / `agy` ở luồng nền (chỉ xem tệp,
 /// không chạy gì).
 pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
@@ -1074,6 +1139,7 @@ pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
                     Some(Some(NoiChay::Antigravity)) => 1,
                     Some(None) => 2,
                     None if ep.is_some() => 2,
+                    // Automated mode without --agent: off (spends no usage while testing).
                     // Chế độ tự chạy không có --agent: tắt (không tốn lượt dùng khi thử).
                     None if tu_dong => 2,
                     None => match chon_cai_dat {
@@ -1105,6 +1171,7 @@ pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
         });
     });
 
+    // Tracks the folder being viewed (cheap: only reads in-memory state and one is_dir).
     // Theo dõi thư mục đang xem (rẻ: chỉ đọc trạng thái trong bộ nhớ và một lần is_dir).
     HEN_THU_MUC.with(|h| h.start(TimerMode::Repeated, Duration::from_millis(600), theo_doi_thu_muc));
     cap_nhat();
@@ -1117,6 +1184,7 @@ fn theo_doi_thu_muc() {
             return false;
         }
         t.dang_xem = dang_xem.clone();
+        // No conversation yet: the session follows the new folder (a pre-opened process is dropped).
         // Chưa có cuộc trò chuyện: phiên theo thư mục mới (tiến trình mở sẵn thì bỏ).
         if !t.co_cuoc() && t.pha != DANG_CHAY {
             if let Some(x) = &dang_xem {
@@ -1134,6 +1202,7 @@ fn theo_doi_thu_muc() {
     }
 }
 
+/// Pre-opens the process (on clicking the input box, or at startup if enabled in Settings).
 /// Mở sẵn tiến trình (bấm vào ô nhập, hoặc khi khởi động nếu bật trong Cài đặt).
 pub fn mo_san() {
     let dang_xem = thu_muc_dang_xem();
@@ -1160,6 +1229,8 @@ pub fn mo_san() {
     }
 }
 
+/// Sends a message to the agent from elsewhere (Ctrl+Enter in the command box, unrecognized rule):
+/// opens the Agent section and sends it as if typed in the pane.
 /// Gửi một câu cho agent từ nơi khác (Ctrl+Enter ở ô ra lệnh, quy tắc không hiểu): mở mục Agent
 /// rồi gửi như gõ trong khung.
 pub fn hoi(bo: &BoDieuKhien, cau: &str) {
@@ -1171,6 +1242,8 @@ pub fn hoi(bo: &BoDieuKhien, cau: &str) {
     gui_cau(cau);
 }
 
+/// Stops the running turn.
+/// Answers the most recent pending permission prompt (0 deny, 1 allow, 2 whole session). For test scripts.
 /// Dừng lượt đang chạy.
 /// Trả lời câu hỏi xin phép đang chờ gần nhất (0 từ chối, 1 cho phép, 2 cả phiên). Cho kịch bản thử.
 pub fn tra_loi_dang_cho(chon: i32) {
@@ -1188,6 +1261,7 @@ pub fn dung(bo: &BoDieuKhien) {
     }
 }
 
+/// Resends the last message.
 /// Gửi lại câu vừa rồi.
 pub fn thu_lai(bo: &BoDieuKhien) {
     if let Some(c) = voi(|t| t.cau_cuoi.clone()) {
@@ -1203,6 +1277,7 @@ pub fn doi_ngon_ngu(_ui: &CuaSo) {
     cap_nhat();
 }
 
+/// Switches CLI in Settings (0 Claude Code, 1 Antigravity, 2 Off).
 /// Đổi CLI trong Cài đặt (0 Claude Code, 1 Antigravity, 2 Tắt).
 pub fn doi_noi(_ui: &CuaSo, chon: i32) {
     doi_noi_trong(chon);
@@ -1210,6 +1285,7 @@ pub fn doi_noi(_ui: &CuaSo, chon: i32) {
     cap_nhat();
 }
 
+/// Changes the model in Settings (0 default, 1 fast, 2 thorough): applies from the next CLI launch (resuming).
 /// Đổi mô hình trong Cài đặt (0 mặc định, 1 nhanh, 2 kỹ): áp từ lần mở CLI sau (nối tiếp).
 pub fn doi_muc(_ui: &CuaSo, muc: i32) {
     voi(|t| {
@@ -1226,6 +1302,7 @@ pub fn doi_muc(_ui: &CuaSo, muc: i32) {
     cap_nhat();
 }
 
+/// Changes the default permission level in Settings: applies immediately if there is no conversation yet.
 /// Đổi mức quyền mặc định trong Cài đặt: chưa có cuộc trò chuyện thì áp luôn.
 pub fn doi_quyen_mac_dinh(_ui: &CuaSo, muc: i32) {
     voi(|t| {
@@ -1238,11 +1315,13 @@ pub fn doi_quyen_mac_dinh(_ui: &CuaSo, muc: i32) {
     cap_nhat();
 }
 
+/// App exit: closes the process (the Job object also kills the tree when this process dies).
 /// Thoát ứng dụng: đóng tiến trình (Job object cũng tự giết cây khi tiến trình này chết).
 pub fn dong() {
     voi(dong_phien);
 }
 
+/// A turn is running (for automated mode to wait on).
 /// Đang chạy lượt (cho chế độ tự chạy chờ).
 pub fn ban() -> bool {
     voi(|t| t.pha == DANG_CHAY)
@@ -1252,6 +1331,7 @@ fn mot_dong(s: &str, n: usize) -> String {
     agent_lon::su_kien::mot_dong(s, n)
 }
 
+/// One summary line for automated mode (paths shortened).
 /// Một dòng tóm tắt cho chế độ tự chạy (đường dẫn đã rút gọn).
 pub fn dong_in(_ui: &CuaSo) -> String {
     voi(|t| {
@@ -1305,12 +1385,14 @@ mod kiem_thu {
         assert_eq!(lich_su(1, "a"), "b");
         assert_eq!(lich_su(1, "b"), "dang go");
         assert_eq!(lich_su(1, "dang go"), KHONG_DOI);
+        // Typing multiple lines: ↑ moves the caret as usual.
         // Đang gõ nhiều dòng: ↑ di con trỏ như thường.
         assert_eq!(lich_su(-1, "x\ny"), KHONG_DOI);
     }
 
     #[test]
     fn hien_duong_ngan() {
+        // Just a string, does not touch the disk.
         // Chỉ là chuỗi, không đụng ổ đĩa.
         let p = PathBuf::from(r"X:\a\b\c\d");
         assert_eq!(hien_ngan(&p), r"…\c\d");
@@ -1324,6 +1406,7 @@ mod kiem_thu {
         assert!(!d[0].ma && d[1].ma && !d[2].ma);
         assert_eq!(d[1].tho.as_str(), "fn main() {}");
         assert_eq!(d[1].ngon_ngu.as_str(), "rust");
+        // Lists and the escaped "<" are readable as StyledText, not falling back to plain text.
         // Danh sách và dấu "<" (đã thoát) đọc được bằng StyledText, không rơi về chữ thường.
         for x in tach_doan("- một\n- hai <xong>\n## Tiêu đề\n> trích") {
             assert!(slint::StyledText::from_markdown(&x.chu).is_ok(), "{:?}", x.chu);

@@ -1,10 +1,17 @@
+// State and keys of the File Explorer-like navigation: tabs (Ctrl+Tab,
+// Ctrl+number, drag to reorder, middle click), address bar (dropdowns, suggestions while
+// typing, Alt+D, F4), search box (Ctrl+E, F3, Filter), keyboard shortcuts sheet (F1), F11,
+// Alt+Enter, Ctrl+Shift+C. Rust: src/dieu_huong.rs, src/dia_chi.rs.
 // Trạng thái và phím của phần điều hướng giống File Explorer: tab (Ctrl+Tab,
 // Ctrl+số, kéo đổi chỗ, chuột giữa), ô địa chỉ (bảng thả xuống, gợi ý khi
 // gõ, Alt+D, F4), ô tìm (Ctrl+E, F3, Bộ lọc), bảng phím tắt (F1), F11,
 // Alt+Enter, Ctrl+Shift+C. Rust: src/dieu_huong.rs, src/dia_chi.rs.
 
 import { GD } from "trang_thai.slint";
+import { Token } from "token.slint";
 
+// One item of a dropdown or suggestion list: display name, path, symbol
+// (KyHieu.theo_so), bold (folder currently inside).
 // Một mục của bảng thả xuống hay gợi ý: tên hiện, đường dẫn, ký hiệu
 // (KyHieu.theo_so), tô đậm (thư mục đang đứng trong).
 export struct MucDs {
@@ -14,6 +21,7 @@ export struct MucDs {
     dam: bool,
 }
 
+// One row of the keyboard shortcuts sheet (src/phim_tat.rs).
 // Một dòng của bảng phím tắt (src/phim_tat.rs).
 export struct PhimTatGD {
     nhom: string,
@@ -22,45 +30,96 @@ export struct PhimTatGD {
 }
 
 export global DH {
+    // ----- Tabs -----
+    // Full path of each tab (tooltip on hover).
     // ----- Tab -----
     // Đường dẫn đủ của từng tab (gợi ý khi rê chuột).
     in property <[string]> duong_tab;
+    // Dragging tab `keo_tab` to position `keo_toi` (-1: not dragging).
     // Đang kéo tab `keo_tab` tới chỗ `keo_toi` (-1: không kéo).
     in-out property <int> keo_tab: -1;
     in-out property <int> keo_toi: -1;
+    // The dragged tab left the tab strip (dropping it opens it in a window of its own).
+    // Tab đang kéo đã ra khỏi dải tab (thả ra thì mở thành cửa sổ riêng).
+    in-out property <bool> keo_ra: false;
     callback doi_cho_tab(int, int);
+    callback tach_tab(int);
+    // The drag was cancelled (Esc): ignore the mouse until the button is pressed again.
+    // Lượt kéo đã bị huỷ (Esc): bỏ qua chuột tới lần nhấn sau.
+    in-out property <bool> keo_huy: false;
+    // Dragged tab `int` is at (x, y) of the window; bool: outside its own strip. Returns whether it
+    // is out (a card following the mouse, or over another window). `keo_xong`: dropped back in the strip.
+    // Tab `int` đang kéo ở (x, y) của cửa sổ; bool: đã ra khỏi dải của nó. Trả về tab có đang ở ngoài
+    // không (thẻ theo chuột, hay trên cửa sổ khác). `keo_xong`: thả lại trong dải.
+    callback keo_di(int, length, length, bool) -> bool;
+    callback keo_xong();
+    // Drags the window by its only tab: dropping it on another window's tabs joins them.
+    // Kéo cửa sổ bằng tab duy nhất: thả lên dải tab của cửa sổ khác thì nhập vào đó.
+    callback keo_cua_so_tab();
+    // While the card's picture is taken: only this tab shows (-1: all).
+    // Lúc chụp hình cho thẻ: chỉ hiện tab này (-1: tất cả).
+    in property <int> chup_tab: -1;
+    // The pressed tab: its place in the window, and the mouse inside it.
+    // Tab đang nhấn: chỗ của nó trong cửa sổ, và chuột ở đâu trong nó.
+    in-out property <length> nhan_tab_x;
+    in-out property <length> nhan_tab_y;
+    in-out property <length> nhan_tab_rong;
+    in-out property <length> nhan_tab_cao;
+    in-out property <length> nhan_x;
+    in-out property <length> nhan_y;
+    // A tab of another window hovers at `nhap_x`: gap of one tab (`rong_chen`) before tab `cho_chen`
+    // (-1: none). `nhap_tuc`: close the gap at once (the real tab takes its place).
+    // Tab của cửa sổ khác đang rê ở `nhap_x`: khe rộng một tab (`rong_chen`) trước tab `cho_chen` (-1:
+    // không có). `nhap_tuc`: khép khe ngay (tab thật thế chỗ).
+    in property <bool> nhap_bat: false;
+    in property <bool> nhap_tuc: false;
+    in property <length> nhap_x;
+    in property <length> nhap_rong;
+    out property <length> rong_chen: clamp((nhap_rong - Token.k2 - 3 * Token.rong_nut_cua_so - Token.rong_khoang_keo_min - Token.cao_nut - (GD.tab.length + 3) * Token.k1) / (GD.tab.length + 1), Token.rong_tab_min, Token.rong_tab_toi_da);
+    out property <int> cho_chen: nhap_bat ? clamp(floor((nhap_x - Token.k2) / (rong_chen + Token.k1)), 0, GD.tab.length) : -1;
     callback ke_tab(int);
     callback chon_tab_so(int);
+    // Middle click: a folder by path (navigation pane, address segment) or
+    // by row name and position (list, grid, Home, This PC).
     // Chuột giữa: thư mục theo đường dẫn (ngăn điều hướng, mảnh địa chỉ) hay
     // theo tên và vị trí của hàng (danh sách, lưới, Trang chủ, Máy này).
     callback mo_tab_nen(string);
     callback mo_muc_tab_nen(string, string);
 
+    // ----- Address bar -----
     // ----- Ô địa chỉ -----
     in-out property <bool> dang_go_dia_chi;
+    // Increment to give focus to the address bar / search box, and move the caret to the end of the address bar.
     // Tăng để ô địa chỉ / ô tìm lấy tiêu điểm, để con trỏ về cuối ô địa chỉ.
     in-out property <int> dem_dia_chi;
     in-out property <int> dem_tim;
     in-out property <int> dem_cuoi;
+    // Dropdown of the arrows and of the "…" segment.
     // Bảng thả xuống của mũi tên, của mảnh "…".
     in-out property <bool> hien_ds;
     in property <[MucDs]> ds;
     in property <bool> ds_dang_tai;
     in-out property <length> x_ds;
     in-out property <length> y_ds;
+    // Kind: 0 subfolders of the path, 1 roots (Home, This PC, drives), 2 hidden segments.
     // Kiểu: 0 thư mục con của đường dẫn, 1 các gốc (Trang chủ, Máy này, ổ đĩa), 2 các mảnh ẩn.
     callback mo_ds(string, int);
     callback chon_ds(string, bool);
+    // Suggestions while typing.
     // Gợi ý khi gõ.
     in property <[MucDs]> goi_y;
     in-out property <int> goi_y_chon: -1;
     in-out property <bool> hien_goi_y;
     callback sua_dia_chi(string);
+    // Right-click in the address bar: a segment's path, or "" for empty space (the open folder).
+    // Chuột phải ở ô địa chỉ: đường dẫn của mảnh, hay "" ở chỗ trống (thư mục đang mở).
+    callback menu_dia_chi(string);
     callback doi_goi_y(int);
     callback nhan_goi_y() -> bool;
     callback mo_goi_y();
     callback di_toi_goi_y(string);
 
+    // ----- Search box filter -----
     // ----- Bộ lọc của ô tìm -----
     in-out property <bool> hien_bo_loc;
     in property <[string]> ten_loai;
@@ -69,27 +128,35 @@ export global DH {
     in property <int> loc_loai: -1;
     in property <int> loc_ngay: -1;
     in property <int> loc_co: -1;
+    // Group 0 Kind, 1 Date modified, 2 Size, 3 clears all three; the value is the position within the group.
     // Nhóm 0 Loại, 1 Ngày sửa, 2 Cỡ, 3 xoá cả ba; giá trị là vị trí trong nhóm.
     callback chon_bo_loc(int, int);
+    // Increments after each click on a Filter tile: the search box takes focus, caret moves to the end of the text.
     // Tăng sau mỗi lần bấm một ô của bảng Bộ lọc: ô tìm lấy tiêu điểm, con trỏ về cuối chữ.
     in-out property <int> dem_cuoi_tim;
+    // Clicking a Filter tile: writes it into the search query (Rust), then moves the caret to the end of the search box.
     // Bấm một ô của bảng Bộ lọc: ghi vào câu tìm (Rust), rồi đưa con trỏ về cuối ô tìm.
     public function bam_bo_loc(nhom: int, gia_tri: int) {
         chon_bo_loc(nhom, gia_tri);
         dem_cuoi_tim += 1;
     }
 
+    // ----- Shortcuts, full screen, properties, settings -----
     // ----- Phím tắt, toàn màn hình, thuộc tính, cài đặt -----
     in-out property <bool> hien_phim_tat;
     in property <[PhimTatGD]> phim_tat;
     callback toan_man_hinh();
     callback thuoc_tinh();
+    // "On reopen" setting: true reopens the previous tabs, false opens Home.
     // Cài đặt "Khi mở lại": true mở lại các tab lần trước, false Trang chủ.
     in-out property <bool> mo_lai_tab: true;
 
+    // Keys used everywhere (even while typing): 0 not handled, 1 handled,
+    // 2 handled and focus returned to the list.
     // Phím dùng ở mọi nơi (kể cả khi đang gõ): 0 không dùng, 1 đã dùng,
     // 2 đã dùng và trả tiêu điểm về danh sách.
     public function phim_toan_cuc(p: KeyEvent) -> int {
+        // Address bar suggestions open: ↑ ↓ select, Tab accepts to keep typing, Esc closes.
         // Gợi ý của ô địa chỉ đang mở: ↑ ↓ chọn, Tab nhận để gõ tiếp, Esc đóng.
         if (dang_go_dia_chi && hien_goi_y && !p.modifiers.control && !p.modifiers.alt) {
             if (p.text == Key.DownArrow) {
@@ -174,6 +241,7 @@ export global DH {
         return 0;
     }
 
+    // Keys only used when focus is on the list (text inputs handle these keys themselves).
     // Phím chỉ dùng khi tiêu điểm ở danh sách (ô nhập tự xử lý các phím này).
     public function phim_danh_sach(p: KeyEvent) -> bool {
         if (p.modifiers.control && p.modifiers.shift && !p.modifiers.alt && (p.text == "c" || p.text == "C")) {

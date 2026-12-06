@@ -1,12 +1,20 @@
+//! Build the index by reading $MFT raw (needs drive read access: administrator on the
+//! system drive). Taken from the measurement code `do5\src\bin\do_mft.rs`, reorganised into three parts:
 //! Lập chỉ mục bằng cách đọc thô $MFT (cần quyền đọc ổ: quyền quản trị trên
 //! ổ hệ thống). Lấy từ mã đo `do5\src\bin\do_mft.rs`, sắp lại thành ba phần:
 //!
+//! 1. Preparation: open the drive, read the boot sector, record 0 of $MFT, the data run extents
+//!    (including extents stored in extension records when $MFT is heavily fragmented).
+//! 2. One thread reads sequentially with OVERLAPPED + NO_BUFFERING (up to 16 pending 4 MiB
+//!    requests at once), several parsing threads (fixup, FILE_NAME, name folding).
+//! 3. The main thread merges results into `Bang` in exact chunk order.
 //! 1. Chuẩn bị: mở ổ, đọc boot sector, bản ghi 0 của $MFT, các đoạn data run
 //!    (kể cả đoạn nằm ở bản ghi phụ khi $MFT phân mảnh nhiều).
 //! 2. Một luồng đọc tuần tự bằng OVERLAPPED + NO_BUFFERING (tối đa 16 yêu cầu
 //!    4 MiB treo cùng lúc), vài luồng phân tích (fixup, FILE_NAME, gập tên).
 //! 3. Luồng chính ghép kết quả theo đúng thứ tự khối vào `Bang`.
 //!
+//! Read-only. Writes nothing to the drive.
 //! Chỉ đọc. Không ghi gì lên ổ.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -23,21 +31,27 @@ const KHUC: usize = 8 << 20;
 const MANH: u64 = 4 << 20;
 const SO_DEM: usize = 6;
 
+/// Timings and counts of one MFT read (no file names).
 /// Thời gian và số đếm của một lần đọc MFT (không có tên tệp).
 #[derive(Clone, Debug, Default)]
 pub struct ThongKeMft {
     pub mo_o: f64,
     pub boot: f64,
     pub ban_ghi_0: f64,
+    /// Total preparation time (open drive + boot + record 0 + data runs).
     /// Tổng khúc chuẩn bị (mở ổ + boot + bản ghi 0 + data run).
     pub chuan_bi: f64,
+    /// Time the reader thread spent waiting on the disk.
     /// Thời gian luồng đọc bận chờ đĩa.
     pub doc: f64,
+    /// Total busy time of the parsing threads.
     /// Tổng thời gian bận của các luồng phân tích.
     pub phan_tich: f64,
     pub so_luong_phan_tich: usize,
+    /// Time spent merging into the table (main thread).
     /// Thời gian ghép vào bảng (luồng chính).
     pub ghep: f64,
+    /// From opening the drive until the table is done.
     /// Từ lúc mở ổ tới lúc bảng xong.
     pub tong: f64,
     pub byte_doc: u64,
@@ -45,6 +59,7 @@ pub struct ThongKeMft {
     pub so_doan: usize,
     pub fixup_hong: u64,
     pub ban_ghi_phu_co_ten: u64,
+    /// Directories in the $Extend tree and the number of records dropped for lying deep in the tree.
     /// Thư mục trong cây $Extend và số bản ghi bị bỏ vì nằm sâu trong cây.
     pub cay_extend_thu_muc: u64,
     pub cay_extend_bo: u64,
@@ -69,6 +84,7 @@ fn runs_from(mp: &[u8], start_vcn: u64) -> Vec<Run> {
         .collect()
 }
 
+/// Logical range [off, off+len) of $MFT -> extents (position on the drive or None if sparse, length).
 /// Đoạn logic [off, off+len) của $MFT -> các đoạn (vị trí trên ổ hoặc None nếu thưa, độ dài).
 fn map_range(runs: &[Run], cl: u64, off: u64, len: u64) -> Vec<(Option<u64>, u64)> {
     let mut out = vec![];
@@ -90,16 +106,19 @@ fn map_range(runs: &[Run], cl: u64, off: u64, len: u64) -> Vec<(Option<u64>, u64
     out
 }
 
+/// Layout of $MFT on the drive.
 /// Bố cục $MFT trên ổ.
 pub struct BoCucMft {
     runs: Vec<Run>,
     pub cl: u64,
     pub rs: usize,
+    /// Number of valid bytes of $MFT.
     /// Số byte hợp lệ của $MFT.
     pub tong: u64,
 }
 
 impl BoCucMft {
+    /// Drive position of record `idx` (None if outside $MFT).
     /// Vị trí trên ổ của bản ghi `idx` (None nếu ngoài $MFT).
     pub fn vi_tri(&self, idx: u64) -> Option<u64> {
         let off = idx.checked_mul(self.rs as u64)?;
@@ -113,6 +132,7 @@ impl BoCucMft {
     }
 }
 
+/// Preparation step: boot sector, record 0, data runs of $MFT.
 /// Bước chuẩn bị: boot sector, bản ghi 0, data run của $MFT.
 pub fn bo_cuc(hs: &H, tk: &mut ThongKeMft) -> Result<BoCucMft, String> {
     let t = Instant::now();
@@ -196,6 +216,7 @@ struct Khuc {
     len: usize,
 }
 
+/// One name in a chunk's results: position within the chunk's name block.
 /// Một tên trong kết quả khối: vị trí trong khối tên của khối.
 #[derive(Clone, Copy)]
 struct TenMau {
@@ -229,6 +250,7 @@ struct KhucKq {
     ten: Vec<u8>,
     gap: Vec<u8>,
     ngoai: Vec<TenNgoai>,
+    /// Direct child directories of $Extend (record, sequence).
     /// Thư mục con trực tiếp của $Extend (bản ghi, lần dùng).
     extend_con: Vec<(u32, u16)>,
     fixup_hong: u64,
@@ -243,6 +265,7 @@ fn hang_ten(ns: u8) -> u8 {
     }
 }
 
+/// Parse one chunk of records.
 /// Phân tích một khối bản ghi.
 fn phan_tich_khuc(s: &[u8], off: u64, len: usize, rs: usize, n_rec: usize) -> KhucKq {
     let t = Instant::now();
@@ -264,6 +287,7 @@ fn phan_tich_khuc(s: &[u8], off: u64, len: usize, rs: usize, n_rec: usize) -> Kh
             continue;
         }
         if r.base != 0 {
+            // Extension record: the name belongs to the base record.
             // Bản ghi phụ: tên thuộc về bản ghi gốc.
             for n in r.names.iter().filter(|n| n.ns != NS_DOS) {
                 let mut t = Vec::with_capacity(n.name.len());
@@ -288,11 +312,12 @@ fn phan_tich_khuc(s: &[u8], off: u64, len: usize, rs: usize, n_rec: usize) -> Kh
                 if cha == EXTEND && r.dir && idx as u32 >= SO_HE_THONG {
                     kq.extend_con.push((idx as u32, r.seq));
                 }
-                break; // mục chính dưới $Extend hoặc tệp hệ thống: bỏ cả bản ghi
+                break; // primary entry under $Extend or a system file: drop the whole record / mục chính dưới $Extend hoặc tệp hệ thống: bỏ cả bản ghi
             }
             let ten_o = kq.ten.len() as u32;
             utf16_vao(&mut kq.ten, &n.name);
             let ten_d = kq.ten.len() as u32 - ten_o;
+            // drop duplicate links (same parent, same name)
             // bỏ liên kết trùng (cùng cha, cùng tên)
             let moi = &kq.ten[ten_o as usize..];
             let trung = kq.ds_ten[dau_ten as usize..].iter().any(|x| x.cha == cha && &kq.ten[x.ten_o as usize..(x.ten_o + x.ten_d) as usize] == moi);
@@ -302,11 +327,12 @@ fn phan_tich_khuc(s: &[u8], off: u64, len: usize, rs: usize, n_rec: usize) -> Kh
             }
             let gap_o = kq.gap.len() as u32;
             gap_vao(&mut kq.gap, &kq.ten[ten_o as usize..]);
-            kq.gap.pop(); // bỏ byte 0 (bảng tự thêm)
+            kq.gap.pop(); // drop byte 0 (the table adds it itself) / bỏ byte 0 (bảng tự thêm)
             let gap_d = kq.gap.len() as u32 - gap_o;
             kq.ds_ten.push(TenMau { cha, ten_o, ten_d, gap_o, gap_d });
             so_ten += 1;
         }
+        // Also record base records without a name (the name may be in an extension record).
         // Ghi cả bản ghi gốc không có tên (tên có thể nằm ở bản ghi phụ).
         kq.bg.push(BgMau { idx: idx as u32, seq: r.seq, tm: r.dir, dau_ten, so_ten });
     }
@@ -314,6 +340,7 @@ fn phan_tich_khuc(s: &[u8], off: u64, len: usize, rs: usize, n_rec: usize) -> Kh
     kq
 }
 
+/// Read the $MFT of drive `o` raw and build the table. Needs drive read access.
 /// Đọc thô $MFT của ổ `o` và dựng bảng. Cần quyền đọc ổ.
 pub fn lap_tu_mft(o: &str) -> Result<(Bang, ThongKeMft), String> {
     let mut tk = ThongKeMft::default();
@@ -337,6 +364,7 @@ pub fn lap_tu_mft(o: &str) -> Result<(Bang, ThongKeMft), String> {
     }
     let runs_r = bc.runs.clone();
     let o_r = o.to_string();
+    // ---- reader thread ----
     // ---- luồng đọc ----
     let doc = std::thread::Builder::new()
         .name("mft-doc".into())
@@ -379,6 +407,7 @@ pub fn lap_tu_mft(o: &str) -> Result<(Bang, ThongKeMft), String> {
                         let ok = unsafe { ReadFile(h.0, p as *mut c_void, m as u32, std::ptr::null_mut(), &mut *ovs[i]) };
                         if ok == 0 && loi_cuoi() != 997 {
                             let e = loi_cuoi();
+                            // wait for the batch's submitted requests to finish before returning the buffer
                             // chờ các yêu cầu đã gửi trong lô xong trước khi trả vùng đệm
                             for ov in ovs.iter_mut().take(i) {
                                 let mut r = 0u32;
@@ -410,6 +439,7 @@ pub fn lap_tu_mft(o: &str) -> Result<(Bang, ThongKeMft), String> {
         })
         .map_err(|_| "khong_tao_duoc_luong_doc".to_string())?;
 
+    // ---- parsing threads ----
     // ---- các luồng phân tích ----
     let rx_day = Arc::new(Mutex::new(rx_day));
     let mut cac_pt = Vec::new();
@@ -437,11 +467,12 @@ pub fn lap_tu_mft(o: &str) -> Result<(Bang, ThongKeMft), String> {
     drop(tx_kq);
     drop(tx_trong);
 
+    // ---- merge in chunk order ----
     // ---- ghép theo thứ tự khối ----
     let mut b = Bang::moi(o);
     let uoc = n_rec + n_rec / 16;
     b.dat_cho(n_rec, uoc, uoc * 24);
-    let mut dung = vec![0u8; n_rec]; // bản ghi gốc đang dùng: 1 tệp, 2 thư mục
+    let mut dung = vec![0u8; n_rec]; // base records in use: 1 file, 2 directory / bản ghi gốc đang dùng: 1 tệp, 2 thư mục
     let mut cho: BTreeMap<usize, KhucKq> = BTreeMap::new();
     let mut ke = 0usize;
     let mut ngoai: Vec<TenNgoai> = Vec::new();
@@ -495,7 +526,7 @@ fn ghep_khuc(b: &mut Bang, kq: &KhucKq, dung: &mut [u8]) {
             continue;
         }
         let mut dau = KHONG;
-        let mut phu: Vec<u32> = Vec::new(); // không cấp phát khi chỉ có một liên kết
+        let mut phu: Vec<u32> = Vec::new(); // no allocation when there is only one link / không cấp phát khi chỉ có một liên kết
         for t in &kq.ds_ten[m.dau_ten as usize..m.dau_ten as usize + m.so_ten as usize] {
             let ten = &kq.ten[t.ten_o as usize..(t.ten_o + t.ten_d) as usize];
             let gap = &kq.gap[t.gap_o as usize..(t.gap_o + t.gap_d) as usize];
@@ -515,6 +546,7 @@ fn ghep_khuc(b: &mut Bang, kq: &KhucKq, dung: &mut [u8]) {
     }
 }
 
+/// Names stored in extension records (files with very many hard links or attributes).
 /// Tên nằm ở bản ghi phụ (tệp có rất nhiều liên kết cứng hoặc thuộc tính).
 fn ghep_ngoai(b: &mut Bang, mut ngoai: Vec<TenNgoai>, dung: &[u8]) {
     if ngoai.is_empty() {
@@ -525,7 +557,7 @@ fn ghep_ngoai(b: &mut Bang, mut ngoai: Vec<TenNgoai>, dung: &[u8]) {
     for n in ngoai {
         let g = n.goc as usize;
         if g >= dung.len() || dung[g] == 0 || b.seq[g] != n.goc_seq {
-            continue; // bản ghi gốc không còn dùng hoặc đã đổi lần dùng: mồ côi
+            continue; // base record no longer in use or its sequence changed: orphan / bản ghi gốc không còn dùng hoặc đã đổi lần dùng: mồ côi
         }
         theo.entry(n.goc).or_default().push(n);
     }
@@ -552,6 +584,11 @@ fn ghep_ngoai(b: &mut Bang, mut ngoai: Vec<TenNgoai>, dung: &[u8]) {
     }
 }
 
+/// Hard-link sets according to the on-disk MFT, only for records with >= 2 links
+/// (or present in `giu`): file ID -> [(parent, UTF-8 name hash)]. Reads sequentially on one
+/// thread, without building a table (lightweight). Picks names the same way as when building (drops the DOS name when
+/// another name exists, drops duplicates, names in extension records), and drops records whose primary link
+/// lies in the $Extend tree according to `trong_extend`.
 /// Tập liên kết cứng theo MFT trên đĩa, chỉ cho bản ghi có >= 2 liên kết
 /// (hoặc có trong `giu`): mã tệp -> [(cha, băm tên UTF-8)]. Đọc tuần tự một
 /// luồng, không dựng bảng (nhẹ). Chọn tên giống lúc lập (bỏ tên DOS khi có
@@ -564,6 +601,7 @@ pub fn lien_ket_nhieu(o: &str, giu: &HashSet<u32>, trong_extend: impl Fn(u32) ->
     let bc = bo_cuc(&hs, &mut tk)?;
     let rs = bc.rs;
     let n_rec = ((bc.tong / rs as u64) as usize).min(TRAN_BAN_GHI as usize);
+    // base records to keep: idx -> (seq, [(rank, parent, hash)])
     // bản ghi gốc cần giữ: idx -> (seq, [(hạng, cha, băm)])
     let mut goc: HashMap<u32, (u16, Vec<(u8, u32, u64)>)> = HashMap::new();
     let mut ngoai: Vec<(u32, u16, u8, u32, u64)> = Vec::new();
@@ -617,6 +655,7 @@ pub fn lien_ket_nhieu(o: &str, giu: &HashSet<u32>, trong_extend: impl Fn(u32) ->
         }
         off += len as u64;
     }
+    // DOS names in extension records are not taken (same as when building)
     // tên DOS ở bản ghi phụ không được lấy (giống lúc lập)
     for (g, s, h, c, b) in ngoai {
         if h == 2 {

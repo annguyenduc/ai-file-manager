@@ -1,3 +1,15 @@
+//! "Name conflict" dialog when pasting, dropping, moving / copying to the other pane, like Explorer:
+//!
+//! 1. First dialog: «The destination already has N files with the same name» with three choices "Replace the
+//!    files in the destination", "Skip these files", "Let me decide for each file", plus a "Do this for the
+//!    remaining N conflicts" check box (checked by default: one click resolves all; unchecked asks one by one).
+//! 2. "Let me decide for each file": a two-column list (incoming file / file in the destination: name,
+//!    date modified, size), each side with a check box, and a select-whole-column box at each column head.
+//!    Only the incoming side checked means replace; only the destination side means skip; both means keep
+//!    both (the incoming file gets " (2)"); neither checked also means skip.
+//!
+//! Folders with the same name are merged without asking (only conflicting files inside them are asked about) —
+//! the planning is in `quy_tac::thao_tac::dan_giai`. Replacing is still undoable: the destination copy goes to the Recycle Bin first.
 //! Hộp "trùng tên" khi dán, thả, chuyển / chép sang ngăn kia, như Explorer:
 //!
 //! 1. Hộp đầu: «Đích đã có N tệp cùng tên» với ba lựa chọn "Thay các tệp ở đích", "Bỏ qua các
@@ -20,16 +32,20 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
+/// Work to continue once all conflicts are resolved (resolutions in the same order as the conflicts).
 /// Việc làm tiếp khi đã giải xong mọi chỗ trùng (cách giải theo đúng thứ tự các chỗ trùng).
 pub type KhiXong = Box<dyn FnOnce(&BoDieuKhien, Vec<CachGiai>)>;
 
 struct ChoGiai {
     trung: Vec<TrungTen>,
+    /// Conflict currently asked about in the first dialog.
     /// Chỗ trùng đang hỏi ở hộp đầu.
     vi_tri: usize,
     quyet: Vec<Option<CachGiai>>,
+    /// Check boxes in the list: (keep incoming file, keep destination file).
     /// Ô đánh dấu ở danh sách: (giữ tệp mang tới, giữ tệp ở đích).
     giu: Vec<(bool, bool)>,
+    /// Description of the job ("Copy 3 items from «A» to «B»").
     /// Câu tả việc ("Chép 3 mục từ «A» vào «B»").
     cau: String,
     tu: String,
@@ -42,6 +58,7 @@ thread_local! {
     static DS: Rc<VecModel<TrungTenGD>> = Rc::new(VecModel::default());
 }
 
+/// Turns a row's two check boxes into a resolution.
 /// Hai ô đánh dấu của một hàng thành cách giải.
 pub fn cach_tu_o(giu_nguon: bool, giu_dich: bool) -> CachGiai {
     match (giu_nguon, giu_dich) {
@@ -64,6 +81,8 @@ fn ngay_va_co(p: &Path) -> (String, String) {
     (ngay, co)
 }
 
+/// Asks how to resolve the name conflicts; calls `khi_xong` once answered. `thu_muc_dich` is used to show
+/// the relative path of conflicting files deep inside merged folders.
 /// Hỏi cách giải các chỗ trùng tên; trả lời xong thì gọi `khi_xong`. `thu_muc_dich` để hiện
 /// đường dẫn tương đối của tệp trùng nằm sâu trong thư mục gộp.
 pub fn hoi(bo: &BoDieuKhien, trung: Vec<TrungTen>, cau: String, tu: String, vao: String, khi_xong: KhiXong) {
@@ -128,6 +147,7 @@ fn dat_danh_sach(bo: &BoDieuKhien) {
             .map(|((t, g), _)| {
                 let (ngay_nguon, co_nguon) = ngay_va_co(&t.nguon);
                 let (ngay_dich, co_dich) = ngay_va_co(&t.dich);
+                // File deep inside a merged folder: show its containing folder; if directly in the destination, nothing.
                 // Tệp nằm sâu trong thư mục gộp: hiện thư mục chứa nó; ngay ở đích thì thôi.
                 let thu_muc = t.dich.parent().map(|p| ten(p)).filter(|tm| *tm != c.vao).unwrap_or_default();
                 TrungTenGD {
@@ -164,6 +184,7 @@ fn dat_danh_sach(bo: &BoDieuKhien) {
     });
 }
 
+/// Clicks a button in the first dialog: 0 replace, 1 skip, 2 let me decide for each file.
 /// Bấm một nút ở hộp đầu: 0 thay, 1 bỏ qua, 2 để tôi chọn từng tệp.
 pub fn giai(bo: &BoDieuKhien, kieu: i32) {
     let tuong_tu = bo.ui().map(|ui| ui.global::<GD>().get_trung_ten_tuong_tu()).unwrap_or(true);
@@ -196,11 +217,13 @@ pub fn giai(bo: &BoDieuKhien, kieu: i32) {
     }
 }
 
+/// Toggles a check box in the list. Negative `hang` means the whole column.
 /// Đổi một ô đánh dấu ở danh sách. `hang` âm là cả cột.
 pub fn doi_giu(bo: &BoDieuKhien, hang: i32, ben_nguon: bool, gia_tri: bool) {
     CHO.with(|c| {
         let mut c = c.borrow_mut();
         let Some(c) = c.as_mut() else { return };
+        // List rows only include unresolved conflicts.
         // Hàng của danh sách chỉ gồm các chỗ chưa giải.
         let con: Vec<usize> = (0..c.trung.len()).filter(|&i| c.quyet[i].is_none()).collect();
         let chon: Vec<usize> = if hang < 0 { con } else { con.get(hang as usize).copied().into_iter().collect() };
@@ -215,6 +238,7 @@ pub fn doi_giu(bo: &BoDieuKhien, hang: i32, ben_nguon: bool, gia_tri: bool) {
     dat_danh_sach(bo);
 }
 
+/// Clicks "Continue" in the list.
 /// Bấm "Tiếp tục" ở danh sách.
 pub fn xong_danh_sach(bo: &BoDieuKhien) {
     CHO.with(|c| {
@@ -245,6 +269,7 @@ fn xong(bo: &BoDieuKhien) {
     }
 }
 
+/// "Cancel": do nothing at all.
 /// "Huỷ": không làm gì cả.
 pub fn huy(bo: &BoDieuKhien) {
     an_hop(bo);

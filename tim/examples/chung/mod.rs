@@ -1,3 +1,5 @@
+//! Shared parts of the measurement examples: time since process creation, memory, argument parsing.
+//! Prints only measurements, never any file name or path.
 //! Phần dùng chung của các ví dụ đo: giờ từ lúc tạo tiến trình, bộ nhớ, đọc tham số.
 //! Chỉ in số đo, không in tên tệp hay đường dẫn nào.
 
@@ -28,6 +30,7 @@ extern "system" {
     fn GetSystemTimePreciseAsFileTime(t: *mut u64);
 }
 
+/// Seconds since Windows created this process.
 /// Số giây từ lúc Windows tạo tiến trình này.
 pub fn giay_tu_luc_tao() -> f64 {
     let (mut tao, mut a, mut b, mut c, mut nay) = (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -38,6 +41,7 @@ pub fn giay_tu_luc_tao() -> f64 {
     (nay as f64 - tao as f64) / 1e7
 }
 
+/// (working set, peak, private bytes) in MB.
 /// (bộ nhớ làm việc, cao nhất, bộ nhớ riêng) tính bằng MB.
 pub fn bo_nho_mb() -> (f64, f64, f64) {
     let mut p = Pmc { cb: std::mem::size_of::<Pmc>() as u32, ..Default::default() };
@@ -46,6 +50,7 @@ pub fn bo_nho_mb() -> (f64, f64, f64) {
     (mb(p.working_set), mb(p.peak_working_set), mb(p.pagefile))
 }
 
+/// Arguments: `--luu <folder>`, `--goc <root>` (repeatable), the rest are keywords.
 /// Tham số: `--luu <thư mục>`, `--goc <gốc>` (lặp được), còn lại là từ khoá.
 pub struct ThamSo {
     pub luu: Option<PathBuf>,
@@ -66,6 +71,7 @@ pub fn doc_tham_so() -> ThamSo {
     ts
 }
 
+/// Total size of the index files (.tim) in the save folder.
 /// Tổng kích thước các tệp chỉ mục (.tim) trong thư mục lưu.
 pub fn kich_thuoc_luu(thu_muc: &std::path::Path) -> (usize, u64) {
     let mut so = 0;

@@ -1,3 +1,7 @@
+// Left pane (default 220 wide, resizable, collapsible to icons), ordered like File Explorer: Home; separator; folders
+// pinned to Quick access and six known folders (Desktop, Downloads, Documents,
+// Pictures, Music, Videos); separator; This PC with the drives indented below it (with a thin
+// capacity bar under the name). No group headers. Items 36 tall, radius 10.
 // Ngăn trái rộng 220, thứ tự như File Explorer: Trang chủ; vạch ngăn; thư mục
 // đã ghim ở Truy cập nhanh và sáu thư mục quen (Màn hình nền, Tải về, Tài liệu,
 // Ảnh, Nhạc, Video); vạch ngăn; Máy này và các ổ đĩa thụt vào dưới nó (kèm thanh
@@ -5,15 +9,23 @@
 
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { ListView } from "std-widgets.slint";
 import { NenChon, VachNgang } from "co_ban.slint";
+import { ODoiTen } from "hang_tep.slint";
+import { PhanDoan } from "phan_doan.slint";
 import { GoiY } from "goi_y.slint";
-import { GD, LoiTatGD } from "trang_thai.slint";
+import { GD, LoiTatGD, NutCayGD } from "trang_thai.slint";
 import { DH } from "dieu_huong_tt.slint";
 
 component MucDieuHuong inherits Rectangle {
     in property <LoiTatGD> muc;
+    // Currently in this folder.
     // Đang đứng ở thư mục này.
     in property <bool> dang_o;
+    // Collapsed pane: icon only, the name goes into the tooltip.
+    // Ngăn thu gọn: chỉ biểu tượng, tên chuyển vào tooltip.
+    in property <bool> gon;
+    property <string> loi_goi_y: !gon ? muc.mo_ta : muc.mo_ta == "" ? muc.ten : muc.ten + " · " + muc.mo_ta;
     callback bam();
     height: Token.cao_o;
     border-radius: Token.bo_nut;
@@ -22,17 +34,19 @@ component MucDieuHuong inherits Rectangle {
     accessible-label: muc.ten;
     if root.dang_o: NenChon { }
     HorizontalLayout {
+        // Drives (group 2) indented under "This PC".
         // Ổ đĩa (nhóm 2) thụt vào dưới "Máy này".
-        padding-left: Token.k3 + (root.muc.nhom == 2 ? Token.k5 : 0px);
-        padding-right: Token.k3;
+        padding-left: root.gon ? 0px : Token.k3 + (root.muc.nhom == 2 ? Token.k5 : 0px);
+        padding-right: root.gon ? 0px : Token.k3;
         spacing: Token.k3;
+        alignment: root.gon ? center : stretch;
         BieuTuong {
             width: Token.co_bt;
             ky_hieu: KyHieu.theo_so(root.muc.bieu_tuong);
             color: root.dang_o ? Token.nhan : Token.chu_2;
         }
 
-        VerticalLayout {
+        if !root.gon: VerticalLayout {
             alignment: center;
             spacing: Token.thanh_dung_luong;
             Text {
@@ -43,6 +57,7 @@ component MucDieuHuong inherits Rectangle {
                 overflow: elide;
             }
 
+            // Thin capacity bar of a drive.
             // Thanh dung lượng mảnh của ổ đĩa.
             if root.muc.da_dung >= 0: Rectangle {
                 height: Token.thanh_dung_luong;
@@ -57,8 +72,9 @@ component MucDieuHuong inherits Rectangle {
             }
         }
 
+        // Folder pinned to Quick access: small pin on the right, like File Explorer.
         // Thư mục đã ghim ở Truy cập nhanh: ghim nhỏ bên phải, như File Explorer.
-        if root.muc.nhom == 1: BieuTuong {
+        if root.muc.nhom == 1 && !root.gon: BieuTuong {
             width: Token.co_bt;
             ky_hieu: KyHieu.ghim;
             font-size: Token.co_bt_nho;
@@ -70,11 +86,13 @@ component MucDieuHuong inherits Rectangle {
         clicked => {
             root.bam();
         }
+        // Right mouse release: Windows context menu for this folder / drive (src/menu_phai.rs).
         // Nhả chuột phải: bảng chọn của Windows cho thư mục / ổ đĩa này (src/menu_phai.rs).
         pointer-event(su_kien) => {
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 GD.menu_loi_tat(root.muc.duong_dan);
             }
+            // Middle-click: open in a background tab (src/dieu_huong.rs).
             // Chuột giữa: mở trong tab nền (src/dieu_huong.rs).
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
                 DH.mo_tab_nen(root.muc.duong_dan);
@@ -82,13 +100,14 @@ component MucDieuHuong inherits Rectangle {
         }
         changed has-hover => {
             if (self.has-hover) {
-                GoiY.bat(root.muc.mo_ta, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+                GoiY.bat(root.loi_goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
             } else {
-                GoiY.tat(root.muc.mo_ta);
+                GoiY.tat(root.loi_goi_y);
             }
         }
     }
 
+    // Drag and drop (src/keo_tha.rs): this folder / drive is the target; only enabled while Rust is probing.
     // Kéo thả (src/keo_tha.rs): thư mục / ổ đĩa này là đích; chỉ bật trong lúc Rust dò.
     TouchArea {
         enabled: GD.keo_do == 1;
@@ -100,22 +119,317 @@ component MucDieuHuong inherits Rectangle {
     }
 }
 
+
+// One row of the folder tree: indent by depth, open / close arrow, icon, name (drives: capacity bar).
+// Click opens the folder, the arrow or a double-click opens / closes the node.
+// Một hàng của cây thư mục: thụt theo độ sâu, mũi tên mở / đóng, biểu tượng, tên (ổ đĩa: thanh
+// dung lượng). Bấm để mở thư mục, bấm mũi tên hoặc bấm đúp để mở / đóng nút.
+component HangCay inherits Rectangle {
+    in property <NutCayGD> nut;
+    in property <int> so;
+    in property <bool> dang_o;
+    // Keyboard cursor (drawn only while the tree has focus).
+    // Con trỏ bàn phím (chỉ vẽ khi cây có tiêu điểm).
+    in property <bool> tro;
+    callback bam();
+    property <bool> dang_doi_ten: GD.doi_ten_ngan == 2 && GD.doi_ten_hang == root.so;
+    // Indent step: Token.lui_cay, shrunk evenly when the deepest level would leave the name no room
+    // (File Explorer scrolls sideways instead).
+    // Bước thụt lề: Token.lui_cay, co đều khi cấp sâu nhất không còn chỗ cho tên
+    // (File Explorer thì cuộn ngang).
+    property <length> lui: GD.cay_cap_sau <= 0 ? Token.lui_cay : clamp((root.width - Token.cho_ten_cay) / GD.cay_cap_sau, Token.lui_cay_min, Token.lui_cay);
+    height: Token.cao_hang;
+    accessible-role: list-item;
+    accessible-label: nut.ten;
+    accessible-expandable: nut.co_con;
+    accessible-expanded: nut.mo;
+    accessible-item-selected: dang_o;
+    Rectangle {
+        x: Token.k1;
+        width: parent.width - 2 * Token.k1;
+        border-radius: Token.bo_28;
+        background: !root.dang_o && vung.has-hover ? Token.ro : Token.trong;
+        border-width: root.tro ? Token.net : 0px;
+        border-color: Token.chu_2;
+        if root.dang_o: NenChon {
+            bo: Token.bo_28;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Token.k2 + root.nut.cap * root.lui;
+        padding-right: Token.k3;
+        spacing: Token.k1;
+        Rectangle {
+            width: Token.co_bt;
+            horizontal-stretch: 0;
+            if root.nut.co_con: BieuTuong {
+                ky_hieu: root.nut.mo ? KyHieu.xuong_nho : KyHieu.phai_nho;
+                font-size: Token.co_bt_nho;
+                color: vung_mui_ten.has-hover ? Token.chu : Token.chu_3;
+            }
+        }
+
+        Rectangle {
+            width: Token.co_bt + Token.k1;
+            horizontal-stretch: 0;
+            if root.nut.ky_hieu >= 0: BieuTuong {
+                x: 0;
+                width: Token.co_bt;
+                ky_hieu: KyHieu.theo_so(root.nut.ky_hieu);
+                color: root.dang_o ? Token.nhan : Token.chu_2;
+            }
+            if root.nut.ky_hieu < 0: Image {
+                x: 0;
+                width: Token.co_bt_tep;
+                height: Token.co_bt_tep;
+                source: root.nut.hinh;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Token.thanh_dung_luong;
+            if !root.dang_doi_ten: Text {
+                text: root.nut.ten;
+                font-size: Token.co_than;
+                font-weight: root.dang_o ? Token.dam : Token.thuong;
+                color: Token.chu;
+                overflow: elide;
+            }
+            // F2: rename box in place of the name (same box as the file list).
+            // F2: ô đổi tên thay chỗ tên (cùng ô với danh sách tệp).
+            if root.dang_doi_ten: ODoiTen {
+                height: Token.cao_nho;
+            }
+
+            if root.nut.da_dung >= 0: Rectangle {
+                height: Token.thanh_dung_luong;
+                border-radius: Token.thanh_dung_luong / 2;
+                background: Token.mat_3;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.nut.da_dung, 0, 1);
+                    border-radius: Token.thanh_dung_luong / 2;
+                    background: root.nut.da_dung > 0.9 ? Token.nguy : Token.nhan;
+                }
+            }
+        }
+
+        if root.nut.nhom == 1: BieuTuong {
+            width: Token.co_bt;
+            horizontal-stretch: 0;
+            ky_hieu: KyHieu.ghim;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_3;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+            GD.mo_loi_tat(root.nut.duong_dan);
+        }
+        double-clicked => {
+            GD.cay_mo(root.so);
+        }
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+                root.bam();
+                GD.menu_loi_tat(root.nut.duong_dan);
+            }
+            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+                DH.mo_tab_nen(root.nut.duong_dan);
+            }
+        }
+        changed has-hover => {
+            if (self.has-hover && root.nut.mo_ta != "") {
+                GoiY.bat(root.nut.mo_ta, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.nut.mo_ta);
+            }
+        }
+    }
+
+    // The arrow: its own hit area on top of the row.
+    // Mũi tên: vùng bấm riêng nằm trên hàng.
+    vung_mui_ten := TouchArea {
+        x: Token.k2 + root.nut.cap * root.lui - Token.k1;
+        width: Token.co_bt + 2 * Token.k1;
+        enabled: root.nut.co_con;
+        clicked => {
+            root.bam();
+            GD.cay_mo(root.so);
+        }
+    }
+
+    // Drag and drop target (src/keo_tha.rs); hovering a closed node opens it after a pause.
+    // Đích kéo thả (src/keo_tha.rs); rê trên nút đóng một lúc thì nút tự mở.
+    TouchArea {
+        enabled: GD.keo_do == 1;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.move) {
+                GD.keo_qua(1, -1, -1, root.nut.duong_dan);
+                GD.cay_keo(root.so);
+            }
+        }
+    }
+}
+
+// Folder tree (virtualized: only the visible rows exist). Keys: Up / Down move, Right opens or
+// goes to the first child, Left closes or goes to the parent, Enter / Space open the folder,
+// Home / End, letters jump to the next name starting with them.
+// Cây thư mục (ảo hoá: chỉ các hàng đang thấy được dựng). Phím: lên / xuống di chuyển, phải mở
+// hoặc xuống con đầu, trái đóng hoặc lên cha, Enter / Space mở thư mục, Home / End, gõ chữ để
+// nhảy tới tên kế tiếp bắt đầu bằng chữ đó.
+component CayThuMuc inherits Rectangle {
+    property <int> tro: -1;
+    property <int> so_hang: GD.cay.length;
+    property <length> cao: Token.cao_hang;
+    function cuon_toi(i: int) {
+        if (i < 0) {
+            return;
+        }
+        if (i * root.cao < -ds.content-y) {
+            ds.content-y = -i * root.cao;
+        } else if ((i + 1) * root.cao > -ds.content-y + ds.visible-height) {
+            ds.content-y = -((i + 1) * root.cao - ds.visible-height);
+        }
+    }
+    function den(i: int) {
+        root.tro = max(0, min(i, root.so_hang - 1));
+        root.cuon_toi(root.tro);
+    }
+    // Rust asks to scroll a row into view (revealing the open folder).
+    // Rust yêu cầu cuộn một hàng vào tầm nhìn (khi lộ thư mục đang mở).
+    property <int> lan_cuon: GD.cay_lan_cuon;
+    changed lan_cuon => {
+        root.cuon_toi(GD.cay_cuon);
+    }
+    phim := FocusScope {
+        key-pressed(su_kien) => {
+            if (root.so_hang == 0) {
+                return reject;
+            }
+            if (root.tro < 0) {
+                root.tro = max(0, GD.cay_chon);
+            }
+            if (su_kien.text == Key.DownArrow) {
+                root.den(root.tro + 1);
+                return accept;
+            }
+            if (su_kien.text == Key.UpArrow) {
+                root.den(root.tro - 1);
+                return accept;
+            }
+            if (su_kien.text == Key.Home) {
+                root.den(0);
+                return accept;
+            }
+            if (su_kien.text == Key.End) {
+                root.den(root.so_hang - 1);
+                return accept;
+            }
+            if (su_kien.text == Key.RightArrow) {
+                if (GD.cay[root.tro].co_con && !GD.cay[root.tro].mo) {
+                    GD.cay_mo(root.tro);
+                } else if (GD.cay[root.tro].mo) {
+                    root.den(root.tro + 1);
+                }
+                return accept;
+            }
+            if (su_kien.text == Key.LeftArrow) {
+                if (GD.cay[root.tro].mo) {
+                    GD.cay_mo(root.tro);
+                } else {
+                    root.den(GD.cay_cha(root.tro));
+                }
+                return accept;
+            }
+            if (su_kien.text == Key.Return || su_kien.text == " ") {
+                GD.mo_loi_tat(GD.cay[root.tro].duong_dan);
+                return accept;
+            }
+            if (su_kien.text == Key.F2) {
+                GD.cay_doi_ten(root.tro);
+                return accept;
+            }
+            if (!su_kien.modifiers.control && !su_kien.modifiers.alt && su_kien.text != "" && su_kien.text > " ") {
+                let j = GD.cay_nhay(su_kien.text, root.tro);
+                if (j >= 0) {
+                    root.den(j);
+                    return accept;
+                }
+            }
+            reject
+        }
+        ds := ListView {
+            for nut[i] in GD.cay: HangCay {
+                nut: nut;
+                so: i;
+                dang_o: i == GD.cay_chon;
+                tro: phim.has-focus && i == root.tro;
+                bam => {
+                    root.tro = i;
+                    phim.focus();
+                }
+            }
+        }
+    }
+}
+
 export component NganDieuHuong inherits Rectangle {
+    // Folder of the active pane, to highlight the matching item.
     // Thư mục của ngăn đang hoạt động, để tô mục trùng.
     property <string> dang_o: GD.ngan_hoat_dong == 1 ? GD.ngan_phai.duong_dan : GD.ngan_trai.duong_dan;
-    width: Token.rong_ngan_trai;
+    // Width dragged by the user (splitter in ui/cua_so.slint); icons only when collapsed or the window is very narrow.
+    // Bề rộng người dùng kéo (thanh chia ở ui/cua_so.slint); chỉ biểu tượng khi thu gọn hoặc cửa sổ rất hẹp.
+    property <bool> gon: GD.ngan_trai_chi_bieu_tuong;
+    width: gon ? Token.rong_ngan_gon : GD.rong_ngan_trai;
+    // Scrollable when the machine has more drives than fit the window height; that way this
+    // pane doesn't force the window to grow taller.
     // Cuộn được khi máy có nhiều ổ đĩa hơn chiều cao cửa sổ; nhờ vậy ngăn
     // này không ép cửa sổ phải cao lên.
-    Flickable {
+    // Mode switch at the top: Quick access (flat list) / Tree (hidden when collapsed to icons).
+    // Phân đoạn chuyển chế độ ở đầu: Truy cập nhanh (danh sách phẳng) / Cây (ẩn khi thu về biểu tượng).
+    property <bool> che_do_cay: GD.che_do_ngan == 1 && !root.gon;
+    property <length> cao_dau: root.gon ? 0px : Token.cao_chip + 2 * Token.k2;
+    if !root.gon: PhanDoan {
+        x: Token.k2;
+        y: Token.k2;
+        width: parent.width - 2 * Token.k2;
+        cao: Token.cao_chip;
+        deu: true;
+        muc: [@tr("Quick access"), @tr("Tree")];
+        chon: GD.che_do_ngan;
+        doi(i) => {
+            if (i != GD.che_do_ngan) {
+                GD.che_do_ngan = i;
+                GD.luu_bo_cuc();
+                if (i == 1) {
+                    GD.cay_bat();
+                }
+            }
+        }
+    }
+    if root.che_do_cay: CayThuMuc {
+        y: root.cao_dau;
+        height: parent.height - root.cao_dau;
+    }
+    if !root.che_do_cay: Flickable {
+        y: root.cao_dau;
+        height: parent.height - root.cao_dau;
         content-height: noi_dung.preferred-height;
         noi_dung := VerticalLayout {
             padding: Token.k2;
             spacing: Token.khe;
             alignment: start;
             for loi_tat[i] in GD.loi_tat: VerticalLayout {
+                // Separator after Home and before This PC.
                 // Vạch ngăn sau Trang chủ và trước Máy này.
-                if i > 0 && (loi_tat.nhom == 4 || ((loi_tat.nhom == 1 || loi_tat.nhom == 3) && GD.loi_tat[i - 1].nhom == 0)): VachNgang { }
+                if i > 0 && (loi_tat.nhom == 4 || loi_tat.nhom == 5 || ((loi_tat.nhom == 1 || loi_tat.nhom == 3) && GD.loi_tat[i - 1].nhom == 0)): VachNgang { }
                 MucDieuHuong {
+                    gon: root.gon;
                     muc: loi_tat;
                     dang_o: loi_tat.duong_dan == root.dang_o;
                     bam => {

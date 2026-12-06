@@ -1,3 +1,8 @@
+//! PDF first-page thumbnail via Windows.Data.Pdf (WinRT built into Windows).
+//! Call sequence taken from the phase 3 measurement code (do3\vong3\chuong_trinh\src\bin\pdf_san.rs):
+//! StorageFile → PdfDocument → GetPage(0) → RenderWithOptionsToStreamAsync
+//! into an in-memory stream (PNG image), then decode that PNG with WIC.
+//! Only called on ONE dedicated MTA thread: phase 3 measurements showed multiple threads are not faster.
 //! Hình trang đầu PDF bằng Windows.Data.Pdf (WinRT có sẵn trong Windows).
 //! Cách gọi lấy từ mã đo pha 3 (do3\vong3\chuong_trinh\src\bin\pdf_san.rs):
 //! StorageFile → PdfDocument → GetPage(0) → RenderWithOptionsToStreamAsync
@@ -12,6 +17,7 @@ use windows::Storage::Streams::InMemoryRandomAccessStream;
 use windows::Win32::System::Com::IStream;
 use windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
 
+/// Render the first page with the long side equal to `co`. Errors (corrupt file, password protected...) return Err.
 /// Dựng trang đầu, cạnh dài bằng `co`. Lỗi (tệp hỏng, có mật khẩu...) trả Err.
 pub(crate) fn tao_hinh(p: &Path, co: u32) -> Result<Anh, String> {
     tao(p, co).map_err(|e| format!("Windows.Data.Pdf 0x{:08X} {}", e.code().0, e.message()))?

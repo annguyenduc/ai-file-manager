@@ -1,3 +1,6 @@
+//! Search one tree: scan the folded-name block with memmem for the longest word, then
+//! check the remaining words on just the matched name. Removed names are already 1 bytes so
+//! they never match. Each name is counted only once.
 //! Tìm trên một cây: quét khối tên đã gập bằng memmem với từ dài nhất, rồi
 //! kiểm các từ còn lại trên đúng tên vừa khớp. Tên bị bỏ đã thành byte 1 nên
 //! không bao giờ khớp. Một tên chỉ được đếm một lần.
@@ -6,6 +9,7 @@ use memchr::{memchr, memmem, memrchr};
 
 use crate::cay::Cay;
 
+/// One match: sort key (folders first, shorter names first) and entry index.
 /// Một mục khớp: khoá xếp (thư mục trước, tên ngắn trước) và số thứ tự mục.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Trung {
@@ -19,6 +23,7 @@ impl Trung {
     }
 }
 
+/// Every live entry whose (folded) name contains all words `tu` (folded, longest word first).
 /// Mọi mục còn sống có tên (đã gập) chứa đủ các từ `tu` (đã gập, từ dài nhất đầu).
 pub fn quet(c: &Cay, tu: &[Vec<u8>]) -> Vec<Trung> {
     let mut ra = Vec::new();
@@ -56,6 +61,7 @@ pub fn quet(c: &Cay, tu: &[Vec<u8>]) -> Vec<Trung> {
     ra
 }
 
+/// Keep the top `gioi_han` entries in sort order, sorted.
 /// Giữ `gioi_han` mục đứng đầu theo thứ tự xếp, đã xếp.
 pub fn chon_dau(mut v: Vec<Trung>, gioi_han: usize) -> Vec<Trung> {
     if gioi_han == 0 {

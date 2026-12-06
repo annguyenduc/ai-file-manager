@@ -1,3 +1,5 @@
+//! Fake files for tests: JPEG, PNG (with/without EXIF rotation, with/without transparency), hand-written PDF.
+//! All files and stores live in `ung_dung\thu_nghiem\tam_kiem_thu\xem_truoc\`.
 //! Tệp giả cho kiểm thử: JPEG, PNG (có/không EXIF xoay, có/không trong suốt), PDF viết tay.
 //! Mọi tệp và mọi kho nằm trong `ung_dung\thu_nghiem\tam_kiem_thu\xem_truoc\`.
 use crate::exif::khoi_tiff;
@@ -14,6 +16,7 @@ fn goc() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("thu_nghiem").join("tam_kiem_thu").join("xem_truoc")
 }
 
+/// New, empty fake-file directory.
 /// Thư mục tệp giả mới, rỗng.
 pub fn thu_muc(ten: &str) -> PathBuf {
     let p = goc().join("tep").join(ten);
@@ -22,6 +25,7 @@ pub fn thu_muc(ten: &str) -> PathBuf {
     p
 }
 
+/// Path of a test store, with any old store of the same name deleted.
 /// Đường dẫn kho thử, đã xoá kho cũ cùng tên.
 pub fn kho(ten: &str) -> PathBuf {
     let d = goc().join("kho");
@@ -37,16 +41,19 @@ pub fn cau_hinh(kho: &Path) -> CauHinh {
     CauHinh { duong_dan_kho: Some(kho.to_path_buf()), so_luong_anh: 4, ..Default::default() }
 }
 
+/// Receive exactly `n` results (60 seconds at most).
 /// Nhận đúng `n` kết quả (tối đa 60 giây).
 pub fn nhan_du(rx: &Receiver<HinhXong>, n: usize) -> Vec<HinhXong> {
     (0..n).map(|_| rx.recv_timeout(Duration::from_secs(60)).expect("thiếu kết quả")).collect()
 }
 
+/// (modified date, size) as the core reads them.
 /// (ngày sửa, kích thước) như lõi đọc.
 pub fn thuoc_tinh(p: &Path) -> (i64, u64) {
     crate::tep::thuoc_tinh(&std::fs::metadata(p).unwrap())
 }
 
+/// Two-half RGBA image: left in colour `trai`, right in colour `phai`.
 /// Ảnh RGBA hai nửa: trái màu `trai`, phải màu `phai`.
 pub fn hai_nua(w: u32, h: u32, trai: [u8; 4], phai: [u8; 4]) -> Vec<u8> {
     let mut v = Vec::with_capacity((w * h * 4) as usize);
@@ -58,6 +65,7 @@ pub fn hai_nua(w: u32, h: u32, trai: [u8; 4], phai: [u8; 4]) -> Vec<u8> {
     v
 }
 
+/// JPEG left red right blue (or the given colours), optionally with an EXIF orientation.
 /// JPEG trái đỏ phải lam (hoặc theo màu đưa vào), có thể kèm EXIF hướng xoay.
 pub fn ghi_jpeg(p: &Path, w: u32, h: u32, huong: Option<u16>, trai: [u8; 4], phai: [u8; 4]) {
     let rgba = hai_nua(w, h, trai, phai);
@@ -72,6 +80,7 @@ pub fn ghi_jpeg(p: &Path, w: u32, h: u32, huong: Option<u16>, trai: [u8; 4], pha
     std::fs::write(p, ra).unwrap();
 }
 
+/// RGBA PNG, optionally with an eXIf orientation chunk.
 /// PNG RGBA, có thể kèm khối eXIf hướng xoay.
 pub fn ghi_png(p: &Path, w: u32, h: u32, huong: Option<u16>, trai: [u8; 4], phai: [u8; 4]) {
     let rgba = hai_nua(w, h, trai, phai);
@@ -90,6 +99,7 @@ pub fn ghi_png(p: &Path, w: u32, h: u32, huong: Option<u16>, trai: [u8; 4], phai
     std::fs::write(p, ra).unwrap();
 }
 
+/// Noisy JPEG (hard to compress), each seed gives a different image.
 /// JPEG nhiễu (khó nén), mỗi hạt giống ra một ảnh khác.
 pub fn ghi_jpeg_nhieu(p: &Path, w: u32, h: u32, hat: u64) {
     let mut s = hat.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -103,6 +113,7 @@ pub fn ghi_jpeg_nhieu(p: &Path, w: u32, h: u32, hat: u64) {
     std::fs::write(p, ra).unwrap();
 }
 
+/// One-page 400×200 pt PDF, left half filled red, right half white. Hand-written, xref table computed by hand.
 /// PDF một trang 400×200 điểm, nửa trái tô đỏ, nửa phải để trắng. Viết tay, tự tính bảng xref.
 pub fn ghi_pdf(p: &Path) {
     let noi_dung = "1 0 0 rg 0 0 200 200 re f\n";
@@ -127,6 +138,7 @@ pub fn ghi_pdf(p: &Path) {
     std::fs::write(p, s).unwrap();
 }
 
+/// Approximate colour (JPEG shifts it by a few units).
 /// Màu gần đúng (JPEG làm lệch vài đơn vị).
 pub fn gan(a: [u8; 4], b: [u8; 4]) -> bool {
     a.iter().zip(b.iter()).all(|(x, y)| (*x as i32 - *y as i32).abs() <= 40)

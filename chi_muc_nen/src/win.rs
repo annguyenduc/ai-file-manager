@@ -1,3 +1,6 @@
+//! Thin layer over Windows APIs (declared by hand like the workspace's other crates).
+//! Uses only READ operations on the drive: opening the drive for reading, querying and reading the USN journal, reading
+//! MFT records. No drive write operations, no registry access.
 //! Lớp mỏng gọi API Windows (khai báo tay như các crate khác của workspace).
 //! Chỉ dùng lệnh ĐỌC trên ổ đĩa: mở ổ để đọc, hỏi và đọc nhật ký USN, đọc
 //! bản ghi MFT. Không có lệnh ghi lên ổ, không đụng registry.
@@ -142,6 +145,7 @@ pub fn u64a(b: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
 }
 
+/// Self-closing handle.
 /// Tay cầm tự đóng.
 pub struct H(pub HANDLE);
 
@@ -156,6 +160,7 @@ impl Drop for H {
 unsafe impl Send for H {}
 unsafe impl Sync for H {}
 
+/// Open drive `o` ("C:") for reading. `co` adds NO_BUF / OVERLAPPED_FLAG for raw reads.
 /// Mở ổ `o` ("C:") để đọc. `co` thêm NO_BUF / OVERLAPPED_FLAG khi đọc thô.
 pub fn mo_o(o: &str, co: u32) -> Result<H, u32> {
     let p = w(&format!("\\\\.\\{o}"));
@@ -179,6 +184,7 @@ pub fn ioctl(h: &H, code: u32, inp: &[u8], out: &mut [u8]) -> Result<usize, u32>
     }
 }
 
+/// 8-byte aligned buffer (for FSCTL calls).
 /// Vùng đệm căn 8 byte (cho các lệnh FSCTL).
 pub struct Dem(Vec<u64>);
 
@@ -192,6 +198,7 @@ impl Dem {
     }
 }
 
+/// 4096-byte aligned buffer (NO_BUFFERING reads).
 /// Vùng đệm căn 4096 byte (đọc NO_BUFFERING).
 pub struct DemCan {
     pub p: *mut u8,
@@ -218,6 +225,7 @@ impl Drop for DemCan {
     }
 }
 
+/// Synchronously read `len` bytes at offset `off` (NO_BUFFERING handle, not OVERLAPPED).
 /// Đọc đồng bộ `len` byte tại vị trí `off` (tay cầm NO_BUFFERING, không OVERLAPPED).
 pub fn doc_tai(h: &H, off: u64, len: usize) -> Result<Vec<u8>, u32> {
     let a = off & !4095;
@@ -235,6 +243,7 @@ pub fn doc_tai(h: &H, off: u64, len: usize) -> Result<Vec<u8>, u32> {
     Ok(b.s()[s..s + len].to_vec())
 }
 
+/// Whether the process is running elevated.
 /// Tiến trình có đang chạy quyền cao (đã nâng quyền) không.
 pub fn quyen_cao() -> bool {
     let mut t: HANDLE = 0;
@@ -248,6 +257,8 @@ pub fn quyen_cao() -> bool {
     unsafe { GetTokenInformation(h.0, 20, &mut e as *mut u32 as *mut c_void, 4, &mut r) != 0 && e != 0 }
 }
 
+/// Logon time (FILETIME UTC) of the logon session tied to this process's
+/// token (TokenStatistics.AuthenticationId -> LsaGetLogonSessionData).
 /// Giờ đăng nhập (FILETIME UTC) của phiên đăng nhập gắn với token của tiến
 /// trình này (TokenStatistics.AuthenticationId -> LsaGetLogonSessionData).
 pub fn luc_dang_nhap() -> Option<u64> {
@@ -258,6 +269,7 @@ pub fn luc_dang_nhap() -> Option<u64> {
     let h = H(t);
     let mut tk = [0u64; 8]; // TOKEN_STATISTICS (56 byte)
     let mut r = 0u32;
+    // TokenStatistics = 10; AuthenticationId (LUID) at bytes 8..16
     // TokenStatistics = 10; AuthenticationId (LUID) ở byte 8..16
     if unsafe { GetTokenInformation(h.0, 10, tk.as_mut_ptr() as *mut c_void, 64, &mut r) } == 0 {
         return None;
@@ -280,6 +292,7 @@ pub fn gio_ft() -> u64 {
     t
 }
 
+/// Creation time of this process (FILETIME).
 /// Giờ tạo tiến trình này (FILETIME).
 pub fn luc_tao_tien_trinh() -> u64 {
     let (mut c, mut e, mut k, mut u) = (0u64, 0u64, 0u64, 0u64);
@@ -287,6 +300,7 @@ pub fn luc_tao_tien_trinh() -> u64 {
     c
 }
 
+/// CPU time (seconds) of the process.
 /// Thời gian CPU (giây) của tiến trình.
 pub fn cpu_giay() -> f64 {
     let (mut c, mut e, mut k, mut u) = (0u64, 0u64, 0u64, 0u64);
@@ -294,6 +308,7 @@ pub fn cpu_giay() -> f64 {
     (k + u) as f64 / 1e7
 }
 
+/// (memory in use, peak, private) in MiB.
 /// (bộ nhớ đang dùng, đỉnh, riêng) theo MiB.
 pub fn bo_nho_mib() -> (f64, f64, f64) {
     let mut b = BoNho { cb: std::mem::size_of::<BoNho>() as u32, ..Default::default() };
@@ -308,6 +323,7 @@ pub fn phien_hien_tai() -> u32 {
     s
 }
 
+/// Serial number of the drive (changes when reformatted).
 /// Số sê-ri của ổ (đổi khi định dạng lại).
 pub fn so_seri(o: &str) -> u32 {
     let g = w(&format!("{o}\\"));
@@ -316,6 +332,7 @@ pub fn so_seri(o: &str) -> u32 {
     so
 }
 
+/// Machine time as "YYYY-MM-DD HH:MM:SS.mmm".
 /// Giờ máy dạng "YYYY-MM-DD HH:MM:SS.mmm".
 pub fn gio_dia_phuong() -> String {
     let mut t = SystemTime16 { nam: 0, thang: 0, thu: 0, ngay: 0, gio: 0, phut: 0, giay: 0, ms: 0 };
@@ -323,6 +340,7 @@ pub fn gio_dia_phuong() -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}", t.nam, t.thang, t.ngay, t.gio, t.phut, t.giay, t.ms)
 }
 
+/// Machine time (local) of a UTC FILETIME, as "YYYY-MM-DD_HH:MM:SS.mmm".
 /// Giờ máy (giờ địa phương) của một FILETIME UTC, dạng "YYYY-MM-DD_HH:MM:SS.mmm".
 pub fn gio_cua_ft(ft: u64) -> String {
     let mut l = 0u64;
@@ -333,6 +351,7 @@ pub fn gio_cua_ft(ft: u64) -> String {
     format!("{:04}-{:02}-{:02}_{:02}:{:02}:{:02}.{:03}", t.nam, t.thang, t.ngay, t.gio, t.phut, t.giay, t.ms)
 }
 
+/// Cumulative page fault count of the process.
 /// Số lần lỗi trang (page fault) cộng dồn của tiến trình.
 pub fn so_loi_trang() -> u64 {
     let mut b = BoNho { cb: std::mem::size_of::<BoNho>() as u32, ..Default::default() };
@@ -340,6 +359,8 @@ pub fn so_loi_trang() -> u64 {
     b.page_fault as u64
 }
 
+/// Ask Windows to prefetch memory ranges (large, parallel reads) instead of faulting
+/// page by page while scanning. Only a hint; errors are ignored.
 /// Nhờ Windows nạp trước các vùng nhớ (đọc lớn, song song) thay vì lỗi trang
 /// từng trang khi quét. Chỉ là gợi ý; lỗi thì bỏ qua.
 pub fn nap_truoc(vung: &[(*const u8, usize)]) -> bool {
@@ -350,6 +371,7 @@ pub fn nap_truoc(vung: &[(*const u8, usize)]) -> bool {
     unsafe { PrefetchVirtualMemory(GetCurrentProcess(), ds.len(), ds.as_ptr(), 0) != 0 }
 }
 
+/// Normalise a drive name: "c", "C:", "C:\" -> "C:". Accepts only a single letter.
 /// Chuẩn hoá tên ổ: "c", "C:", "C:\" -> "C:". Chỉ nhận một chữ cái.
 pub fn chuan_o(s: &str) -> Option<String> {
     let b = s.trim().trim_end_matches(['\\', '/']).as_bytes();

@@ -1,5 +1,16 @@
+//! Search text with filters, like File Explorer's search box.
 //! Câu tìm có bộ lọc, như ô tìm của File Explorer.
 //!
+//! - Plain words: the name must contain every word (case- and diacritic-insensitive), as before.
+//! - `"phrase"`: the name contains exactly that phrase (still case- and diacritic-insensitive).
+//! - `ext:pdf`, `ext:.pdf`, `ext:pdf,docx`, `*.pdf`: file extension (several extensions mean "or").
+//! - `kind:anh` / `kind:picture`, `loai:tai_lieu`...: kind (Folder, Document, Picture,
+//!   Music, Video, Archive, Program).
+//! - `size:>10MB`, `size:<1kb`, `size:1mb..5mb`, `size:lon` / `size:large`: file size
+//!   (KB = 1024 bytes like Explorer); group names: rong, rat_nho, nho, vua, lon, rat_lon, khong_lo.
+//! - `date:homnay` / `date:today`, `date:>2026-01-01`, `date:1/12/2026`,
+//!   `date:2026-01-01..2026-02-01`, `date:2025`: modified date (local time).
+//! - `name:"báo cáo"`: the name contains that string.
 //! - Từ thường: tên phải chứa đủ mọi từ (không phân biệt hoa thường, dấu), như cũ.
 //! - `"cụm từ"`: tên chứa đúng cụm đó (vẫn không phân biệt hoa thường, dấu).
 //! - `ext:pdf`, `ext:.pdf`, `ext:pdf,docx`, `*.pdf`: đuôi tệp (nhiều đuôi là "hoặc").
@@ -11,6 +22,9 @@
 //!   `date:2026-01-01..2026-02-01`, `date:2025`: ngày sửa (giờ địa phương).
 //! - `name:"báo cáo"`: tên chứa chuỗi đó.
 //!
+//! Parsed once into [`TruyVan`]; matching an entry is just a few string and number comparisons.
+//! Unknown keys (`abc:xyz`) count as plain words; values that cannot be understood (`size:abc`, `ext:`)
+//! are ignored so a half-typed query does not unexpectedly empty the list.
 //! Phân tích một lần thành [`TruyVan`]; so một mục chỉ là vài phép so chuỗi và số.
 //! Khoá lạ (`abc:xyz`) coi như từ thường; giá trị không hiểu (`size:abc`, `ext:`)
 //! bị bỏ qua để câu đang gõ dở không làm danh sách trống bất ngờ.
@@ -19,6 +33,7 @@ use crate::bo_dau::gap;
 use crate::muc::MucTep;
 use crate::ngon_ngu::tr;
 
+/// File kind for the "Kind" filter.
 /// Loại tệp của bộ lọc "Loại".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoaiTim {
@@ -32,6 +47,7 @@ pub enum LoaiTim {
 }
 
 impl LoaiTim {
+    /// Order in the "Filters" menu.
     /// Thứ tự trong bảng chọn "Bộ lọc".
     pub const TAT_CA: [LoaiTim; 7] =
         [LoaiTim::ThuMuc, LoaiTim::TaiLieu, LoaiTim::Anh, LoaiTim::Nhac, LoaiTim::Video, LoaiTim::Nen, LoaiTim::ChuongTrinh];
@@ -48,6 +64,7 @@ impl LoaiTim {
         }
     }
 
+    /// Text written into the search box when picked from the menu (`kind:<key>`).
     /// Chữ ghi vào ô tìm khi chọn từ bảng chọn (`kind:<khoá>`).
     pub fn khoa(self) -> &'static str {
         match self {
@@ -61,6 +78,7 @@ impl LoaiTim {
         }
     }
 
+    /// File extensions belonging to this kind (directories are not matched by extension).
     /// Đuôi tệp thuộc loại này (thư mục thì không theo đuôi).
     pub fn duoi(self) -> &'static [&'static str] {
         match self {
@@ -80,6 +98,7 @@ impl LoaiTim {
         }
     }
 
+    /// Accept a kind name typed by the user (Vietnamese or English, with or without diacritics).
     /// Nhận tên loại người dùng gõ (Việt hoặc Anh, có dấu hay không).
     pub fn tu_chu(s: &str) -> Option<LoaiTim> {
         Some(match chuan_ten(s).as_str() {
@@ -95,6 +114,7 @@ impl LoaiTim {
     }
 }
 
+/// Size group of the "Size" filter (like Explorer).
 /// Nhóm cỡ của bộ lọc "Cỡ" (như Explorer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoTim {
@@ -138,6 +158,7 @@ impl CoTim {
         }
     }
 
+    /// Size range [from, to] in bytes, both ends inclusive.
     /// Khoảng cỡ [từ, đến] tính bằng byte, gồm cả hai đầu.
     pub fn khoang(self) -> (u64, u64) {
         match self {
@@ -165,6 +186,7 @@ impl CoTim {
     }
 }
 
+/// Named date marks of the "Date modified" filter.
 /// Mốc ngày có tên của bộ lọc "Ngày sửa".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NgayTim {
@@ -179,6 +201,7 @@ pub enum NgayTim {
 }
 
 impl NgayTim {
+    /// Marks offered in the menu (last week and last month can only be typed).
     /// Các mốc có trong bảng chọn (tuần trước, tháng trước chỉ gõ tay).
     pub const BANG_CHON: [NgayTim; 6] = [NgayTim::HomNay, NgayTim::HomQua, NgayTim::TuanNay, NgayTim::ThangNay, NgayTim::NamNay, NgayTim::NamTruoc];
 
@@ -222,10 +245,11 @@ impl NgayTim {
         })
     }
 
+    /// Local date range [from, to) as the number of days since 1970-01-01.
     /// Khoảng ngày địa phương [từ, đến) tính theo số ngày kể từ 1970-01-01.
     fn khoang_ngay(self, hom_nay: i64) -> (i64, i64) {
         let (n, t, _) = lich_tu_ngay(hom_nay);
-        let thu = (hom_nay + 3).rem_euclid(7); // 0 = thứ Hai
+        let thu = (hom_nay + 3).rem_euclid(7); // 0 = Monday / 0 = thứ Hai
         let dau_tuan = hom_nay - thu;
         let dau_thang = ngay_tu_lich(n, t, 1);
         let (nt, tt) = if t == 12 { (n + 1, 1) } else { (n, t + 1) };
@@ -243,6 +267,7 @@ impl NgayTim {
     }
 }
 
+/// The three groups of the "Filters" menu.
 /// Ba nhóm của bảng chọn "Bộ lọc".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NhomLoc {
@@ -252,6 +277,7 @@ pub enum NhomLoc {
 }
 
 impl NhomLoc {
+    /// Canonical key written into the search box.
     /// Khoá chuẩn ghi vào ô tìm.
     fn khoa_ghi(self) -> &'static str {
         match self {
@@ -262,6 +288,8 @@ impl NhomLoc {
     }
 }
 
+/// Local calendar at parse time: today (days since 1970) and the local time
+/// offset from UTC (seconds). Kept separate so tests do not depend on the machine clock.
 /// Lịch địa phương lúc phân tích: hôm nay (số ngày từ 1970) và độ lệch giờ địa
 /// phương so với UTC (giây). Tách riêng để kiểm thử không phụ thuộc đồng hồ máy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -271,6 +299,7 @@ pub struct Lich {
 }
 
 impl Lich {
+    /// Calendar from the machine's clock and time zone.
     /// Lịch theo đồng hồ và múi giờ của máy.
     pub fn bay_gio() -> Lich {
         let bay_gio = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -284,12 +313,14 @@ impl Lich {
         }
     }
 
+    /// Unix seconds at local midnight of a day.
     /// Giây unix lúc nửa đêm (giờ địa phương) của một ngày.
     fn nua_dem(&self, ngay: i64) -> i64 {
         ngay * 86_400 - self.lech
     }
 }
 
+/// Days since 1970-01-01 of a Gregorian date (H. Hinnant's algorithm).
 /// Số ngày từ 1970-01-01 của một ngày dương lịch (thuật toán của H. Hinnant).
 pub fn ngay_tu_lich(nam: i64, thang: i64, ngay: i64) -> i64 {
     let y = if thang <= 2 { nam - 1 } else { nam };
@@ -301,6 +332,7 @@ pub fn ngay_tu_lich(nam: i64, thang: i64, ngay: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// Inverse of [`ngay_tu_lich`]: (year, month, day).
 /// Ngược lại của [`ngay_tu_lich`]: (năm, tháng, ngày).
 pub fn lich_tu_ngay(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
@@ -314,11 +346,13 @@ pub fn lich_tu_ngay(z: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
+/// Fold, then remove spaces, underscores and dashes ("Rất_nhỏ" → "ratnho").
 /// Gập rồi bỏ khoảng trắng, gạch dưới, gạch ngang ("Rất_nhỏ" → "ratnho").
 fn chuan_ten(s: &str) -> String {
     gap(s).chars().filter(|c| !matches!(c, ' ' | '_' | '-')).collect()
 }
 
+/// Extension (without dot) of a folded name; "" if none.
 /// Đuôi (không dấu chấm) của tên đã gập; "" nếu không có.
 fn duoi_cua(khoa: &str) -> &str {
     match khoa.rfind('.') {
@@ -327,18 +361,22 @@ fn duoi_cua(khoa: &str) -> &str {
     }
 }
 
+/// One piece of the search text (keeps its position in the original text so menu picks can edit it).
 /// Một mảnh của câu tìm (giữ vị trí trong câu gốc để sửa câu từ bảng chọn).
 #[derive(Debug, Clone, PartialEq)]
 struct Manh {
     dau: usize,
     cuoi: usize,
+    /// Folded key (empty for a plain word or phrase).
     /// Khoá đã gập (trống là từ thường hay cụm).
     khoa: String,
     gia_tri: String,
+    /// Is a quoted phrase (no key).
     /// Là cụm trong ngoặc kép (không có khoá).
     cum: bool,
 }
 
+/// Split the text into pieces: whitespace separates pieces, except inside quotes.
 /// Tách câu thành mảnh: khoảng trắng ngăn mảnh, trừ trong ngoặc kép.
 fn tach_manh(cau: &str) -> Vec<Manh> {
     let b = cau.as_bytes();
@@ -357,6 +395,7 @@ fn tach_manh(cau: &str) -> Vec<Manh> {
             i = cuoi;
             continue;
         }
+        // A plain piece; `key:"value with spaces"` reads up to the closing quote.
         // Một mảnh thường; `khoá:"giá trị có khoảng trắng"` đọc tới ngoặc đóng.
         let mut j = i;
         while j < b.len() && !b[j].is_ascii_whitespace() {
@@ -368,6 +407,7 @@ fn tach_manh(cau: &str) -> Vec<Manh> {
         }
         let chu = &cau[i..j];
         let manh = match chu.find(':') {
+            // "C:\..." or a single character before the colon is not a key.
             // "C:\..." hay chữ một ký tự trước dấu hai chấm không phải khoá.
             Some(k) if k >= 2 => {
                 let gia_tri = chu[k + 1..].trim_matches('"').to_string();
@@ -381,6 +421,7 @@ fn tach_manh(cau: &str) -> Vec<Manh> {
     ra
 }
 
+/// Which menu group a key belongs to (including alternative names of the same key).
 /// Khoá thuộc nhóm nào của bảng chọn (kể cả tên khác của cùng khoá).
 fn nhom_cua_khoa(khoa: &str) -> Option<NhomLoc> {
     match khoa {
@@ -395,10 +436,17 @@ fn la_khoa_ten(khoa: &str) -> bool {
     matches!(khoa, "name" | "filename" | "file" | "ten")
 }
 
+/// `content:` (like File Explorer): the file's text contains the value.
+/// `content:` (như File Explorer): chữ trong tệp chứa giá trị đó.
+fn la_khoa_noi_dung(khoa: &str) -> bool {
+    matches!(khoa, "content" | "contents" | "noidung" | "noi_dung")
+}
+
 fn la_khoa_duoi(khoa: &str) -> bool {
     matches!(khoa, "ext" | "fileext" | "duoi")
 }
 
+/// Comparison operator at the start of a value.
 /// Dấu so sánh ở đầu giá trị.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DauSo {
@@ -437,6 +485,7 @@ fn doc_co(s: &str) -> Option<u64> {
     (v.is_finite() && v >= 0.0).then(|| v.round() as u64)
 }
 
+/// Size range [from, to] from the value of `size:`.
 /// Khoảng cỡ [từ, đến] từ giá trị của `size:`.
 fn doc_khoang_co(gia_tri: &str) -> Option<(u64, u64)> {
     if let Some(nhom) = CoTim::tu_chu(gia_tri) {
@@ -457,6 +506,8 @@ fn doc_khoang_co(gia_tri: &str) -> Option<(u64, u64)> {
     })
 }
 
+/// A typed date (or month, year) → date range [from, to).
+/// Accepts `2026-01-31`, `2026/1/31`, `31/1/2026`, `31-01-2026`, `2026-01`, `2026`.
 /// Một ngày (hay tháng, năm) gõ tay → khoảng ngày [từ, đến).
 /// Nhận `2026-01-31`, `2026/1/31`, `31/1/2026`, `31-01-2026`, `2026-01`, `2026`.
 fn doc_ngay(s: &str) -> Option<(i64, i64)> {
@@ -470,6 +521,7 @@ fn doc_ngay(s: &str) -> Option<(i64, i64)> {
             Some((ngay_tu_lich(*n, *t, 1), ngay_tu_lich(nt, tt, 1)))
         }
         [a, b, c] => {
+            // Year first (ISO) or last (day/month/year as in Vietnam).
             // Năm đứng đầu (ISO) hoặc cuối (ngày/tháng/năm như ở Việt Nam).
             let (n, t, d) = if phan[0].len() == 4 { (*a, *b, *c) } else { (*c, *b, *a) };
             hop_le(n, t, d).then(|| {
@@ -481,6 +533,7 @@ fn doc_ngay(s: &str) -> Option<(i64, i64)> {
     }
 }
 
+/// Local date range [from, to) from the value of `date:`.
 /// Khoảng ngày địa phương [từ, đến) từ giá trị của `date:`.
 fn doc_khoang_ngay(gia_tri: &str, lich: &Lich) -> Option<(i64, i64)> {
     if let Some(moc) = NgayTim::tu_chu(gia_tri) {
@@ -508,27 +561,41 @@ fn giao<T: Ord + Copy>(cu: Option<(T, T)>, moi: (T, T)) -> (T, T) {
     }
 }
 
+/// Parsed search text.
 /// Câu tìm đã phân tích.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TruyVan {
+    /// Folded plain words: the name contains every word.
     /// Từ thường đã gập: tên chứa đủ mọi từ.
     pub tu: Vec<String>,
+    /// Folded quoted phrases: the name contains the exact phrase.
     /// Cụm trong ngoặc kép đã gập: tên chứa đúng cụm.
     pub cum: Vec<String>,
+    /// Folded `name:` values: the name contains the string.
     /// `name:` đã gập: tên chứa chuỗi.
     pub ten: Vec<String>,
+    /// Accepted extensions (lowercase, no dot); empty means any extension.
     /// Đuôi được nhận (chữ thường, không dấu chấm); trống là mọi đuôi.
     pub duoi: Vec<String>,
     pub loai: Option<LoaiTim>,
+    /// File size [from, to] bytes. With a size filter, directories do not match (like Explorer).
     /// Cỡ tệp [từ, đến] byte. Có lọc cỡ thì thư mục không khớp (như Explorer).
     pub co: Option<(u64, u64)>,
+    /// Modified date [from, to) unix seconds.
     /// Ngày sửa [từ, đến) giây unix.
     pub ngay: Option<(i64, i64)>,
+    /// Folded `content:` values: the file's text contains every one (read from disk by the
+    /// search, `tim::noi_dung`; `khop` does not check it). Folders never match.
+    /// `content:` đã gập: chữ trong tệp chứa đủ từng giá trị (cuộc tìm đọc trên đĩa,
+    /// `tim::noi_dung`; `khop` không xét). Thư mục không bao giờ khớp.
+    pub noi_dung: Vec<String>,
 }
 
 impl TruyVan {
+    /// Parse using the machine's calendar right now.
     /// Phân tích theo lịch của máy lúc này.
     pub fn phan_tich(cau: &str) -> TruyVan {
+        // Text without a colon or quote (the most common case) needs no clock read.
         // Câu không có dấu hai chấm hay ngoặc kép (hay gặp nhất) thì khỏi đọc đồng hồ.
         if !cau.contains([':', '"', '*']) {
             return TruyVan { tu: crate::bo_dau::tach_tu(cau), ..Default::default() };
@@ -549,6 +616,7 @@ impl TruyVan {
             }
             if m.khoa.is_empty() {
                 let chu = m.gia_tri.as_str();
+                // "*.pdf" is an extension filter; any other * is just a wildcard and is dropped.
                 // "*.pdf" là lọc đuôi; dấu * khác chỉ là ký tự đại diện, bỏ đi.
                 if let Some(d) = chu.strip_prefix("*.") {
                     let d = d.trim_matches('*').to_ascii_lowercase();
@@ -572,6 +640,11 @@ impl TruyVan {
                         tv.duoi.push(d);
                     }
                 }
+            } else if la_khoa_noi_dung(k) {
+                let t = gap(v);
+                if !t.is_empty() && !tv.noi_dung.contains(&t) {
+                    tv.noi_dung.push(t);
+                }
             } else if la_khoa_ten(k) {
                 let t = gap(v);
                 if !t.is_empty() && !tv.ten.contains(&t) {
@@ -594,6 +667,7 @@ impl TruyVan {
                             ngay = Some(giao(ngay, kn));
                         }
                     }
+                    // Unknown key: the whole piece is a plain word.
                     // Khoá lạ: cả mảnh là một từ thường.
                     None => {
                         let t = gap(&cau[m.dau..m.cuoi]);
@@ -608,16 +682,27 @@ impl TruyVan {
         tv
     }
 
+    /// No conditions at all (every entry matches).
     /// Không có điều kiện nào (mọi mục đều khớp).
     pub fn rong(&self) -> bool {
         self.tu.is_empty() && !self.can_loc_them()
     }
 
+    /// Has conditions beyond the name words (results from a name-based search source need extra filtering).
     /// Có điều kiện ngoài các từ trong tên (nguồn tìm theo tên trả về phải lọc thêm).
     pub fn can_loc_them(&self) -> bool {
-        !self.cum.is_empty() || !self.ten.is_empty() || !self.duoi.is_empty() || self.loai.is_some() || self.co.is_some() || self.ngay.is_some()
+        !self.cum.is_empty()
+            || !self.ten.is_empty()
+            || !self.duoi.is_empty()
+            || self.loai.is_some()
+            || self.co.is_some()
+            || self.ngay.is_some()
+            || !self.noi_dung.is_empty()
     }
 
+    /// Words passed to the name search index (the index only understands "name contains every
+    /// word"): plain words, words in phrases and in `name:`. With no words and only a single
+    /// extension filter, ".ext" is used. `None`: the index cannot help, a walk is needed.
     /// Các từ đưa cho chỉ mục tìm theo tên (chỉ mục chỉ hiểu "tên chứa đủ mọi
     /// từ"): từ thường, từ trong cụm và trong `name:`. Không có từ nào mà chỉ lọc
     /// một đuôi thì dùng ".đuôi". `None`: chỉ mục không giúp được, phải duyệt.
@@ -637,12 +722,16 @@ impl TruyVan {
         Some(tu.join(" "))
     }
 
+    /// Match an entry from raw data: folded name, is directory, size, modified date (unix seconds).
     /// So một mục bằng dữ liệu thô: tên đã gập, là thư mục, cỡ, ngày sửa (giây unix).
     pub fn khop_tho(&self, khoa: &str, la_thu_muc: bool, kich_thuoc: u64, ngay_sua: Option<i64>) -> bool {
         if !self.tu.iter().all(|t| khoa.contains(t.as_str())) {
             return false;
         }
         if !self.cum.iter().chain(self.ten.iter()).all(|t| khoa.contains(t.as_str())) {
+            return false;
+        }
+        if !self.noi_dung.is_empty() && la_thu_muc {
             return false;
         }
         if !self.duoi.is_empty() && (la_thu_muc || !self.duoi.iter().any(|d| d == duoi_cua(khoa))) {
@@ -671,6 +760,9 @@ impl TruyVan {
     }
 }
 
+/// Reset one group of the "Filters" menu in the search text: remove every piece of that
+/// group (including alternative key names like `loai:`, `ngay:`), append `key:value` at the end
+/// if given. Other pieces keep the user's typed text unchanged.
 /// Đặt lại một nhóm của bảng chọn "Bộ lọc" trong câu tìm: bỏ mọi mảnh của nhóm
 /// đó (kể cả tên khoá khác như `loai:`, `ngay:`), thêm `khoá:giá_trị` ở cuối
 /// nếu có. Các mảnh khác giữ nguyên chữ người dùng đã gõ.
@@ -687,6 +779,9 @@ pub fn dat_nhom(cau: &str, nhom: NhomLoc, gia_tri: Option<&str>) -> String {
     ra.join(" ")
 }
 
+/// Currently selected values of the three groups (to highlight in the menu): positions in
+/// `LoaiTim::TAT_CA`, `NgayTim::BANG_CHON`, `CoTim::TAT_CA`; -1 means none
+/// (or a typed value not in the menu).
 /// Giá trị đang chọn của ba nhóm (để tô trong bảng chọn): vị trí trong
 /// `LoaiTim::TAT_CA`, `NgayTim::BANG_CHON`, `CoTim::TAT_CA`; -1 là không có
 /// (hoặc giá trị gõ tay không có trong bảng).
@@ -712,6 +807,7 @@ pub fn nhom_dang_chon(cau: &str) -> (i32, i32, i32) {
 mod kiem_thu {
     use super::*;
 
+    /// Thursday 2026-12-03, Vietnam time (UTC+7).
     /// Thứ Năm 2026-12-03, giờ Việt Nam (UTC+7).
     fn lich() -> Lich {
         Lich { hom_nay: ngay_tu_lich(2026, 12, 3), lech: 7 * 3600 }
@@ -725,6 +821,7 @@ mod kiem_thu {
         MucTep::moi(ten.to_string(), thu_muc, false, co, ngay)
     }
 
+    /// Unix seconds of a local time (UTC+7).
     /// Giây unix của một giờ địa phương (UTC+7).
     fn luc(n: i64, t: i64, d: i64, g: i64) -> i64 {
         ngay_tu_lich(n, t, d) * 86_400 + g * 3600 - 7 * 3600
@@ -738,6 +835,7 @@ mod kiem_thu {
             let (n, t, d) = lich_tu_ngay(z);
             assert_eq!(ngay_tu_lich(n, t, d), z);
         }
+        // 2026-12-03 is a Thursday (0 = Monday).
         // 2026-12-03 là thứ Năm (0 = thứ Hai).
         assert_eq!((ngay_tu_lich(2026, 12, 3) + 3).rem_euclid(7), 3);
     }
@@ -751,6 +849,13 @@ mod kiem_thu {
         assert!(!q.khop(&muc("Biên bản.docx", false, 1, None)));
         assert_eq!(TruyVan::phan_tich("Báo cáo"), TruyVan { tu: vec!["bao".into(), "cao".into()], ..Default::default() });
         assert!(TruyVan::phan_tich("   ").rong());
+        // content: (and noidung:) is kept folded; a folder never matches it.
+        // content: (và noidung:) giữ dạng đã gập; thư mục không bao giờ khớp.
+        let nd = TruyVan::phan_tich("content:\"Hợp đồng\" noidung:Cọc");
+        assert_eq!(nd.noi_dung, ["hop dong", "coc"]);
+        assert!(nd.can_loc_them() && !nd.rong());
+        assert!(!nd.khop(&muc("Hợp đồng", true, 0, None)));
+        // Words with * are wildcards: the * is dropped.
         // Từ có dấu * là ký tự đại diện: bỏ dấu *.
         assert_eq!(tv("bao*cao").tu, ["bao", "cao"]);
     }
@@ -760,6 +865,7 @@ mod kiem_thu {
         for cau in ["ext:pdf", "ext:.PDF", "*.pdf", "fileext:pdf", "đuôi:pdf"] {
             let q = tv(cau);
             if cau.starts_with("đuôi") {
+                // "duoi" after folding is also an extension key.
                 // "duoi" sau khi gập cũng là khoá đuôi.
                 assert_eq!(q.duoi, ["pdf"], "{cau}");
                 continue;
@@ -776,8 +882,10 @@ mod kiem_thu {
         assert!(q.khop(&muc("bao cao.docx", false, 1, None)));
         assert!(!q.khop(&muc("bao cao.xlsx", false, 1, None)));
         assert_eq!(q.cau_ten().as_deref(), Some("bao"));
+        // Two extensions, no words: the index cannot help.
         // Hai đuôi, không có từ: chỉ mục không giúp được.
         assert_eq!(tv("ext:pdf;docx").cau_ten(), None);
+        // A half-typed "ext:" filters nothing.
         // Đang gõ dở "ext:" thì không lọc gì.
         assert!(tv("ext:").rong());
     }
@@ -826,8 +934,10 @@ mod kiem_thu {
         assert_eq!(tv("size:khong_lo").co, Some((4 * GB, u64::MAX)));
         assert_eq!(tv("size:rong").co, Some((0, 0)));
         assert!(tv("size:rong").khop(&muc("trong.txt", false, 0, None)));
+        // Two conditions intersect.
         // Hai điều kiện thì giao nhau.
         assert_eq!(tv("size:>1kb size:<1mb").co, Some((1025, MB - 1)));
+        // Values that cannot be understood: ignored.
         // Giá trị không hiểu: bỏ qua.
         assert_eq!(tv("size:abc").co, None);
         assert_eq!(tv("size:>").co, None);
@@ -846,6 +956,7 @@ mod kiem_thu {
         assert_eq!(tv("date:today").ngay, q.ngay);
         assert_eq!(tv("date:\"hôm nay\"").ngay, q.ngay);
         assert_eq!(tv("ngày:hôm_qua").ngay, Some((luc(2026, 12, 2, 0), luc(2026, 12, 3, 0))));
+        // The week starts on Monday (30/11/2026).
         // Tuần bắt đầu thứ Hai (30/11/2026).
         assert_eq!(tv("date:tuan_nay").ngay, Some((luc(2026, 11, 30, 0), luc(2026, 12, 7, 0))));
         assert_eq!(tv("date:lastweek").ngay, Some((luc(2026, 11, 23, 0), luc(2026, 11, 30, 0))));
@@ -853,6 +964,7 @@ mod kiem_thu {
         assert_eq!(tv("date:thang_truoc").ngay, Some((luc(2026, 11, 1, 0), luc(2026, 12, 1, 0))));
         assert_eq!(tv("date:nam_nay").ngay, Some((luc(2026, 1, 1, 0), luc(2027, 1, 1, 0))));
         assert_eq!(tv("date:nam_truoc").ngay, Some((luc(2025, 1, 1, 0), luc(2026, 1, 1, 0))));
+        // Typed dates: ISO and day/month/year.
         // Ngày gõ tay: ISO và ngày/tháng/năm.
         let sau = tv("date:>2026-01-01").ngay.unwrap();
         assert_eq!(sau.0, luc(2026, 1, 2, 0));
@@ -883,8 +995,10 @@ mod kiem_thu {
         assert!(q.can_loc_them());
         assert!(q.khop(&muc("MAT BANG TANG 2.dwg", false, 1, None)));
         assert!(!q.khop(&muc("mat tang bang.dwg", false, 1, None)));
+        // Unclosed quote (still typing): take up to the end of the text.
         // Ngoặc chưa đóng (đang gõ): lấy tới cuối câu.
         assert_eq!(tv("\"mat ba").cum, ["mat ba"]);
+        // Unknown keys are plain words; a path with a drive letter is not a key.
         // Khoá lạ là từ thường; đường dẫn có ổ đĩa không phải khoá.
         assert_eq!(tv("abc:xyz").tu, ["abc:xyz"]);
         assert_eq!(tv("c:").tu, ["c:"]);
@@ -899,6 +1013,7 @@ mod kiem_thu {
         assert!(!q.khop(&muc("Báo cáo năm.pdf", false, 2 * MB, Some(luc(2025, 6, 1, 9)))));
         assert!(!q.khop(&muc("Báo cáo năm.docx", false, 2 * MB, ngay)));
         assert_eq!(q.cau_ten().as_deref(), Some("bao cao"));
+        // Filters only, no words: the index cannot be used.
         // Chỉ có bộ lọc, không có từ: chỉ mục không dùng được.
         assert_eq!(tv("kind:anh size:lon").cau_ten(), None);
     }

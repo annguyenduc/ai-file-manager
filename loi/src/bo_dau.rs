@@ -1,9 +1,15 @@
+//! Fold names into a comparable form: lowercase, Vietnamese diacritics removed.
 //! Gập tên về dạng so sánh được: chữ thường, bỏ dấu tiếng Việt.
 //!
+//! Used for the search box (case-insensitive, diacritic-insensitive) and for
+//! sort keys. Handles both ways of writing diacritics: precomposed (one code point for "ế") and
+//! decomposed (base letter plus separate combining marks U+0300..U+036F).
 //! Dùng cho ô tìm (không phân biệt hoa thường, không phân biệt dấu) và cho
 //! khoá sắp xếp. Xử lý cả hai cách ghi dấu: dựng sẵn (một mã cho "ế") và tổ
 //! hợp (chữ gốc kèm dấu rời U+0300..U+036F).
 
+/// Remove the diacritics of a character already in lowercase. Returns `None` if the character is a
+/// combining mark (to be dropped entirely).
 /// Bỏ dấu của một ký tự đã ở dạng chữ thường. Trả về `None` nếu ký tự là dấu
 /// rời (phải bỏ hẳn).
 fn bo_dau_ky_tu(c: char) -> Option<char> {
@@ -21,6 +27,7 @@ fn bo_dau_ky_tu(c: char) -> Option<char> {
         'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' => 'u',
         'ỳ' | 'ý' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
         'đ' => 'd',
+        // Combining marks (decomposed form): grave, acute, hook, tilde, dot below, circumflex, breve, horn...
         // Dấu rời (dạng tổ hợp): huyền, sắc, hỏi, ngã, nặng, mũ, trăng, móc...
         '\u{0300}'..='\u{036F}' => return None,
         khac => khac,
@@ -28,6 +35,7 @@ fn bo_dau_ky_tu(c: char) -> Option<char> {
     Some(goc)
 }
 
+/// Fold a string: lowercase and without diacritics.
 /// Gập một chuỗi: chữ thường và không dấu.
 pub fn gap(chuoi: &str) -> String {
     let mut ket_qua = String::with_capacity(chuoi.len());
@@ -45,11 +53,14 @@ pub fn gap(chuoi: &str) -> String {
     ket_qua
 }
 
+/// Whether `khoa` (folded) contains `tu_tim` (folded). An empty search word always matches.
 /// `khoa` (đã gập) có chứa `tu_tim` (đã gập) hay không. Từ tìm rỗng thì luôn khớp.
 pub fn khop(khoa: &str, tu_tim: &str) -> bool {
     tu_tim.is_empty() || khoa.contains(tu_tim)
 }
 
+/// Split the search text into folded words (dropping empty and duplicate words). Same splitting
+/// as the search index (`tim::gap::tach_tu`): a name matches when it contains every word.
 /// Tách câu tìm thành các từ đã gập (bỏ từ rỗng, từ trùng). Cùng cách tách
 /// với chỉ mục tìm (`tim::gap::tach_tu`): tên khớp khi chứa đủ mọi từ.
 pub fn tach_tu(truy_van: &str) -> Vec<String> {
@@ -62,6 +73,7 @@ pub fn tach_tu(truy_van: &str) -> Vec<String> {
     tu
 }
 
+/// `khoa` (folded) contains every word in `tu` (folded). With no words it always matches.
 /// `khoa` (đã gập) chứa đủ mọi từ trong `tu` (đã gập). Không có từ nào thì luôn khớp.
 pub fn khop_tu(khoa: &str, tu: &[String]) -> bool {
     tu.iter().all(|t| khoa.contains(t.as_str()))
@@ -81,6 +93,7 @@ mod kiem_thu {
 
     #[test]
     fn gap_dang_to_hop() {
+        // "ế" written as e + circumflex + acute, "đ" stays a single code point.
         // "ế" ghi bằng e + mũ + sắc, "đ" giữ nguyên là một mã.
         let to_hop = "Tie\u{0302}\u{0301}n \u{0111}o\u{0323}\u{0302}";
         assert_eq!(gap(to_hop), "tien do");

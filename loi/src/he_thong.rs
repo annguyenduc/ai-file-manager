@@ -1,3 +1,6 @@
+//! Windows calls: home directory, known folders, shortcuts, drives, local time,
+//! opening a file with its default app. All run with normal privileges and only read
+//! information (except `mo_bang_ung_dung_mac_dinh`, which asks Windows to open a file).
 //! Phần gọi Windows: thư mục nhà, thư mục quen, lối tắt, ổ đĩa, giờ địa phương,
 //! mở tệp bằng ứng dụng mặc định. Tất cả chạy bằng quyền thường, chỉ đọc
 //! thông tin (riêng `mo_bang_ung_dung_mac_dinh` nhờ Windows mở một tệp).
@@ -20,6 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 const O_CO_DINH: u32 = 3; // DRIVE_FIXED
 
+/// Icon of a shortcut in the navigation pane. The ordinal is used by the UI.
 /// Biểu tượng của một lối tắt ở ngăn điều hướng. Số thứ tự được giao diện dùng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BieuTuongLoiTat {
@@ -31,26 +35,52 @@ pub enum BieuTuongLoiTat {
     ODia = 5,
     Nhac = 6,
     Video = 7,
+    /// Normal folder (folder pinned in Quick access, item on Home).
     /// Thư mục thường (thư mục ghim ở Truy cập nhanh, mục ở Trang chủ).
     ThuMuc = 8,
     MayNay = 9,
+    /// Normal file (a "Recent" item on Home).
     /// Tệp thường (mục "Gần đây" ở Trang chủ).
     Tep = 10,
+    /// Recycle Bin.
+    /// Thùng rác.
+    ThungRac = 11,
+    /// The OneDrive folder.
+    /// Thư mục OneDrive.
+    OneDrive = 12,
+    /// Gallery.
+    /// Thư viện ảnh.
+    ThuVienAnh = 13,
+    /// Network.
+    /// Mạng.
+    Mang = 14,
+    /// Libraries.
+    /// Thư viện.
+    ThuVien = 15,
 }
 
+/// Group of a shortcut in the navigation pane.
 /// Nhóm của lối tắt ở ngăn điều hướng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NhomLoiTat {
+    /// Home.
     /// Trang chủ.
     Dau = 0,
+    /// Folder pinned in Quick access (added by the UI after asking Windows).
     /// Thư mục ghim ở Truy cập nhanh (giao diện thêm vào sau khi hỏi Windows).
     Ghim = 1,
+    /// Drives, indented under "This PC".
     /// Các ổ đĩa, thụt vào dưới "Máy này".
     ODia = 2,
+    /// The six Windows known folders.
     /// Sáu thư mục quen của Windows.
     QuenThuoc = 3,
+    /// The "This PC" item.
     /// Mục "Máy này".
     MayNay = 4,
+    /// Last group, after the drives (Recycle Bin), with a separator before it.
+    /// Nhóm cuối, sau các ổ đĩa (Thùng rác), có vạch ngăn phía trước.
+    Cuoi = 5,
 }
 
 #[derive(Debug, Clone)]
@@ -61,23 +91,29 @@ pub struct LoiTat {
     pub nhom: NhomLoiTat,
 }
 
+/// Null-terminated UTF-16 string to pass to Windows.
 /// Chuỗi UTF-16 kết thúc bằng 0 để truyền cho Windows.
 fn chuoi_rong(duong: &Path) -> Vec<u16> {
     duong.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// The user's home directory.
 /// Thư mục nhà của người dùng.
 pub fn thu_muc_nha() -> PathBuf {
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\"))
 }
 
+/// Ask Windows for the location of a known folder (correct even if it was moved to another drive).
 /// Hỏi Windows vị trí một thư mục quen thuộc (đúng cả khi đã dời sang ổ khác).
 fn thu_muc_quen(ma: &GUID) -> Option<PathBuf> {
     let mut con_tro: *mut u16 = std::ptr::null_mut();
+    // SAFETY: `ma` points to a valid GUID; `con_tro` receives memory allocated by Windows,
+    // freed with CoTaskMemFree below whether or not the call succeeded.
     // SAFETY: `ma` trỏ tới GUID hợp lệ; `con_tro` nhận vùng nhớ do Windows
     // cấp, được giải phóng bằng CoTaskMemFree bên dưới dù thành công hay không.
     let ket_qua = unsafe { SHGetKnownFolderPath(ma, 0, std::ptr::null_mut(), &mut con_tro) };
     let duong = if ket_qua >= 0 && !con_tro.is_null() {
+        // SAFETY: Windows returns a null-terminated UTF-16 string.
         // SAFETY: Windows trả chuỗi UTF-16 kết thúc bằng 0.
         let dai = unsafe { (0..).take_while(|i| *con_tro.add(*i) != 0).count() };
         let lat = unsafe { std::slice::from_raw_parts(con_tro, dai) };
@@ -85,11 +121,26 @@ fn thu_muc_quen(ma: &GUID) -> Option<PathBuf> {
     } else {
         None
     };
+    // SAFETY: the pointer was allocated by SHGetKnownFolderPath (or is null, which is still valid).
     // SAFETY: con trỏ do SHGetKnownFolderPath cấp (hoặc null, vẫn hợp lệ).
     unsafe { CoTaskMemFree(con_tro as *const _) };
     duong.filter(|d| d.is_dir())
 }
 
+/// A known folder from its id written as text (`{FDD39AD0-238F-46AF-ADB4-6C85480369C7}`, the
+/// `knownfolder:` locations of a library).
+/// Một thư mục quen từ mã viết dạng chữ (`{FDD39AD0-238F-46AF-ADB4-6C85480369C7}`, vị trí
+/// `knownfolder:` của một thư viện).
+pub fn thu_muc_quen_theo_ma(ma: &str) -> Option<PathBuf> {
+    let hex: String = ma.trim().trim_matches(['{', '}']).chars().filter(|c| *c != '-').collect();
+    if hex.len() != 32 {
+        return None;
+    }
+    thu_muc_quen(&GUID::from_u128(u128::from_str_radix(&hex, 16).ok()?))
+}
+
+/// The six Windows known folders in navigation-pane order (Desktop,
+/// Downloads, Documents, Pictures, Music, Videos); only those that actually exist.
 /// Sáu thư mục quen của Windows theo thứ tự ở ngăn điều hướng (Màn hình nền,
 /// Tải về, Tài liệu, Ảnh, Nhạc, Video); chỉ những thư mục đang có thật.
 pub fn thu_muc_quen_thuoc() -> Vec<LoiTat> {
@@ -108,6 +159,8 @@ pub fn thu_muc_quen_thuoc() -> Vec<LoiTat> {
         .collect()
 }
 
+/// The fixed shortcuts of the navigation pane: Home, the six known folders, This
+/// PC. Pinned folders (Quick access) and drives are inserted by the UI.
 /// Các lối tắt cố định của ngăn điều hướng: Trang chủ, sáu thư mục quen, Máy
 /// này. Thư mục ghim (Truy cập nhanh) và ổ đĩa do giao diện chèn thêm.
 pub fn loi_tat() -> Vec<LoiTat> {
@@ -117,6 +170,12 @@ pub fn loi_tat() -> Vec<LoiTat> {
         bieu_tuong: BieuTuongLoiTat::Nha,
         nhom: NhomLoiTat::Dau,
     }];
+    ds.push(LoiTat { ten: ViTriAo::ThuVienAnh.ten().to_string(), duong_dan: ViTriAo::ThuVienAnh.duong(), bieu_tuong: BieuTuongLoiTat::ThuVienAnh, nhom: NhomLoiTat::Dau });
+    // OneDrive right under Home, like File Explorer 11 (only when signed in: the folder exists).
+    // OneDrive ngay dưới Trang chủ, như File Explorer 11 (chỉ khi đã đăng nhập: thư mục có thật).
+    if let Some(od) = thu_muc_onedrive() {
+        ds.push(LoiTat { ten: "OneDrive".to_string(), duong_dan: od, bieu_tuong: BieuTuongLoiTat::OneDrive, nhom: NhomLoiTat::Dau });
+    }
     ds.extend(thu_muc_quen_thuoc());
     ds.push(LoiTat {
         ten: ViTriAo::MayNay.ten().to_string(),
@@ -127,10 +186,32 @@ pub fn loi_tat() -> Vec<LoiTat> {
     ds
 }
 
+/// Shortcuts after the drives: Libraries (when shown, like File Explorer's "Show libraries"),
+/// Network, then the Recycle Bin.
+/// Lối tắt sau các ổ đĩa: Thư viện (khi bật, như "Show libraries" của File Explorer), Mạng, rồi
+/// Thùng rác.
+pub fn loi_tat_cuoi(hien_thu_vien: bool) -> Vec<LoiTat> {
+    let thu_vien = LoiTat { ten: ViTriAo::ThuVien.ten().to_string(), duong_dan: ViTriAo::ThuVien.duong(), bieu_tuong: BieuTuongLoiTat::ThuVien, nhom: NhomLoiTat::Cuoi };
+    hien_thu_vien.then_some(thu_vien).into_iter().chain([
+        LoiTat { ten: ViTriAo::Mang.ten().to_string(), duong_dan: ViTriAo::Mang.duong(), bieu_tuong: BieuTuongLoiTat::Mang, nhom: NhomLoiTat::Cuoi },
+        LoiTat { ten: ViTriAo::ThungRac.ten().to_string(), duong_dan: ViTriAo::ThungRac.duong(), bieu_tuong: BieuTuongLoiTat::ThungRac, nhom: NhomLoiTat::Cuoi },
+    ])
+    .collect()
+}
+
+/// The signed-in OneDrive folder (personal first, then work / school), if it exists.
+/// Thư mục OneDrive đã đăng nhập (cá nhân trước, rồi cơ quan / trường học), nếu có.
+pub fn thu_muc_onedrive() -> Option<PathBuf> {
+    ["OneDriveConsumer", "OneDrive", "OneDriveCommercial"].iter().filter_map(|k| std::env::var_os(k)).map(PathBuf::from).find(|d| d.is_dir())
+}
+
+/// Label of a fixed drive; blank if the drive has no label or it cannot be read.
 /// Nhãn của một ổ cố định; trống nếu ổ không đặt nhãn hoặc không đọc được.
 fn nhan_o(goc: &Path) -> String {
     let goc_rong = chuoi_rong(goc);
     let mut nhan = [0u16; MAX_PATH as usize + 1];
+    // SAFETY: the buffers have exactly the declared sizes; unneeded parameters
+    // are passed as null per the GetVolumeInformationW documentation.
     // SAFETY: các bộ đệm có kích thước đúng như đã khai; các tham số không
     // cần thì truyền null theo tài liệu của GetVolumeInformationW.
     let ok = unsafe {
@@ -152,11 +233,16 @@ fn nhan_o(goc: &Path) -> String {
     String::from_utf16_lossy(&nhan[..dai])
 }
 
+/// The drives currently present. Only reads labels of fixed drives to avoid waiting on network drives
+/// or removable drives that are not ready. With `doc_nhan` off no label is read and every drive
+/// shows a generic name (used for automated screenshots, since drive labels are the user's
+/// private data).
 /// Các ổ đĩa đang có. Chỉ đọc nhãn của ổ cố định để không bị chờ ổ mạng
 /// hay ổ rời chưa sẵn sàng. `doc_nhan` tắt thì không đọc nhãn nào, mọi ổ
 /// hiện tên chung (dùng khi tự chụp hình, vì nhãn ổ là dữ liệu riêng của
 /// người dùng).
 pub fn o_dia(doc_nhan: bool) -> Vec<LoiTat> {
+    // SAFETY: the function takes no parameters and returns a bitmask of drive letters.
     // SAFETY: hàm không nhận tham số, trả về mặt nạ bit các chữ ổ đĩa.
     let mat_na = unsafe { GetLogicalDrives() };
     let mut ds = Vec::new();
@@ -167,6 +253,7 @@ pub fn o_dia(doc_nhan: bool) -> Vec<LoiTat> {
         let chu = (b'A' + i as u8) as char;
         let goc = PathBuf::from(format!("{chu}:\\"));
         let goc_rong = chuoi_rong(&goc);
+        // SAFETY: `goc_rong` is a null-terminated UTF-16 string.
         // SAFETY: `goc_rong` là chuỗi UTF-16 kết thúc bằng 0.
         let kieu = unsafe { GetDriveTypeW(goc_rong.as_ptr()) };
         let nhan = if doc_nhan && kieu == O_CO_DINH { nhan_o(&goc) } else { String::new() };
@@ -182,8 +269,10 @@ pub fn o_dia(doc_nhan: bool) -> Vec<LoiTat> {
     ds
 }
 
+/// Convert seconds since 1970 (UTC) to local time: (year, month, day, hour, minute).
 /// Đổi giây tính từ 1970 (UTC) sang giờ địa phương: (năm, tháng, ngày, giờ, phút).
 pub fn gio_dia_phuong(giay_unix: i64) -> Option<(u16, u16, u16, u16, u16)> {
+    // FILETIME counts 100-nanosecond intervals since 1601.
     // FILETIME đếm từng 100 nano giây kể từ 1601.
     const LECH_1601_1970: i64 = 11_644_473_600;
     let dem = giay_unix.checked_add(LECH_1601_1970)?.checked_mul(10_000_000)?;
@@ -193,6 +282,8 @@ pub fn gio_dia_phuong(giay_unix: i64) -> Option<(u16, u16, u16, u16, u16)> {
     let moc = FILETIME { dwLowDateTime: dem as u32, dwHighDateTime: (dem >> 32) as u32 };
     let rong = SYSTEMTIME { wYear: 0, wMonth: 0, wDayOfWeek: 0, wDay: 0, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
     let (mut utc, mut dia_phuong) = (rong, rong);
+    // SAFETY: every pointer points to a valid local variable; a null time zone means
+    // using the machine's current time zone.
     // SAFETY: mọi con trỏ đều trỏ tới biến cục bộ hợp lệ; múi giờ null nghĩa
     // là dùng múi giờ đang đặt của máy.
     let ok = unsafe {
@@ -202,14 +293,17 @@ pub fn gio_dia_phuong(giay_unix: i64) -> Option<(u16, u16, u16, u16, u16)> {
     ok.then_some((dia_phuong.wYear, dia_phuong.wMonth, dia_phuong.wDay, dia_phuong.wHour, dia_phuong.wMinute))
 }
 
+/// Ask Windows to open the file with its default app (like double-clicking in File Explorer).
 /// Nhờ Windows mở tệp bằng ứng dụng mặc định (như nháy đúp trong File Explorer).
 pub fn mo_bang_ung_dung_mac_dinh(tep: &Path) -> Result<(), String> {
     let tep_rong = chuoi_rong(tep);
     let lenh: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: all strings are null-terminated and live until the call returns.
     // SAFETY: các chuỗi đều kết thúc bằng 0 và sống tới hết lời gọi.
     let ket_qua = unsafe {
         ShellExecuteW(std::ptr::null_mut(), lenh.as_ptr(), tep_rong.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
     };
+    // Per the ShellExecuteW documentation: a value greater than 32 means success.
     // Theo tài liệu của ShellExecuteW: giá trị lớn hơn 32 là thành công.
     if ket_qua as usize > 32 {
         Ok(())
@@ -225,6 +319,8 @@ mod kiem_thu {
 
     #[test]
     fn gio_dia_phuong_hop_ly() {
+        // 01/01/2024 00:00:00 UTC; local time differs by at most 14 hours, so
+        // the date must be 31/12/2023 or 01/01/2024.
         // 01/01/2024 00:00:00 UTC; giờ địa phương lệch tối đa 14 tiếng nên
         // ngày phải là 31/12/2023 hoặc 01/01/2024.
         let (nam, thang, ngay, gio, phut) = gio_dia_phuong(1_704_067_200).unwrap();
@@ -244,6 +340,11 @@ mod kiem_thu {
         assert_eq!(crate::vi_tri_ao::cua(&lt[0].duong_dan), Some(ViTriAo::TrangChu));
         let cuoi = lt.last().unwrap();
         assert_eq!(crate::vi_tri_ao::cua(&cuoi.duong_dan), Some(ViTriAo::MayNay));
-        assert!(lt[1..lt.len() - 1].iter().all(|l| l.duong_dan.is_dir() && l.nhom == NhomLoiTat::QuenThuoc));
+        // Gallery, then OneDrive when signed in (first group), then the known folders.
+        // Thư viện ảnh, rồi OneDrive khi đã đăng nhập (nhóm đầu), rồi các thư mục quen thuộc.
+        assert_eq!(crate::vi_tri_ao::cua(&lt[1].duong_dan), Some(ViTriAo::ThuVienAnh));
+        let dau = lt.iter().take_while(|l| l.nhom == NhomLoiTat::Dau).count();
+        assert!(dau == 2 || (dau == 3 && thu_muc_onedrive().is_some()));
+        assert!(lt[dau..lt.len() - 1].iter().all(|l| l.duong_dan.is_dir() && l.nhom == NhomLoiTat::QuenThuoc));
     }
 }

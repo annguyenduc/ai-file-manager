@@ -1,3 +1,19 @@
+//! List view settings (View, Sort ▸ Group by, the command bar's "…"):
+//! - layout per pane (Details, Compact, Large / Medium / Small icons, List,
+//!   Tiles), Ctrl+Shift+1…8, Ctrl + mouse wheel; the most recently chosen layout is the shared
+//!   default (saved as `kieu_xem` in cai_dat.txt);
+//! - remembers the view (layout, sort, grouping) per folder: a small capped store
+//!   (`xem_thu_muc.txt` in the data folder), like File Explorer's "folder view
+//!   memory";
+//! - View ▸ Show: hidden items, file name extensions, item check boxes (saved in cai_dat.txt);
+//! - Details columns: show / hide, reorder, drag to resize, size to fit (saved as `cot_chi_tiet`);
+//! - group by (group header rows for the list), select all / select none / invert selection,
+//!   Ctrl+Space, type-to-jump;
+//! - status bar ("N items", "M items selected  X MB").
+//!
+//! The core keeps each pane's state (`loi::Ngan`: layout, grouping, hidden items); this module
+//! only wires the UI and saves. `dieu_khien::dong_bo` calls [`truoc_dong_bo`] (applies
+//! the view of the folder just opened, records the view just changed) and [`dong_bo`].
 //! Kiểu xem của danh sách (Xem, Sắp xếp ▸ Nhóm theo, "…" của thanh lệnh):
 //! - bố cục theo từng ngăn (Chi tiết, Gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách,
 //!   Ô), Ctrl+Shift+1…8, Ctrl + lăn chuột; bố cục chọn gần nhất là mặc định
@@ -16,7 +32,7 @@
 //! kiểu xem của thư mục vừa mở, ghi kiểu xem vừa đổi) và [`dong_bo`].
 
 use crate::dieu_khien::BoDieuKhien;
-use crate::{cai_dat, du_lieu, hinh_xem, theo_doi, tim_ca_may, CotChonGD, CotGD, CuaSo, DongGD, Token, GD};
+use crate::{cai_dat, cot_shell, du_lieu, hinh_xem, theo_doi, tim_ca_may, CotChonGD, CotGD, CuaSo, DongGD, Token, GD};
 use loi::ngan::{DongHien, NhomHien};
 use loi::xem::{self, kieu, GoNhanh, KhoXem, NhomTheo, XemThuMuc};
 use loi::{dinh_dang, Ngan, TrangThai};
@@ -27,15 +43,19 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+/// Maximum number of folders whose view is remembered.
 /// Số thư mục nhớ kiểu xem tối đa.
 pub const TRAN_KHO: usize = 400;
 const TEP_KHO: &str = "xem_thu_muc.txt";
 
+/// Layout names in cai_dat.txt, in `loi::xem::kieu` order.
 /// Tên bố cục trong cai_dat.txt, theo thứ tự `loi::xem::kieu`.
-pub const TEN_KIEU: [&str; 7] = ["chi_tiet", "gon", "bieu_tuong_lon", "danh_sach", "bieu_tuong_vua", "bieu_tuong_nho", "o"];
+pub const TEN_KIEU: [&str; 9] = ["chi_tiet", "gon", "bieu_tuong_lon", "danh_sach", "bieu_tuong_vua", "bieu_tuong_nho", "o", "bieu_tuong_rat_lon", "noi_dung"];
 
+/// Column id (as in `CotGD.ma`): 0 Name, 1 Date modified, 2 Type, 3 Size,
+/// 4 Date created, 5 Attributes, 6 Location (search only), 7… Windows properties (`cot_shell`).
 /// Mã cột (như `CotGD.ma`): 0 Tên, 1 Ngày sửa đổi, 2 Loại, 3 Kích thước,
-/// 4 Ngày tạo, 5 Thuộc tính, 6 Vị trí (chỉ khi tìm).
+/// 4 Ngày tạo, 5 Thuộc tính, 6 Vị trí (chỉ khi tìm), 7… thuộc tính Windows (`cot_shell`).
 const TEN_COT: [&str; 7] = ["Tên", "Ngày sửa đổi", "Loại", "Kích thước", "Ngày tạo", "Thuộc tính", "Vị trí"];
 /// Column names in English, same order as `TEN_COT`.
 /// Tên cột tiếng Anh, cùng thứ tự với `TEN_COT`.
@@ -44,7 +64,26 @@ const TEN_COT_EN: [&str; 7] = ["Name", "Date modified", "Type", "Size", "Date cr
 /// Column name in the current language.
 /// Tên cột theo ngôn ngữ hiện tại.
 fn ten_cot(ma: i32) -> &'static str {
+    if cot_shell::la_cot(ma) {
+        return cot_shell::ten_cot(ma);
+    }
     loi::ngon_ngu::tr(TEN_COT_EN[ma as usize], TEN_COT[ma as usize])
+}
+
+/// Number of column ids (own columns, then the Windows property columns).
+/// Số mã cột (cột riêng, rồi các cột thuộc tính Windows).
+const SO_MA_COT: usize = cot_shell::MA_DAU as usize + cot_shell::SO;
+
+/// A Windows property column is shown (the list then asks for those values).
+/// Đang hiện một cột thuộc tính Windows (danh sách khi đó hỏi các giá trị đó).
+pub fn co_cot_shell() -> bool {
+    voi(|tt| tt.cot.iter().any(|c| c.bat && cot_shell::la_cot(c.ma))).unwrap_or(false)
+}
+
+/// Column id that can be saved in the config (all but Name and Location).
+/// Mã cột lưu được trong cấu hình (mọi cột trừ Tên và Vị trí).
+fn ma_cot_hop_le(ma: i32) -> bool {
+    (1..=5).contains(&ma) || cot_shell::la_cot(ma)
 }
 
 /// "N items" (English singular / plural); `so` is the count already formatted.
@@ -57,21 +96,61 @@ pub fn n_muc(n: usize, so: &str) -> String {
     }
 }
 const COT_VI_TRI: i32 = 6;
+/// Pages: a number, right-aligned like Size.
+/// Số trang: là số, canh phải như Kích thước.
+const COT_SO_TRANG: i32 = cot_shell::MA_DAU + 6;
 
+/// One Details column in the shared config (order is display order).
 /// Một cột Chi tiết trong cấu hình chung (thứ tự là thứ tự hiện).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CotCauHinh {
     pub ma: i32,
     pub bat: bool,
+    /// Width the user dragged to (px); 0 means the Token default.
     /// Bề rộng người dùng đã kéo (px); 0 là mặc định của Token.
     pub rong: f32,
 }
 
-/// Cột mặc định: Ngày sửa đổi, Loại, Kích thước bật; Ngày tạo, Thuộc tính tắt.
-pub fn cot_mac_dinh() -> Vec<CotCauHinh> {
-    (1..=5).map(|ma| CotCauHinh { ma, bat: ma <= 3, rong: 0.0 }).collect()
+/// Moves column `tu` to the drop target `den` (column id × 2, + 1 = after it; id 0 = Name, so
+/// right after it means first). Returns whether the order changed.
+/// Dời cột `tu` tới đích thả `den` (mã cột × 2, + 1 = sau nó; mã 0 = Tên, nên ngay sau nó là đầu
+/// tiên). Trả về thứ tự có đổi không.
+pub fn doi_cho_theo_keo(cot: &mut Vec<CotCauHinh>, tu: i32, den: i32) -> bool {
+    if den < 0 || tu <= 0 {
+        return false;
+    }
+    let (ma_den, sau) = (den / 2, den % 2 == 1);
+    if ma_den == tu {
+        return false;
+    }
+    let Some(i) = cot.iter().position(|c| c.ma == tu) else { return false };
+    let truoc: Vec<i32> = cot.iter().map(|c| c.ma).collect();
+    let c = cot.remove(i);
+    let vi_tri = if ma_den == 0 {
+        0
+    } else {
+        match cot.iter().position(|c| c.ma == ma_den) {
+            Some(j) => j + usize::from(sau),
+            None => {
+                cot.insert(i, c);
+                return false;
+            }
+        }
+    };
+    cot.insert(vi_tri, c);
+    cot.iter().map(|c| c.ma).ne(truoc)
 }
 
+/// Default columns: Date modified, Type, Size on; Date created, Attributes and the Windows
+/// property columns off.
+/// Cột mặc định: Ngày sửa đổi, Loại, Kích thước bật; Ngày tạo, Thuộc tính và các cột thuộc
+/// tính Windows tắt.
+pub fn cot_mac_dinh() -> Vec<CotCauHinh> {
+    (1..SO_MA_COT as i32).filter(|ma| ma_cot_hop_le(*ma)).map(|ma| CotCauHinh { ma, bat: ma <= 3, rong: 0.0 }).collect()
+}
+
+/// Reads the column config (`ma:bat:rong,...`); any missing column is appended at the end in
+/// its default state, unknown or duplicate columns are dropped.
 /// Đọc cấu hình cột (`ma:bat:rong,...`); thiếu cột nào thì thêm vào cuối ở
 /// trạng thái mặc định, cột lạ hay trùng thì bỏ.
 pub fn doc_cot(chu: &str) -> Vec<CotCauHinh> {
@@ -80,7 +159,7 @@ pub fn doc_cot(chu: &str) -> Vec<CotCauHinh> {
         let mut p = phan.trim().split(':');
         let (Some(ma), Some(bat), rong) = (p.next(), p.next(), p.next()) else { continue };
         let Ok(ma) = ma.parse::<i32>() else { continue };
-        if !(1..=5).contains(&ma) || ra.iter().any(|c| c.ma == ma) {
+        if !ma_cot_hop_le(ma) || ra.iter().any(|c| c.ma == ma) {
             continue;
         }
         let rong = rong.and_then(|r| r.parse::<f32>().ok()).filter(|r| r.is_finite() && *r >= 0.0).unwrap_or(0.0);
@@ -98,6 +177,8 @@ pub fn ghi_cot(cot: &[CotCauHinh]) -> String {
     cot.iter().map(|c| format!("{}:{}:{}", c.ma, u8::from(c.bat), c.rong.round() as i32)).collect::<Vec<_>>().join(",")
 }
 
+/// Layout from Ctrl+Shift+digit: winit on Windows reports the shifted character of the key
+/// ("!" instead of "1"...), so accept both.
 /// Bố cục từ phím Ctrl+Shift+số: winit trên Windows báo chữ của phím kèm Shift
 /// ("!" thay cho "1"...), nên nhận cả hai.
 pub fn kieu_theo_chu_phim(chu: &str) -> Option<u8> {
@@ -115,6 +196,8 @@ pub fn kieu_theo_chu_phim(chu: &str) -> Option<u8> {
     xem::kieu_theo_phim(so)
 }
 
+/// Whether the key is a typeable character (for type-to-jump): one printable character,
+/// not a control key or a Slint special key (private area U+F700…).
 /// Phím có phải một chữ gõ được (cho gõ chữ để nhảy) không: một ký tự in được,
 /// không phải phím điều khiển hay phím đặc biệt của Slint (vùng riêng U+F700…).
 pub fn la_chu_go(chu: &str) -> bool {
@@ -129,14 +212,17 @@ struct TrangThaiXem {
     kieu_mac_dinh: u8,
     hien_an: bool,
     kho: KhoXem,
+    /// Pane (id) → folder and the view last applied / recorded.
     /// Ngăn (mã) → thư mục và kiểu xem đã áp / đã ghi lần trước.
     da_ap: HashMap<u64, (String, XemThuMuc)>,
+    /// Per left / right pane: grid column count, rows per column (List), width.
     /// Theo ngăn trái / phải: số cột lưới, số hàng mỗi cột (Danh sách), bề rộng.
     luoi: [(usize, usize, f32); 2],
     go: GoNhanh,
     cot: Vec<CotCauHinh>,
+    /// Default width per column id (read from Token).
     /// Bề rộng mặc định theo mã cột (đọc từ Token).
-    rong_mac_dinh: [f32; 7],
+    rong_mac_dinh: [f32; SO_MA_COT],
     rong_min: f32,
     rong_ten_min: f32,
     rong_toi_da: f32,
@@ -144,6 +230,7 @@ struct TrangThaiXem {
     rong_o_danh_dau: f32,
     o_danh_dau: bool,
     dong_mh: [Rc<VecModel<DongGD>>; 2],
+    /// Key of the built group rows (pane id, groups, column count) to avoid pointless rebuilds.
     /// Khoá của dòng nhóm đã dựng (mã ngăn, các nhóm, số cột) để không dựng lại vô ích.
     dong_khoa: [Option<(u64, Vec<NhomHien>, usize)>; 2],
     cot_mh: [Rc<VecModel<CotGD>>; 2],
@@ -162,11 +249,14 @@ fn voi<R>(viec: impl FnOnce(&mut TrangThaiXem) -> R) -> Option<R> {
     TT.with(|t| t.borrow_mut().as_mut().map(viec))
 }
 
+/// Whether file name extensions are shown (View ▸ Show ▸ File name extensions).
 /// Đuôi tên tệp đang hiện không (Xem ▸ Hiện ▸ Đuôi tên tệp).
 pub fn hien_duoi() -> bool {
     HIEN_DUOI.with(|h| h.get())
 }
 
+/// Whether Windows knows the file type of this extension (key `HKCR\.ext`), like
+/// "Hide extensions for known file types": unknown extensions are still shown.
 /// Windows có biết loại tệp của đuôi này không (khoá `HKCR\.đuôi`), như
 /// "Hide extensions for known file types": đuôi lạ vẫn hiện.
 pub fn duoi_biet(duoi: &str) -> bool {
@@ -183,6 +273,7 @@ fn doc_hkcr(duoi: &str) -> bool {
     use windows_sys::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CLASSES_ROOT, KEY_READ};
     let ten: Vec<u16> = format!(".{duoi}").encode_utf16().chain(std::iter::once(0)).collect();
     let mut khoa: HKEY = std::ptr::null_mut();
+    // SAFETY: the name is NUL-terminated; a key that opens is closed immediately.
     // SAFETY: tên kết thúc bằng 0; khoá mở được thì đóng ngay.
     unsafe {
         if RegOpenKeyExW(HKEY_CLASSES_ROOT, ten.as_ptr(), 0, KEY_READ, &mut khoa) == 0 {
@@ -214,10 +305,12 @@ fn luu_kho(kho: &KhoXem) {
     }
 }
 
+/// Reads the view settings and sets the models in the UI. Call before building the controller.
 /// Đọc cài đặt kiểu xem, đặt các mô hình vào giao diện. Gọi trước khi dựng bộ điều khiển.
 pub fn khoi_tao(ui: &CuaSo, cd: &cai_dat::CaiDat) {
     let gd = ui.global::<GD>();
     let token = ui.global::<Token>();
+    // Density no longer uses a shared "gon": Compact is a per-pane layout.
     // Mật độ không dùng "gon" chung nữa: Gọn là bố cục riêng của từng ngăn.
     token.set_gon(false);
     gd.set_hien_an(cd.hien_an);
@@ -242,6 +335,13 @@ pub fn khoi_tao(ui: &CuaSo, cd: &cai_dat::CaiDat) {
             token.get_rong_cot_ngay_tao(),
             token.get_rong_cot_thuoc_tinh(),
             token.get_rong_cot_vi_tri(),
+            token.get_rong_cot_tac_gia(),
+            token.get_rong_cot_tieu_de(),
+            token.get_rong_cot_the(),
+            token.get_rong_cot_kich_thuoc_anh(),
+            token.get_rong_cot_thoi_luong(),
+            token.get_rong_cot_ngay(),
+            token.get_rong_cot_so_trang(),
         ],
         rong_min: token.get_rong_cot_min(),
         rong_ten_min: token.get_rong_cot_ten_min(),
@@ -265,6 +365,7 @@ pub fn khoi_tao(ui: &CuaSo, cd: &cai_dat::CaiDat) {
     dung_cot_chon();
 }
 
+/// Resyncs after a change (lets Slint finish what it is doing before pushing state).
 /// Đồng bộ lại sau một thay đổi (để Slint xong việc đang làm rồi mới đẩy trạng thái).
 fn dong_bo_sau() {
     Timer::single_shot(Duration::ZERO, || {
@@ -274,11 +375,13 @@ fn dong_bo_sau() {
     });
 }
 
+/// Whether the active pane is Whole PC search results (a separate list with no view settings).
 /// Ngăn đang hoạt động có phải kết quả tìm cả máy (danh sách riêng, không có kiểu xem) không.
 fn o_tim_ca_may(bo: &BoDieuKhien) -> bool {
     tim_ca_may::dang_hien() && bo.trang_thai.borrow().tab_hien().hoat_dong == 0
 }
 
+/// Sets the layout for the active pane; this layout becomes the shared default.
 /// Đặt bố cục cho ngăn đang hoạt động; bố cục này thành mặc định chung.
 pub fn dat_kieu(bo: &BoDieuKhien, k: u8) {
     let k = k.min(kieu::SO_KIEU - 1);
@@ -290,11 +393,35 @@ pub fn dat_kieu(bo: &BoDieuKhien, k: u8) {
     });
     if doi == Some(true) {
         luu("kieu_xem", TEN_KIEU[k as usize]);
+        if let Some(ui) = bo.ui() {
+            ui.global::<GD>().set_kieu_mac_dinh(k as i32);
+        }
     }
     bo.dat_lai_hang_hd();
     bo.dong_bo();
 }
 
+/// Settings › Default layout: changes only the default for folders without a remembered view.
+/// Cài đặt › Bố cục mặc định: chỉ đổi mặc định cho thư mục chưa nhớ kiểu xem.
+pub fn dat_kieu_mac_dinh(k: u8) {
+    let k = k.min(kieu::SO_KIEU - 1);
+    voi(|tt| tt.kieu_mac_dinh = k);
+    luu("kieu_xem", TEN_KIEU[k as usize]);
+}
+
+/// Settings › Reset folder views: forgets every folder's remembered view (like Folder Options ›
+/// Reset Folders); open panes take the default layout.
+/// Cài đặt › Đặt lại kiểu xem thư mục: quên kiểu xem đã nhớ của mọi thư mục (như Folder Options ›
+/// Reset Folders); các ngăn đang mở theo bố cục mặc định.
+pub fn quen_kieu_xem() {
+    voi(|tt| {
+        tt.kho = KhoXem::moi(TRAN_KHO);
+        tt.da_ap.clear();
+        luu_kho(&tt.kho);
+    });
+}
+
+/// Ctrl + mouse wheel: one layout step larger (`to`) or smaller.
 /// Ctrl + lăn chuột: to lên (`to`) hay nhỏ đi một nấc bố cục.
 pub fn lan_ctrl(bo: &BoDieuKhien, to: bool) {
     if o_tim_ca_may(bo) {
@@ -307,6 +434,9 @@ pub fn lan_ctrl(bo: &BoDieuKhien, to: bool) {
     }
 }
 
+/// Applies the per-folder remembered view to a pane that just moved to another folder, records the
+/// view the user just changed, and syncs "Hidden items" for the visible panes. Called at the start
+/// of `dong_bo` (outside any state borrow).
 /// Áp kiểu xem nhớ theo thư mục cho ngăn vừa sang thư mục khác, ghi kiểu xem
 /// người dùng vừa đổi, và đồng bộ "Mục ẩn" cho các ngăn đang hiện. Gọi đầu
 /// `dong_bo` (ngoài mọi lần mượn trạng thái).
@@ -324,7 +454,10 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
             if ngan.hien_an() != hien_an {
                 doi[so] = true;
             }
-            if ngan.vi_tri_ao().is_some() || ngan.dang_o_tim() || ngan.duong_dan().as_os_str().is_empty() {
+            // The Gallery remembers its view like a folder (default: large thumbnails, newest first, by date).
+            // Thư viện ảnh nhớ kiểu xem như một thư mục (mặc định: hình lớn, mới nhất trước, theo ngày).
+            let thu_vien = ngan.vi_tri_ao() == Some(loi::ViTriAo::ThuVienAnh);
+            if (ngan.vi_tri_ao().is_some() && !thu_vien) || ngan.dang_o_tim() || ngan.duong_dan().as_os_str().is_empty() {
                 continue;
             }
             let khoa = xem::khoa_thu_muc(ngan.duong_dan());
@@ -341,7 +474,12 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
                     }
                 }
                 _ => {
-                    let x = voi(|tt| tt.kho.lay(ngan.duong_dan())).flatten().unwrap_or(XemThuMuc::mac_dinh(kieu_md));
+                    let mac_dinh = if thu_vien {
+                        XemThuMuc { kieu: kieu::LON, sap_xep: loi::SapXep { cot: loi::Cot::NgaySua, giam: true }, nhom: NhomTheo::NgaySua }
+                    } else {
+                        XemThuMuc::mac_dinh(kieu_md)
+                    };
+                    let x = voi(|tt| tt.kho.lay(ngan.duong_dan())).flatten().unwrap_or(mac_dinh);
                     ap.push((so, ngan.duong_dan().to_path_buf(), khoa, x, ngan.ma()));
                 }
             }
@@ -349,6 +487,7 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
         if luu_lai {
             voi(|tt| luu_kho(&tt.kho));
         }
+        // Drops closed panes from the applied table.
         // Bỏ ngăn đã đóng khỏi bảng đã áp.
         if voi(|tt| tt.da_ap.len() > 64) == Some(true) {
             let song = t.cac_ma_ngan();
@@ -380,6 +519,7 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
     }
 }
 
+/// Grid column count the UI reported for pane `so` (1 for row layouts).
 /// Số cột lưới giao diện đã báo cho ngăn `so` (1 với kiểu hàng).
 pub fn so_cot(so: usize) -> usize {
     voi(|tt| tt.luoi[so.min(1)].0.max(1)).unwrap_or(1)
@@ -404,6 +544,8 @@ fn dong_gd(ngan: &Ngan, so_cot: usize) -> Vec<DongGD> {
         .collect()
 }
 
+/// Details columns of a pane: enabled columns in the chosen order, plus Location
+/// after Name for search results; in a narrow pane trailing columns are dropped so Name has enough room.
 /// Các cột Chi tiết của một ngăn: cột đang bật theo thứ tự đã chọn, thêm Vị
 /// trí sau Tên khi là kết quả tìm; ngăn hẹp thì bỏ bớt cột cuối để Tên còn đủ chỗ.
 fn cot_cua_ngan(tt: &TrangThaiXem, la_tim: bool, rong_ngan: f32) -> Vec<CotGD> {
@@ -413,6 +555,7 @@ fn cot_cua_ngan(tt: &TrangThaiXem, la_tim: bool, rong_ngan: f32) -> Vec<CotGD> {
         ds.push((COT_VI_TRI, tt.rong_mac_dinh[COT_VI_TRI as usize]));
     }
     ds.extend(tt.cot.iter().filter(|c| c.bat).map(|c| (c.ma, rong_cot(c))));
+    // Fixed part of a row: margin, icon, spacing, scrollbar.
     // Phần cố định của một hàng: lề, biểu tượng, khoảng cách, thanh cuộn.
     let co_dinh = 72.0 + if tt.o_danh_dau { tt.rong_o_danh_dau } else { 0.0 };
     if rong_ngan > 0.0 {
@@ -427,7 +570,7 @@ fn cot_cua_ngan(tt: &TrangThaiXem, la_tim: bool, rong_ngan: f32) -> Vec<CotGD> {
         }
         ds.truncate(giu);
     }
-    ds.into_iter().map(|(ma, rong)| CotGD { ma, ten: ten_cot(ma).into(), rong, phai: ma == 3 }).collect()
+    ds.into_iter().map(|(ma, rong)| CotGD { ma, ten: ten_cot(ma).into(), rong, phai: ma == 3 || ma == COT_SO_TRANG }).collect()
 }
 
 /// Language changed: rebuild column names (Details header, column chooser) and group header rows.
@@ -452,19 +595,21 @@ fn dat_neu_khac<T: Clone + PartialEq + 'static>(mo_hinh: &VecModel<T>, moi: Vec<
     }
 }
 
+/// Rebuilds the columns of both panes (after resizing, showing / hiding, reordering).
 /// Dựng lại cột của hai ngăn (sau khi kéo bề rộng, bật / tắt, đổi chỗ).
 fn dung_cot(t: &TrangThai) {
     let hien_tim = tim_ca_may::dang_hien();
     let tab = t.tab_hien();
     voi(|tt| {
         for so in 0..2 {
-            let la_tim = (so == 0 && hien_tim) || tab.ngan[so].dang_o_tim();
+            let la_tim = (so == 0 && hien_tim) || tab.ngan[so].dang_o_tim() || tab.ngan[so].vi_tri_ao() == Some(loi::ViTriAo::ThungRac);
             let cot = cot_cua_ngan(tt, la_tim, tt.luoi[so].2);
             dat_neu_khac(&tt.cot_mh[so], cot);
         }
     });
 }
 
+/// Pushes the view part to the UI (inside `dieu_khien::dong_bo`).
 /// Đẩy phần kiểu xem sang giao diện (trong `dieu_khien::dong_bo`).
 pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
     let tab = t.tab_hien();
@@ -474,14 +619,17 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
     gd.set_nhom_theo(ngan_hd.nhom() as i32);
     let tim_hd = hien_tim && hd == 0;
     let mut can_hinh = false;
+    let mut rat_lon = false;
     voi(|tt| {
         for so in 0..2 {
             let ngan = &tab.ngan[so];
             let thay = so == 0 || tab.chia_doi;
             let tim = so == 0 && hien_tim;
-            if thay && !tim && ngan.vi_tri_ao().is_none() && !ngan.dang_o_tim() && (ngan.kieu_xem() == kieu::LON || ngan.kieu_xem() == kieu::VUA) {
+            if thay && !tim && matches!(ngan.vi_tri_ao(), None | Some(loi::ViTriAo::ThuVienAnh)) && !ngan.dang_o_tim() && !crate::hinh_xem::chi_bieu_tuong() && loi::xem::co_hinh(ngan.kieu_xem()) {
                 can_hinh = true;
+                rat_lon |= ngan.kieu_xem() == kieu::RAT_LON;
             }
+            // Group rows.
             // Dòng nhóm.
             let so_cot = tt.luoi[so].0.max(1);
             if !thay || tim || ngan.cac_nhom().is_empty() {
@@ -496,10 +644,12 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
                     tt.dong_khoa[so] = Some(khoa);
                 }
             }
+            // Details columns.
             // Cột Chi tiết.
-            let cot = cot_cua_ngan(tt, tim || ngan.dang_o_tim(), tt.luoi[so].2);
+            let cot = cot_cua_ngan(tt, tim || ngan.dang_o_tim() || ngan.vi_tri_ao() == Some(loi::ViTriAo::ThungRac), tt.luoi[so].2);
             dat_neu_khac(&tt.cot_mh[so], cot);
         }
+        // Arrow key step in the active pane.
         // Bước của phím mũi tên ở ngăn hoạt động.
         let (doc, ngang) = if tim_hd || ngan_hd.vi_tri_ao().is_some() || ngan_hd.dang_o_tim() {
             (1, 0)
@@ -516,9 +666,13 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
         gd.set_buoc_doc(doc);
         gd.set_buoc_ngang(ngang);
     });
+    // Grid images at the tile's real pixel size (sharp at 125 %, 150 %, 200 %).
+    // Hình lưới đúng số điểm ảnh thật của ô (nét ở 125 %, 150 %, 200 %).
+    hinh_xem::dat_co_luoi(hinh_xem::co_theo_ti_le(if rat_lon { 192.0 } else { 96.0 }, crate::bieu_tuong_tep::ti_le()));
     if can_hinh != hinh_xem::luoi() {
         hinh_xem::dat_luoi(can_hinh);
     }
+    // Auto-refresh: watch the real folders of the visible panes.
     // Tự làm mới: theo dõi thư mục thật của các ngăn đang hiện.
     let so_ngan = if tab.chia_doi { 2 } else { 1 };
     let muon: Vec<(u64, PathBuf)> = tab.ngan[..so_ngan]
@@ -529,6 +683,7 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
     theo_doi::cap_nhat(&muon);
 }
 
+/// "12 items", "5 of 12 items" when filtering, "N results" when searching.
 /// "12 mục", "5 trên 12 mục" khi đang lọc, "N kết quả" khi đang tìm.
 fn dem_muc(ngan: &Ngan) -> String {
     if ngan.dang_o_tim() {
@@ -550,6 +705,8 @@ fn dem_muc(ngan: &Ngan) -> String {
     }
 }
 
+/// "3 items selected  1.2 MB" (total size of the selected files; folders are not
+/// counted and not read into). Empty when nothing is selected, like File Explorer.
 /// "3 mục đã chọn  1,2 MB" (tổng kích thước các tệp đang chọn; thư mục không
 /// tính vào, không đọc vào trong). Không chọn gì thì rỗng, như File Explorer.
 pub fn chu_da_chon(so_chon: usize, cac: &[(bool, u64)]) -> String {
@@ -576,6 +733,7 @@ fn da_chon(ngan: &Ngan) -> String {
     chu_da_chon(ngan.so_chon(), &cac)
 }
 
+/// Status bar cells and the running task (its own pill) for the visible tab.
 /// Các ô của thanh trạng thái và việc đang chạy (viên thuốc riêng) của tab đang hiện.
 pub fn dong_trang_thai(t: &TrangThai) -> (Vec<SharedString>, String) {
     let tab = t.tab_hien();
@@ -606,6 +764,7 @@ pub fn dong_trang_thai(t: &TrangThai) -> (Vec<SharedString>, String) {
     (doan, viec)
 }
 
+/// Size-to-fit width of a column (estimated from the character count of the visible items).
 /// Bề rộng vừa nội dung của một cột (ước theo số ký tự của các mục đang hiện).
 fn rong_vua(tt: &TrangThaiXem, ngan: &Ngan, ma: i32) -> f32 {
     let mut dai = ten_cot(ma).chars().count() + 2;
@@ -617,6 +776,7 @@ fn rong_vua(tt: &TrangThaiXem, ngan: &Ngan, ma: i32) -> f32 {
             3 => dinh_dang::kich_thuoc_muc(m).chars().count(),
             4 => 16,
             5 => m.chu_thuoc_tinh().chars().count(),
+            ma if cot_shell::la_cot(ma) => cot_shell::da_co(&ngan.thu_muc_cua(m), m).map_or(0, |g| g[(ma - cot_shell::MA_DAU) as usize].chars().count()),
             _ => m.phu.as_ref().map_or(0, |p| p.vi_tri.chars().count()),
         };
         dai = dai.max(n);
@@ -624,10 +784,12 @@ fn rong_vua(tt: &TrangThaiXem, ngan: &Ngan, ma: i32) -> f32 {
     (dai as f32 * tt.rong_ky_tu + 16.0).clamp(tt.rong_min, tt.rong_toi_da)
 }
 
+/// Wires the UI callbacks. Called after `noi_day::noi` (replaces the old way of changing the view).
 /// Nối các lời gọi lại của giao diện. Gọi sau `noi_day::noi` (thay cách đổi kiểu xem cũ).
 pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     let gd = ui.global::<GD>();
 
+    // Re-list silently when a pane's folder changes on disk.
     // Liệt kê lại ngầm khi thư mục của một ngăn đổi trên đĩa.
     theo_doi::dat_khi_doi(std::sync::Arc::new(|ma| {
         let _ = slint::invoke_from_event_loop(move || lam_moi_ngan(ma));
@@ -727,6 +889,7 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         }
         let bay_gio = Instant::now();
         let Some(go) = voi(|tt| {
+            // Space is a character only in the middle of a typing sequence.
             // Phím cách chỉ là chữ khi đang giữa một chuỗi gõ.
             if chu.as_str() == " " && !tt.go.dang_go(bay_gio) {
                 return None;
@@ -788,6 +951,11 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         luu("cot_chi_tiet", &chu);
         dung_cot_chon();
         dung_cot(&b.trang_thai.borrow());
+        // A Windows property column: the rows already shown read their values again.
+        // Cột thuộc tính Windows: các hàng đang hiện đọc lại giá trị.
+        if cot_shell::la_cot(ma) {
+            b.dat_lai_hang();
+        }
     });
 
     let b = bo.clone();
@@ -801,6 +969,18 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
             }
             ghi_cot(&tt.cot)
         }) else {
+            return;
+        };
+        luu("cot_chi_tiet", &chu);
+        dung_cot_chon();
+        dung_cot(&b.trang_thai.borrow());
+    });
+
+    // Header dragged and dropped (`den` = column id × 2, + 1 = after it).
+    // Kéo thả tiêu đề cột (`den` = mã cột × 2, + 1 = sau nó).
+    let b = bo.clone();
+    gd.on_tha_cot(move |tu, den| {
+        let Some(chu) = voi(|tt| doi_cho_theo_keo(&mut tt.cot, tu, den).then(|| ghi_cot(&tt.cot))).flatten() else {
             return;
         };
         luu("cot_chi_tiet", &chu);
@@ -835,6 +1015,9 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     cai_ctrl_lan(ui, bo);
 }
 
+/// Ctrl + mouse wheel changes the layout step. Slint does not deliver the Ctrl key with wheel
+/// events to the list (Flickable swallows them first), so catch it at the winit level: the app's
+/// only window event filter lives here (the `tu_do` measuring mode replaces it with its own filter).
 /// Ctrl + lăn chuột đổi nấc bố cục. Slint không báo phím Ctrl kèm sự kiện lăn
 /// tới được danh sách (Flickable nuốt trước), nên bắt ở tầng winit: lọc sự kiện
 /// cửa sổ duy nhất của ứng dụng nằm ở đây (chế độ đo `tu_do` thay bằng lọc riêng).
@@ -849,6 +1032,15 @@ fn cai_ctrl_lan(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         }
         WindowEvent::Focused(false) => {
             voi(|tt| tt.ctrl = false);
+            EventResult::Propagate
+        }
+        // Moved to a monitor with another DPI: large icons are rebuilt at the new pixel size.
+        // Sang màn hình DPI khác: biểu tượng lớn dựng lại theo số điểm ảnh mới.
+        WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+            crate::bieu_tuong_tep::dat_ti_le(*scale_factor as f32);
+            // Rows ask their icons again and the grid picks its thumbnail size for the new scale.
+            // Các hàng hỏi lại biểu tượng và lưới chọn cỡ hình thu nhỏ theo hệ số mới.
+            crate::hinh_xem::goi_ve(false);
             EventResult::Propagate
         }
         WindowEvent::MouseWheel { delta, .. } if voi(|tt| tt.ctrl) == Some(true) => {
@@ -874,6 +1066,8 @@ fn cai_ctrl_lan(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     });
 }
 
+/// The folder of pane `ma` just changed on disk: re-list silently (keeping selection
+/// and scroll position). If a rename is in progress in the list, wait until it finishes.
 /// Thư mục của ngăn `ma` vừa đổi trên đĩa: liệt kê lại ngầm (giữ vùng chọn,
 /// chỗ cuộn). Đang đổi tên trong danh sách thì chờ đổi tên xong.
 fn lam_moi_ngan(ma: u64) {
@@ -898,15 +1092,43 @@ mod kiem_thu {
     use super::*;
 
     #[test]
+    fn keo_tieu_de_doi_cho_cot() {
+        let thu_tu = |c: &[CotCauHinh]| c.iter().map(|c| c.ma).collect::<Vec<_>>();
+        let mut cot = cot_mac_dinh();
+        let dau = thu_tu(&cot);
+        // Last column dropped right after Name: becomes first.
+        // Cột cuối thả ngay sau Tên: thành đầu tiên.
+        let cuoi = *dau.last().unwrap();
+        assert!(doi_cho_theo_keo(&mut cot, cuoi, 1));
+        assert_eq!(thu_tu(&cot)[0], cuoi);
+        // First dropped after the second: they swap.
+        // Cột đầu thả sau cột thứ hai: đổi chỗ nhau.
+        let (a, b) = (cot[0].ma, cot[1].ma);
+        assert!(doi_cho_theo_keo(&mut cot, a, b * 2 + 1));
+        assert_eq!(&thu_tu(&cot)[..2], &[b, a]);
+        // Dropped on itself, on nothing, or dragging Name: no change.
+        // Thả lên chính nó, không có đích, hay kéo cột Tên: không đổi.
+        let truoc = thu_tu(&cot);
+        assert!(!doi_cho_theo_keo(&mut cot, a, a * 2));
+        assert!(!doi_cho_theo_keo(&mut cot, a, -1));
+        assert!(!doi_cho_theo_keo(&mut cot, 0, b * 2));
+        assert!(!doi_cho_theo_keo(&mut cot, a, 99 * 2));
+        assert_eq!(thu_tu(&cot), truoc);
+    }
+
+    #[test]
     fn cau_hinh_cot_doc_ghi() {
         let md = cot_mac_dinh();
         assert_eq!(md.iter().filter(|c| c.bat).map(|c| c.ma).collect::<Vec<_>>(), vec![1, 2, 3]);
         assert_eq!(doc_cot(&ghi_cot(&md)), md);
+        // Reorder, enable Attributes, widen Type; missing columns appended at the end, unknown / duplicate ones dropped.
         // Đổi chỗ, bật Thuộc tính, kéo rộng Loại; cột thiếu thêm vào cuối, cột lạ / trùng bỏ.
-        let c = doc_cot("2:1:180,5:1:0,1:0:0,9:1:0,2:0:50");
-        assert_eq!(c.iter().map(|c| c.ma).collect::<Vec<_>>(), vec![2, 5, 1, 3, 4]);
+        let c = doc_cot("2:1:180,5:1:0,1:0:0,99:1:0,6:1:0,2:0:50,9:1:0");
+        assert_eq!(c.iter().map(|c| c.ma).collect::<Vec<_>>(), vec![2, 5, 1, 9, 3, 4, 7, 8, 10, 11, 12, 13]);
         assert_eq!(c[0], CotCauHinh { ma: 2, bat: true, rong: 180.0 });
-        assert!(c[1].bat && !c[2].bat && c[3].bat && !c[4].bat);
+        // 5 on, 1 off, 9 (Tags) on, then the missing ones in their default state: 3 on, 4 and 7… off.
+        // 5 bật, 1 tắt, 9 (Thẻ) bật, rồi các cột thiếu ở trạng thái mặc định: 3 bật, 4 và 7… tắt.
+        assert_eq!(c.iter().map(|c| c.bat).collect::<Vec<_>>(), vec![true, true, false, true, true, false, false, false, false, false, false, false]);
         assert_eq!(doc_cot("hỏng"), md);
     }
 
@@ -925,6 +1147,7 @@ mod kiem_thu {
     fn chu_thanh_trang_thai_da_chon() {
         loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
         assert_eq!(chu_da_chon(0, &[]), "");
+        // Folders do not count toward size; with only folders, no size is shown.
         // Thư mục không tính kích thước; chỉ có thư mục thì không ghi kích thước.
         assert_eq!(chu_da_chon(1, &[(true, 0)]), "1 mục đã chọn");
         let co = chu_da_chon(3, &[(false, 1024 * 1024), (false, 1024 * 1024), (true, 999)]);

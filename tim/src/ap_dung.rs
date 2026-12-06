@@ -1,7 +1,13 @@
+//! Apply the result of re-listing one folder to the tree (pure data, no system
+//! calls, so it can be tested with fake listings). Takes `so_khop` and the tail
+//! of `cap_nhat` from the phase-1 measurement code.
 //! Áp kết quả liệt kê lại một thư mục lên cây (thuần dữ liệu, không gọi hệ
 //! thống, nên kiểm thử được bằng danh sách giả). Lấy lại `so_khop` và phần
 //! cuối của `cap_nhat` trong mã đo pha 1.
 //!
+//! Order of use: call `so_khop` for each re-listed folder; list the new folders
+//! in `NguCanh::cho` and call `so_khop` again, repeating until none remain;
+//! finally call `ket_thuc` to handle folders that were moved, renamed or truly gone.
 //! Thứ tự dùng: gọi `so_khop` cho từng thư mục đã liệt kê lại; liệt kê các
 //! thư mục mới trong `NguCanh::cho` rồi lại `so_khop`, lặp tới khi hết; cuối
 //! cùng gọi `ket_thuc` để xử lý thư mục đổi chỗ, đổi tên hay mất hẳn.
@@ -14,10 +20,13 @@ use crate::liet_ke::LietKe;
 
 #[derive(Default)]
 pub struct NguCanh {
+    /// (entry, folder) that disappeared from its parent, pending the final step (may just be a move).
     /// (mục, thư mục) biến mất khỏi thư mục cha, chờ xử lý cuối (có thể chỉ là đổi chỗ).
     xoa_tm: Vec<(u32, u32)>,
+    /// (known folder, new parent, new name, is link): folder moved or renamed.
     /// (thư mục đã biết, cha mới, tên mới, là liên kết): thư mục đổi chỗ hoặc đổi tên.
     chuyen: Vec<(u32, u32, Vec<u8>, bool)>,
+    /// New folders waiting to be listed: (folder index, file ID).
     /// Thư mục mới, chờ liệt kê vào trong: (số thứ tự thư mục, mã tệp).
     pub cho: Vec<(u32, u64)>,
     pub so_them: u64,
@@ -25,6 +34,8 @@ pub struct NguCanh {
     pub so_chuyen: u64,
 }
 
+/// Compare the old child list of folder `d` with the new listing `lk` and fix the tree.
+/// `co_ma` = true when file IDs are available (NTFS): detects moved folders to keep their subtree.
 /// So danh sách mục con cũ của thư mục `d` với kết quả liệt kê mới `lk`, sửa cây.
 /// `co_ma` = true khi có mã tệp (NTFS): nhận ra thư mục đổi chỗ để giữ nguyên nhánh.
 pub fn so_khop(c: &mut Cay, d: u32, lk: &LietKe, co_ma: bool, nc: &mut NguCanh) {
@@ -87,6 +98,8 @@ pub fn so_khop(c: &mut Cay, d: u32, lk: &LietKe, co_ma: bool, nc: &mut NguCanh) 
     }
 }
 
+/// Final step: a moved or renamed folder keeps its subtree; a folder that is truly
+/// gone has its whole subtree removed.
 /// Bước cuối: thư mục đổi chỗ hoặc đổi tên thì giữ nguyên nhánh; thư mục mất
 /// hẳn thì bỏ cả nhánh.
 pub fn ket_thuc(c: &mut Cay, nc: &mut NguCanh) {

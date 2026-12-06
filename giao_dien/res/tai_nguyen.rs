@@ -1,3 +1,10 @@
+// Hand-built .res resource file (Windows binary format), passed straight to
+// the MSVC linker (link.exe accepts .res files). No rc.exe needed, no extra
+// crate. Shared by the build.rs of giao_dien (quanlytep.exe) and bo_cai
+// (the installer) via `include!`.
+//
+// Contents: the images of the .ico file (RT_ICON 1..n), the icon group (RT_GROUP_ICON 1),
+// version info (RT_VERSION 1), and the manifest (RT_MANIFEST 1) if present.
 // Tệp tài nguyên .res (định dạng nhị phân của Windows) dựng bằng tay, đưa
 // thẳng cho trình liên kết MSVC (link.exe nhận tệp .res). Không cần rc.exe,
 // không thêm crate nào. Dùng chung cho build.rs của giao_dien (quanlytep.exe)
@@ -10,6 +17,7 @@ const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
 const RT_VERSION: u16 = 16;
 const RT_MANIFEST: u16 = 24;
+/// Vietnamese.
 /// Tiếng Việt.
 const NGON_NGU: u16 = 0x042A;
 
@@ -25,6 +33,7 @@ fn dem4(v: &mut Vec<u8>) {
     }
 }
 
+/// One resource entry (type and name are numbers).
 /// Một mục tài nguyên (loại và tên là số).
 fn muc(ra: &mut Vec<u8>, loai: u16, ten: u16, ngon_ngu: u16, du_lieu: &[u8]) {
     u32le(ra, du_lieu.len() as u32);
@@ -42,10 +51,13 @@ fn muc(ra: &mut Vec<u8>, loai: u16, ten: u16, ngon_ngu: u16, du_lieu: &[u8]) {
     dem4(ra);
 }
 
+/// A .res file from an .ico file, the version strings (key, value), a version in
+/// "a.b.c" form, and a manifest (if any).
 /// Tệp .res từ tệp .ico, các chuỗi phiên bản (khoá, giá trị), phiên bản dạng
 /// "a.b.c", và manifest (nếu có).
 fn tai_nguyen(ico: &[u8], chuoi_phien_ban: &[(&str, &str)], ban: &str, manifest: Option<&str>) -> Vec<u8> {
     let mut ra = Vec::new();
+    // Empty entry at the start of the file, marking a 32-bit .res file.
     // Mục rỗng đầu tệp, đánh dấu tệp .res 32 bit.
     ra.extend_from_slice(&[0, 0, 0, 0, 0x20, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0]);
     ra.extend_from_slice(&[0u8; 16]);
@@ -61,12 +73,13 @@ fn tai_nguyen(ico: &[u8], chuoi_phien_ban: &[(&str, &str)], ban: &str, manifest:
         let vt = u32::from_le_bytes([m[12], m[13], m[14], m[15]]) as usize;
         let id = (i + 1) as u16;
         muc(&mut ra, RT_ICON, id, NGON_NGU, &ico[vt..vt + dai]);
-        nhom.extend_from_slice(&m[..12]); // rộng, cao, số màu, dự trữ, mặt phẳng, bit, cỡ
+        nhom.extend_from_slice(&m[..12]); // width, height, color count, reserved, planes, bit count, size / rộng, cao, số màu, dự trữ, mặt phẳng, bit, cỡ
         u16le(&mut nhom, id);
     }
     muc(&mut ra, RT_GROUP_ICON, 1, NGON_NGU, &nhom);
     muc(&mut ra, RT_VERSION, 1, NGON_NGU, &phien_ban(ban, chuoi_phien_ban));
     if let Some(m) = manifest {
+        // Neutral language, as rc.exe writes the manifest; ID 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID.
         // Ngôn ngữ trung tính như rc.exe ghi manifest; ID 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID.
         muc(&mut ra, RT_MANIFEST, 1, 0, m.as_bytes());
     }
@@ -81,6 +94,7 @@ fn utf16z(s: &str) -> Vec<u8> {
     v
 }
 
+/// One VS_VERSIONINFO block: wLength, wValueLength, wType, key, value, child blocks.
 /// Một khối của VS_VERSIONINFO: wLength, wValueLength, wType, khoá, giá trị, các khối con.
 fn khoi(khoa: &str, gia_tri: &[u8], do_dai_gia_tri: u16, kieu: u16, con: &[Vec<u8>]) -> Vec<u8> {
     let mut v = vec![0, 0];

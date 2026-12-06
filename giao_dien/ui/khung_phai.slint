@@ -1,3 +1,10 @@
+// Right-hand pane 320 wide (440 in the Agent section): merges "Preview" and "Agent" into one,
+// switched by a segmented control at the top of the pane.
+//
+// The pane never asks to be taller than the space available: the content sits in a Flickable
+// exactly as tall as the pane; in a short window (Full access confirmation card open…) the content
+// keeps its minimum height and scrolls with the wheel, and the status bar always stays.
+// When scrolling is needed, the pane sticks to the bottom (input box, confirmation card at the bottom) on every resize.
 // Khung bên phải rộng 320 (440 khi ở mục Agent): gộp "Xem trước" và "Agent" làm một, đổi bằng
 // phân đoạn ở đầu khung.
 //
@@ -14,7 +21,22 @@ import { KhungXemTruoc } from "khung_xem_truoc.slint";
 import { KhungAgent } from "khung_agent.slint";
 
 export component KhungPhai inherits Rectangle {
-    width: GD.muc_khung_phai == 1 ? Token.rong_khung_agent : Token.rong_khung_phai;
+    // Narrow window: floats over the list as a sheet with a shadow.
+    // Cửa sổ hẹp: nổi trên danh sách thành tấm có bóng.
+    in property <bool> dang_noi: false;
+    in property <length> rong_toi_da: 100000px;
+    // Width dragged by the user, per section (ui/cua_so.slint).
+    // Bề rộng người dùng kéo, theo từng mục (ui/cua_so.slint).
+    width: min(root.rong_toi_da, GD.muc_khung_phai == 1 ? GD.rong_khung_agent : GD.rong_khung_phai);
+    border-radius: root.dang_noi ? Token.bo_tam : 0px;
+    background: root.dang_noi ? Token.mat : Token.trong;
+    border-width: root.dang_noi ? Token.net : 0px;
+    border-color: Token.vien;
+    drop-shadow-color: root.dang_noi ? Token.bong : Token.trong;
+    drop-shadow-offset-y: Token.bong_y;
+    drop-shadow-blur: Token.bong_mo;
+    clip: root.dang_noi;
+    // Full access confirmation card just opened while the pane must scroll: scroll to the bottom to show the card.
     // Thẻ xác nhận Toàn quyền vừa mở mà khung đang phải cuộn: cuộn xuống đáy để thấy thẻ.
     property <bool> hoi_toan_quyen: AG.hoi_toan_quyen;
     changed hoi_toan_quyen => {
@@ -24,6 +46,7 @@ export component KhungPhai inherits Rectangle {
         function ve_day() {
             self.content-y = min(0px, self.height - self.content-height);
         }
+        // Wheel only (no mouse dragging, so drag-selecting text in the pane still works).
         // Chỉ con lăn (không kéo bằng chuột, để kéo bôi chữ trong khung vẫn chạy).
         interactive: false;
         content-width: self.width;

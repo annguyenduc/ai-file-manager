@@ -1,3 +1,4 @@
+//! `KhoXemTruoc`: open the store, build the thread pools, fetch directly from the store, request background creation.
 //! `KhoXemTruoc`: mở kho, dựng các bể luồng, lấy ngay từ kho, xin tạo ở nền.
 use crate::cau_hinh::CauHinh;
 use crate::ghi::{LenhGhi, LuongGhi};
@@ -14,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// Error when opening the store.
 /// Lỗi khi mở kho.
 #[derive(Debug, Clone)]
 pub struct LoiKho(pub String);
@@ -30,21 +32,29 @@ fn loi<E: std::fmt::Display>(e: E) -> LoiKho {
     LoiKho(e.to_string())
 }
 
+/// Store statistics.
 /// Số liệu của kho.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ThongKeKho {
+    /// Number of rows with an image.
     /// Số dòng có hình.
     pub so_hinh: u64,
+    /// Number of rows remembering "no image".
     /// Số dòng ghi nhớ "không có hình".
     pub so_khong_hinh: u64,
+    /// Used space (compared with the limit).
     /// Dung lượng đang dùng (so với giới hạn).
     pub byte_dung: u64,
+    /// Size on disk: the store file plus the -wal file.
     /// Kích thước trên đĩa: tệp kho cộng tệp -wal.
     pub byte_tep: u64,
+    /// Number of failed writes or cleanups since opening (images of a failed batch will be recreated next time).
     /// Số lần ghi hoặc dọn bị lỗi từ lúc mở (lô lỗi thì hình sẽ được tạo lại lần sau).
     pub so_loi_ghi: u64,
 }
 
+/// Thumbnail store. Create one for the whole app; every function takes `&self` and can be called from many threads.
+/// Closing (drop) discards pending jobs, waits for in-progress jobs, finishes writing, then returns.
 /// Kho hình thu nhỏ. Tạo một cái cho cả ứng dụng; mọi hàm nhận `&self` và gọi được từ nhiều luồng.
 /// Đóng (drop) thì bỏ việc đang chờ, đợi việc đang làm xong, ghi nốt rồi mới trả về.
 pub struct KhoXemTruoc {
@@ -60,6 +70,7 @@ pub struct KhoXemTruoc {
 }
 
 impl KhoXemTruoc {
+    /// Open the store, with results delivered through a channel. Each `HinhXong` is one file at one size.
     /// Mở kho, kết quả trả qua kênh. Mỗi `HinhXong` là một tệp ở một cỡ.
     pub fn mo(cau_hinh: CauHinh) -> Result<(KhoXemTruoc, Receiver<HinhXong>), LoiKho> {
         let (gui, nhan) = channel();
@@ -69,6 +80,8 @@ impl KhoXemTruoc {
         Ok((kho, nhan))
     }
 
+    /// Open the store, with results delivered through a callback. The callback runs on a background thread (not the UI thread);
+    /// with slint, hand over via `slint::invoke_from_event_loop`. The callback must be fast.
     /// Mở kho, kết quả trả qua hàm gọi lại. Hàm chạy trên luồng nền (không phải luồng giao diện);
     /// với slint thì chuyển về bằng `slint::invoke_from_event_loop`. Hàm phải nhanh.
     pub fn mo_voi_ham<F>(cau_hinh: CauHinh, ham: F) -> Result<KhoXemTruoc, LoiKho>
@@ -157,6 +170,8 @@ impl KhoXemTruoc {
         }
     }
 
+    /// Only read the store, never create. Returns the result if the store has it and the modified date (seconds since 1970,
+    /// like `loi::MucTep::ngay_sua`) and size still match; on `None` call `yeu_cau`.
     /// Chỉ đọc kho, không tạo. Trả kết quả nếu kho có và ngày sửa (giây từ 1970,
     /// như `loi::MucTep::ngay_sua`) cùng kích thước còn khớp; `None` thì gọi `yeu_cau`.
     pub fn lay_ngay(&self, duong_dan: &Path, ngay_sua: i64, kich_thuoc: u64, co: u32) -> Option<KetQuaHinh> {
@@ -170,6 +185,8 @@ impl KhoXemTruoc {
         Some(kq)
     }
 
+    /// Like `lay_ngay` for many files at once: reads the store sequentially, decompresses in parallel.
+    /// Each element is (path, modified date, size).
     /// Như `lay_ngay` cho nhiều tệp một lần: đọc kho tuần tự, giải nén song song.
     /// Mỗi phần tử là (đường dẫn, ngày sửa, kích thước).
     pub fn lay_ngay_nhieu(&self, ds: &[(PathBuf, i64, u64)], co: u32) -> Vec<Option<KetQuaHinh>> {
@@ -198,6 +215,9 @@ impl KhoXemTruoc {
         ra
     }
 
+    /// Queue thumbnail creation at size `co` (long side; 96 and 256 are the main sizes).
+    /// Results arrive via the channel/callback, one `HinhXong` per file, including "no image".
+    /// Files with a valid image in the store are answered straight from the store (source `Kho`).
     /// Đưa vào hàng chờ tạo hình ở cỡ `co` (cạnh dài; 96 và 256 là cỡ chính).
     /// Kết quả về qua kênh/hàm gọi lại, mỗi tệp một `HinhXong`, kể cả "không có hình".
     /// Tệp đã có hình đúng trong kho thì trả ngay từ kho (nguồn `Kho`).
@@ -224,26 +244,31 @@ impl KhoXemTruoc {
         lo
     }
 
+    /// Drop the pending jobs of a batch (in-progress jobs still finish and still return results).
     /// Bỏ các việc còn chờ của một lô (việc đang làm vẫn xong và vẫn trả kết quả).
     pub fn huy(&self, lo: MaLo) {
         self.chung().hang.huy(lo);
     }
 
+    /// Drop every pending job of batches older than `lo` (e.g. when switching directories).
     /// Bỏ mọi việc còn chờ của các lô cũ hơn `lo` (ví dụ khi chuyển thư mục).
     pub fn huy_truoc(&self, lo: MaLo) {
         self.chung().hang.huy_truoc(lo);
     }
 
+    /// Demote batches older than `lo` to the Background priority (e.g. when scrolling past: still done, but later).
     /// Hạ các lô cũ hơn `lo` xuống mức Nền (ví dụ khi cuộn qua: vẫn làm, nhưng sau).
     pub fn ha_uu_tien_truoc(&self, lo: MaLo) {
         self.chung().hang.ha_uu_tien_truoc(lo);
     }
 
+    /// (pending job count, in-progress job count).
     /// (số việc đang chờ, số việc đang làm).
     pub fn so_viec(&self) -> (usize, usize) {
         self.chung().hang.so_viec()
     }
 
+    /// Wait until no jobs remain and every image is written to the store. Returns false if `toi_da` is exceeded.
     /// Đợi tới khi hết việc và mọi hình đã ghi xuống kho. Trả false nếu quá `toi_da`.
     pub fn cho_ranh(&self, toi_da: Duration) -> bool {
         let t0 = Instant::now();
@@ -253,6 +278,7 @@ impl KhoXemTruoc {
         self.gui_va_cho(LenhGhi::Day, toi_da.saturating_sub(t0.elapsed()))
     }
 
+    /// Finish writing, clean up per the limit and reclaim all free space now (without waiting for idle).
     /// Ghi nốt, dọn theo giới hạn và thu hồi hết chỗ trống ngay (không đợi lúc rảnh).
     pub fn don_ngay(&self) {
         self.gui_va_cho(LenhGhi::DonNgay, Duration::from_secs(600));
@@ -266,6 +292,7 @@ impl KhoXemTruoc {
         }
     }
 
+    /// Store statistics.
     /// Số liệu kho.
     pub fn thong_ke(&self) -> ThongKeKho {
         let mut tk = ThongKeKho { so_loi_ghi: self.so_loi_ghi.load(Ordering::Relaxed), ..Default::default() };
@@ -289,11 +316,13 @@ impl KhoXemTruoc {
         tk
     }
 
+    /// Path of the store file in use.
     /// Đường dẫn tệp kho đang dùng.
     pub fn duong_dan_kho(&self) -> &Path {
         &self.duong_kho
     }
 
+    /// Send a raw write command (tests only).
     /// Gửi lệnh ghi thô (chỉ dùng trong kiểm thử).
     #[cfg(test)]
     pub(crate) fn gui_ghi(&self, l: LenhGhi) {
@@ -310,7 +339,7 @@ impl Drop for KhoXemTruoc {
             let _ = t.join();
         }
         self.chung = None;
-        self.ghi = None; // bên gửi cuối cùng: luồng ghi ghi nốt rồi thoát
+        self.ghi = None; // last sender: the writer thread finishes writing, then exits / bên gửi cuối cùng: luồng ghi ghi nốt rồi thoát
         self.doc.lock().unwrap().clear();
         if let Some(t) = self.luong_ghi.take() {
             let _ = t.join();

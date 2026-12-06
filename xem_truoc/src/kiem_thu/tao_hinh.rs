@@ -1,3 +1,4 @@
+//! Thumbnail creation by type: JPEG (with/without EXIF), PNG (transparent, EXIF), PDF, types without an image.
 //! Tạo hình theo loại: JPEG (có/không EXIF), PNG (trong suốt, EXIF), PDF, loại không có hình.
 use super::mau::*;
 use crate::{Hinh, KetQuaHinh, KhoXemTruoc, Nguon, UuTien};
@@ -32,6 +33,7 @@ fn jpeg_khong_exif_hai_co() {
 #[test]
 fn jpeg_exif_xoay() {
     let d = thu_muc("jpeg_exif");
+    // (orientation, width, height, colour at the top or left after rotation)
     // (hướng, rộng, cao, màu ở trên cùng hoặc bên trái sau khi xoay)
     let ca = [(6u16, 400u32, 200u32), (8, 400, 200), (3, 400, 200), (6, 2400, 1200)];
     let tep: Vec<_> = ca
@@ -51,6 +53,7 @@ fn jpeg_exif_xoay() {
         let h = hinh(&x.ket_qua);
         match hg {
             6 => {
+                // Rotate 90 degrees clockwise: the left (red) half goes to the top.
                 // Xoay 90 độ chiều kim đồng hồ: nửa trái (đỏ) lên trên.
                 assert_eq!((h.rong, h.cao), (128, 256));
                 assert!(gan(h.diem(64, 4), DO) && gan(h.diem(64, 251), LAM));
@@ -87,6 +90,7 @@ fn png_trong_suot_va_exif() {
     assert_eq!((hb.rong, hb.cao), (128, 256));
     assert!(gan(hb.diem(64, 4), DO) && gan(hb.diem(64, 251), LAM));
 
+    // Fetched back from the store: PNG keeps alpha.
     // Lấy lại từ kho: PNG lưu được alpha.
     assert!(kho.cho_ranh(Duration::from_secs(30)));
     let (n, k) = thuoc_tinh(&a);
@@ -109,6 +113,8 @@ fn pdf_trang_dau() {
     assert!(gan(h.diem(220, 64), [255, 255, 255, 255]), "phải trắng: {:?}", h.diem(220, 64));
 }
 
+/// File locked (opened without sharing): the result is a transient error, the store does NOT
+/// remember "no image"; after unlocking, requesting again creates it as usual.
 /// Tệp đang bị khoá (mở không chia sẻ): kết quả là lỗi nhất thời, kho KHÔNG
 /// ghi nhớ "không có hình"; mở khoá rồi xin lại thì tạo được như thường.
 #[test]
@@ -133,6 +139,7 @@ fn tep_bi_khoa_khong_ghi_nho_khong_co_hinh() {
         let (n, k) = thuoc_tinh(p);
         assert_eq!(kho.lay_ngay(p, n, k, 96), None, "lỗi nhất thời không được ghi vào kho: {p:?}");
     }
+    // Unlocked: the image has a thumbnail, only the unknown file is remembered as "no image".
     // Đã mở khoá: ảnh có hình, tệp lạ mới được ghi nhớ "không có hình".
     kho.yeu_cau([&anh, &la], 96, UuTien::Cao);
     let mut kq = nhan_du(&rx, 2);
@@ -163,10 +170,62 @@ fn khong_co_hinh_duoc_ghi_nho() {
     assert!(kho.cho_ranh(Duration::from_secs(30)));
     let (n, k) = thuoc_tinh(&p);
     assert_eq!(kho.lay_ngay(&p, n, k, 96), Some(KetQuaHinh::KhongCoHinh));
+    // Asking again: answered from the store, Windows is not asked again.
     // Hỏi lại: trả từ kho, không hỏi Windows nữa.
     kho.yeu_cau([&p], 96, UuTien::Cao);
     assert_eq!(nhan_du(&rx, 1)[0].nguon, Nguon::Kho);
+    // Directories and nonexistent files: not created.
     // Thư mục và tệp không tồn tại: không tạo.
     kho.yeu_cau([d.clone(), d.join("khong_ton_tai.jpg")], 96, UuTien::Cao);
     assert!(nhan_du(&rx, 2).iter().all(|x| x.nguon == Nguon::KhongTao));
+}
+
+/// Every common PNG pixel layout (RGB 8 bit as AI tools save, 16 bit, grey, palette, large
+/// enough for the WIC pre-shrink): colours come out right, red on the left, blue on the right.
+/// Mọi kiểu điểm ảnh PNG thường gặp (RGB 8 bit như công cụ AI lưu, 16 bit, xám, bảng màu, đủ lớn
+/// để WIC thu sơ bộ): màu ra đúng, đỏ bên trái, lam bên phải.
+#[test]
+fn png_moi_kieu_diem_anh_dung_mau() {
+    let d = thu_muc("png_kieu");
+    let kieu: [(&str, png::ColorType, png::BitDepth); 4] = [
+        ("rgb8", png::ColorType::Rgb, png::BitDepth::Eight),
+        ("rgb16", png::ColorType::Rgb, png::BitDepth::Sixteen),
+        ("rgba16", png::ColorType::Rgba, png::BitDepth::Sixteen),
+        ("bang_mau", png::ColorType::Indexed, png::BitDepth::Eight),
+    ];
+    let mut tep = Vec::new();
+    // Small, and large (more than 4× the 256 size: goes through the WIC scaler).
+    // Nhỏ, và lớn (hơn 4 lần cỡ 256: đi qua bộ thu của WIC).
+    for ((ten, mau, sau), (w, h)) in kieu.iter().flat_map(|k| [(*k, (300u32, 150u32)), (*k, (2400, 1200))]) {
+        let rgba = hai_nua(w, h, DO, LAM);
+        let du: Vec<u8> = match (mau, sau) {
+            (png::ColorType::Indexed, _) => rgba.chunks_exact(4).map(|p| if p[0] > 0 { 0 } else { 1 }).collect(),
+            (png::ColorType::Rgb, png::BitDepth::Eight) => rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(),
+            (png::ColorType::Rgb, _) => rgba.chunks_exact(4).flat_map(|p| [p[0], p[0], p[1], p[1], p[2], p[2]]).collect(),
+            _ => rgba.iter().flat_map(|b| [*b, *b]).collect(),
+        };
+        let mut ra = Vec::new();
+        {
+            let mut may = png::Encoder::new(&mut ra, w, h);
+            may.set_color(mau);
+            may.set_depth(sau);
+            if mau == png::ColorType::Indexed {
+                may.set_palette(vec![255, 0, 0, 0, 0, 255]);
+            }
+            let mut viet = may.write_header().unwrap();
+            viet.write_image_data(&du).unwrap();
+            viet.finish().unwrap();
+        }
+        let p = d.join(format!("{ten}_{w}.png"));
+        std::fs::write(&p, ra).unwrap();
+        tep.push(p);
+    }
+    let (kho, rx) = KhoXemTruoc::mo(cau_hinh(&kho("png_kieu"))).unwrap();
+    kho.yeu_cau(&tep, 96, UuTien::Cao);
+    kho.yeu_cau(&tep, 256, UuTien::Cao);
+    for x in nhan_du(&rx, tep.len() * 2) {
+        let h = hinh(&x.ket_qua);
+        let (t, p) = (h.diem(3, h.cao / 2), h.diem(h.rong - 4, h.cao / 2));
+        assert!(gan(t, DO) && gan(p, LAM), "{:?} {}: trái {t:?} phải {p:?}", x.duong_dan, x.co);
+    }
 }

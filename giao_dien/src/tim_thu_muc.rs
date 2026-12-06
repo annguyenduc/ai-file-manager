@@ -1,3 +1,25 @@
+//! Search in folder (search box in "Folder" mode): searches by name in the pane's folder
+//! and all subfolders, the results replace that pane's own list.
+//!
+//! The core (`loi::Ngan::dat_tim`) already shows the items directly inside the folder right away
+//! (filtered from the existing list) and issues a search request; here we pick the source for
+//! the deeper part, run it on a background thread, and send batches (`LoTim`) to the right pane:
+//!
+//! 1. Folder on drive C: and the fast index (elevated process) answers the
+//!    "search in folder" command: use it. An old index build without this command, not ready,
+//!    absent, or a folder path too long: silently skip.
+//! 2. The normal-privilege index of "Whole PC" is open and covers that folder.
+//! 3. Direct multi-threaded traversal (`tim::tim_thu_muc`), in 100 ms batches.
+//!
+//! Filters (`loi::truy_van`: `ext:`, `*.ext`, `kind:`, `size:`, `date:`,
+//! `name:`, quoted phrases) are parsed once. Sources 1 and 2 only query by
+//! text (or `.ext` when there is a single extension), then re-filter each item using info
+//! read from disk (already read to show the columns); a query with only filters skips the index
+//! and traverses directly. Source 3 filters while traversing.
+//!
+//! Each pane has a cancel flag: a new query, leaving the folder, clearing the search box or closing the tab
+//! (the core rejects incoming batches) all stop the old search. When typing quickly, wait 150 ms before
+//! starting; each keystroke cancels the previous search.
 //! Tìm trong thư mục (ô tìm ở chế độ "Thư mục"): tìm theo tên trong thư mục
 //! của ngăn và mọi thư mục con, kết quả thay danh sách của chính ngăn đó.
 //!
@@ -29,16 +51,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Wait for the user to finish typing.
 /// Chờ người dùng gõ xong.
 const CHO_GO: Duration = Duration::from_millis(150);
+/// Maximum items per batch sent to the UI (file info read from the index results).
 /// Mỗi đợt gửi về giao diện tối đa bấy nhiêu mục (đọc thông tin tệp từ kết quả chỉ mục).
 const CO_DOT: usize = 400;
 
 thread_local! {
+    /// Cancel flag of the running search per pane id (only the UI thread touches it).
     /// Cờ huỷ của lần tìm đang chạy theo mã ngăn (chỉ luồng giao diện đụng tới).
     static HUY: RefCell<HashMap<u64, Arc<AtomicBool>>> = RefCell::new(HashMap::new());
 }
 
+/// Stops the pane's running search (if any). Called before every new request of the pane.
 /// Dừng lần tìm đang chạy của ngăn (nếu có). Gọi trước mọi yêu cầu mới của ngăn.
 pub fn huy(ma_ngan: u64) {
     if let Some(c) = HUY.with(|h| h.borrow_mut().remove(&ma_ngan)) {
@@ -46,6 +72,7 @@ pub fn huy(ma_ngan: u64) {
     }
 }
 
+/// Stops all searches of panes no longer in `con_song` (closed tabs).
 /// Dừng mọi lần tìm của các ngăn không còn trong `con_song` (tab đã đóng).
 pub fn don(con_song: &[u64]) {
     HUY.with(|h| {
@@ -59,12 +86,15 @@ pub fn don(con_song: &[u64]) {
     });
 }
 
+/// Runs a search request (with `tim`) on a background thread; each batch goes through `gui`
+/// (called from the background thread), `gui` returns `false` when the batch is stale.
 /// Chạy một yêu cầu tìm (có `tim`) ở luồng nền; từng đợt đi qua `gui`
 /// (luồng nền gọi), `gui` trả `false` khi đợt đã cũ.
 pub fn chay(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, gui: impl Fn(LoTim) + Send + 'static) {
     chay_voi(yc, chi_muc, None, gui)
 }
 
+/// Like `chay`; `hau_to` picks a different fast-index pipe (tests: a nonexistent pipe).
 /// Như `chay`; `hau_to` chọn ống chỉ mục nhanh khác (kiểm thử: ống không có).
 fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<&'static str>, gui: impl Fn(LoTim) + Send + 'static) {
     let Some(tim) = yc.tim.clone() else { return };
@@ -85,16 +115,59 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
             nguon,
         };
         let thu_muc = yc.duong_dan.clone();
+        // Parse the query once (filters ext:, kind:, size:, date:...). The index only
+        // searches by words in the name: give it the words (or ".ext"), then re-filter the results
+        // using info read from disk. With no words at all, only direct traversal works.
         // Phân tích câu một lần (bộ lọc ext:, kind:, size:, date:...). Chỉ mục chỉ
         // tìm theo từ trong tên: đưa nó các từ (hay ".đuôi"), rồi lọc lại kết quả
         // bằng thông tin đọc trên đĩa. Không có từ nào thì chỉ duyệt thẳng được.
         let tv = Arc::new(loi::TruyVan::phan_tich(&tim.truy_van));
-        let cau_ten = tv.cau_ten();
+        // `content:` needs every file read: the name indexes cannot help, walk directly.
+        // `content:` phải đọc từng tệp: chỉ mục theo tên không giúp được, duyệt thẳng.
+        let cau_ten = if tv.noi_dung.is_empty() { tv.cau_ten() } else { None };
         let loc = tv.can_loc_them().then(|| tv.clone());
+        // With extra filters, ask the index for more (most may be filtered out).
         // Có lọc thêm thì xin chỉ mục nhiều hơn (phần lớn có thể bị lọc bỏ).
         let tran = if loc.is_some() { GIOI_HAN_KET_QUA * 4 } else { GIOI_HAN_KET_QUA + 1000 };
+        // A library: walk each of its folders in turn, totals added up; done after the last one.
+        // Thư viện: duyệt lần lượt từng thư mục của nó, cộng dồn tổng; xong sau thư mục cuối.
+        if loi::vi_tri_ao::la_thu_vien(&thu_muc) {
+            let cac_goc = crate::thu_vien::thu_muc_cua(&thu_muc);
+            let tc = tim::tim_thu_muc::TuyChonTim {
+                hien_an: tim.hien_an,
+                bo_cap_dau: tim.bo_cap_dau,
+                gioi_han: GIOI_HAN_KET_QUA,
+                loc: Some(tv.clone()),
+                ..Default::default()
+            };
+            let mut truoc = 0usize;
+            for (i, goc) in cac_goc.iter().enumerate() {
+                let cuoi = i + 1 == cac_goc.len();
+                let mut tong_goc = 0usize;
+                tim::tim_thu_muc::tim_trong_thu_muc(goc, cau_ten.as_deref().unwrap_or(""), &tc, &co, |dot| {
+                    if co.load(Ordering::SeqCst) {
+                        return false;
+                    }
+                    tong_goc = dot.tong_so;
+                    if dot.muc.is_empty() && dot.xong && !cuoi {
+                        return true;
+                    }
+                    gui(lam(dot.muc, truoc + dot.tong_so, dot.xong && cuoi, "thư viện"));
+                    true
+                });
+                if co.load(Ordering::SeqCst) {
+                    return;
+                }
+                truoc += tong_goc;
+            }
+            if cac_goc.is_empty() {
+                gui(lam(Vec::new(), 0, true, "thư viện"));
+            }
+            return;
+        }
         let trong_c = thu_muc.to_str().is_some_and(|s| s.len() >= 2 && s[..2].eq_ignore_ascii_case("C:"));
         if let Some(cau) = &cau_ten {
+            // 1. Fast index.
             // 1. Chỉ mục nhanh.
             if trong_c {
                 let s = thu_muc.to_string_lossy();
@@ -106,6 +179,7 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
             if co.load(Ordering::SeqCst) {
                 return;
             }
+            // 2. Normal-privilege index.
             // 2. Chỉ mục quyền thường.
             if let Some(cm) = chi_muc {
                 if let Some(kq) = cm.tim_trong(cau, tran, &thu_muc, tim.bo_cap_dau) {
@@ -114,6 +188,7 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
                 }
             }
         }
+        // 3. Direct traversal (filtering while traversing).
         // 3. Duyệt thẳng (lọc ngay lúc duyệt).
         let tc = tim::tim_thu_muc::TuyChonTim {
             hien_an: tim.hien_an,
@@ -132,6 +207,7 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
     });
 }
 
+/// "Location" text: the folder containing `duong`, relative to `goc` ("" when directly in the root).
 /// Chữ "Vị trí": thư mục chứa `duong`, tính từ `goc` ("" khi nằm ngay trong gốc).
 pub fn vi_tri_tu(goc: &Path, duong: &Path) -> String {
     let g = goc.to_string_lossy();
@@ -144,6 +220,7 @@ pub fn vi_tri_tu(goc: &Path, duong: &Path) -> String {
     }
 }
 
+/// Whether the item lies (through some intermediate folder) inside a hidden folder under `goc`.
 /// Mục có nằm (qua thư mục trung gian nào đó) trong một thư mục ẩn dưới `goc` không.
 fn trong_thu_muc_an(goc: &Path, duong: &Path, nho: &mut HashMap<PathBuf, bool>) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -163,6 +240,9 @@ fn trong_thu_muc_an(goc: &Path, duong: &Path, nho: &mut HashMap<PathBuf, bool>) 
     false
 }
 
+/// Reads info for each index result (size, date, attributes) then
+/// sends in batches. Items no longer on disk, hidden items (when hidden items are not shown), and items
+/// directly in the folder (already shown) are dropped and subtracted from the total.
 /// Đọc thông tin từng kết quả của chỉ mục (kích thước, ngày, thuộc tính) rồi
 /// gửi theo đợt. Mục không còn trên đĩa, mục ẩn (khi không hiện mục ẩn), mục
 /// nằm thẳng trong thư mục (khi đã hiện sẵn) bị bỏ và trừ khỏi tổng.
@@ -200,6 +280,7 @@ fn gui_ket_qua_chi_muc(
             let ten = d.file_name()?.to_string_lossy().into_owned();
             let ngay = tt.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|x| x.as_secs() as i64);
             let muc = MucTep::moi(ten, m.la_thu_muc, an, tt.len(), ngay);
+            // Filters (extension, kind, size, date, phrase): filter using the info just read from disk.
             // Bộ lọc (đuôi, loại, cỡ, ngày, cụm): lọc bằng thông tin vừa đọc trên đĩa.
             if loc.is_some_and(|l| !l.khop(&muc)) {
                 return None;
@@ -235,9 +316,11 @@ mod kiem_thu {
         assert_eq!(vi_tri_tu(Path::new(r"C:\a"), Path::new(r"D:\b\c.txt")), r"D:\b");
     }
 
+    /// Nonexistent fast-index pipe: does not touch the machine's fast index.
     /// Ống chỉ mục nhanh không có thật: không đụng chỉ mục nhanh của máy.
     const KHONG_CO: Option<&str> = Some("khong_co_kiem_thu_gd");
 
+    /// Direct traversal source: batches reach the right pane, there is a final batch; cancelling stops sending.
     /// Nguồn duyệt thẳng: đợt về đúng ngăn, có đợt cuối; huỷ thì thôi gửi.
     #[test]
     fn duyet_thang_va_huy() {
@@ -268,10 +351,12 @@ mod kiem_thu {
             }
         }
         assert!(xong);
+        // Items directly in the folder are already in the pane: not sent again.
         // Mục ngay trong thư mục đã có sẵn ở ngăn: không gửi lại.
         assert_eq!(muc.iter().map(|m| m.ten.as_str()).collect::<Vec<_>>(), ["muc_tieu.txt"]);
         assert_eq!(muc[0].phu.as_ref().unwrap().vi_tri, r"sau\hon");
 
+        // Cancel right after sending (during the typing wait): no batches arrive.
         // Huỷ ngay sau khi gửi (trong lúc chờ gõ): không đợt nào về.
         let (tx, rx) = std::sync::mpsc::channel();
         chay_voi(yc.clone(), None, KHONG_CO, move |lo| {
@@ -279,6 +364,7 @@ mod kiem_thu {
         });
         huy(77);
         assert!(rx.recv_timeout(Duration::from_millis(600)).is_err());
+        // A new request from the same pane replaces the old one.
         // Yêu cầu mới của cùng ngăn thay yêu cầu cũ.
         let (tx1, rx1) = std::sync::mpsc::channel();
         chay_voi(yc.clone(), None, KHONG_CO, move |lo| {
@@ -293,6 +379,8 @@ mod kiem_thu {
         let _ = std::fs::remove_dir_all(&g);
     }
 
+    /// Query with only filters (no words): the index cannot be used, traverse directly
+    /// and filter by extension and size while traversing.
     /// Câu chỉ có bộ lọc (không có từ nào): chỉ mục không dùng được, duyệt thẳng
     /// và lọc theo đuôi, cỡ ngay lúc duyệt.
     #[test]

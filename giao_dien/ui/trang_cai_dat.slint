@@ -1,0 +1,768 @@
+// Settings page, opened as its own tab (like Edge / Windows Settings): the group column on the left
+// with a search box, the selected group's settings on the right as cards (name, note, control).
+// Typing in the search box shows every matching setting from all groups. Every change applies at once
+// and is written to cai_dat.txt (src/cai_dat.rs); Home switches are File Explorer's own (shared).
+// The gear panel at the right end of the command bar stays for quick changes (Agent / CLI).
+// Trang Cài đặt, mở thành tab riêng (như Cài đặt của Edge / Windows): cột nhóm bên trái có ô tìm,
+// cài đặt của nhóm đang chọn bên phải dạng thẻ (tên, dòng chú, điều khiển).
+// Gõ vào ô tìm thì hiện mọi cài đặt khớp ở tất cả các nhóm. Mỗi thay đổi áp ngay và ghi vào
+// cai_dat.txt (src/cai_dat.rs); công tắc Trang chủ là của chính File Explorer (dùng chung).
+// Bảng bánh răng ở góc phải thanh lệnh vẫn giữ để đổi nhanh (Agent / CLI).
+
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong, NutVien } from "co_ban.slint";
+import { PhanDoan } from "phan_doan.slint";
+import { ONhap } from "o_nhap.slint";
+import { GD } from "trang_thai.slint";
+import { AG } from "agent_tt.slint";
+import { DH } from "dieu_huong_tt.slint";
+
+// Windows 11 toggle switch, with its On / Off state written on the left.
+// Công tắc kiểu Windows 11, trạng thái Bật / Tắt ghi bên trái.
+component CongTac inherits HorizontalLayout {
+    in property <bool> bat;
+    in property <string> ten;
+    // Not available: dimmed, clicks change nothing.
+    // Không dùng được: mờ, bấm không đổi.
+    in property <bool> mo: false;
+    callback doi(bool);
+    spacing: Token.k3;
+    opacity: root.mo ? Token.mo_tat : 1;
+    Text {
+        text: root.bat ? @tr("On") : @tr("Off");
+        font-size: Token.co_nut;
+        color: Token.chu;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        width: Token.rong_cong_tac;
+        accessible-role: checkbox;
+        accessible-checkable: true;
+        accessible-checked: root.bat;
+        accessible-label: root.ten;
+        accessible-enabled: !root.mo;
+        accessible-action-default => {
+            if (!root.mo) {
+                root.doi(!root.bat);
+            }
+        }
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: Token.cao_cong_tac;
+            border-radius: self.height / 2;
+            background: root.bat ? (vung.has-hover && !root.mo ? Token.nhan_dam : Token.nhan) : (vung.has-hover && !root.mo ? Token.ro : Token.trong);
+            border-width: root.bat ? 0px : Token.net;
+            border-color: Token.chu_2;
+            Rectangle {
+                property <length> co: vung.pressed && !root.mo ? Token.k3 + Token.khe : Token.k3;
+                x: root.bat ? parent.width - self.width - Token.k1 : Token.k1;
+                y: (parent.height - self.height) / 2;
+                width: self.co;
+                height: self.co;
+                border-radius: self.height / 2;
+                background: root.bat ? Token.chu_tren_nhan : Token.chu_2;
+                animate x { duration: Token.thoi_gian_gat; easing: ease-out; }
+            }
+        }
+
+        vung := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                if (!root.mo) {
+                    root.doi(!root.bat);
+                }
+            }
+        }
+    }
+}
+
+// Text part of a card: optional icon, name, note.
+// Phần chữ của thẻ: biểu tượng (nếu có), tên, dòng chú.
+component ChuThe inherits HorizontalLayout {
+    in property <string> ten;
+    in property <string> chu_thich;
+    in property <string> ky_hieu;
+    in property <bool> mo;
+    spacing: Token.k4;
+    if root.ky_hieu != "": BieuTuong {
+        ky_hieu: root.ky_hieu;
+        color: Token.chu;
+        opacity: root.mo ? Token.mo_tat : 1;
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: Token.khe;
+        Text {
+            text: root.ten;
+            font-size: Token.co_nut;
+            color: Token.chu;
+            wrap: word-wrap;
+            opacity: root.mo ? Token.mo_tat : 1;
+        }
+
+        if root.chu_thich != "": Text {
+            text: root.chu_thich;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// One setting as a card, its control on the right (switch, button, short choice).
+// Một cài đặt dạng thẻ, điều khiển ở bên phải (công tắc, nút, lựa chọn ngắn).
+component The inherits Rectangle {
+    in property <string> ten;
+    in property <string> chu_thich;
+    in property <string> ky_hieu;
+    in property <bool> mo;
+    border-radius: Token.bo_28;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    accessible-role: groupbox;
+    accessible-label: root.ten;
+    HorizontalLayout {
+        padding-left: Token.k4;
+        padding-right: Token.k4;
+        padding-top: Token.k3;
+        padding-bottom: Token.k3;
+        spacing: Token.k6;
+        min-height: Token.cao_nut + Token.k6;
+        ChuThe {
+            horizontal-stretch: 1;
+            ten: root.ten;
+            chu_thich: root.chu_thich;
+            ky_hieu: root.ky_hieu;
+            mo: root.mo;
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            VerticalLayout {
+                alignment: center;
+                @children
+            }
+        }
+    }
+}
+
+// One setting as a card, its choices on a row under the text (long or many choices).
+// Một cài đặt dạng thẻ, các lựa chọn nằm thành hàng dưới phần chữ (lựa chọn dài hoặc nhiều).
+component TheDoc inherits Rectangle {
+    in property <string> ten;
+    in property <string> chu_thich;
+    in property <string> ky_hieu;
+    in property <bool> mo;
+    border-radius: Token.bo_28;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    accessible-role: groupbox;
+    accessible-label: root.ten;
+    VerticalLayout {
+        padding-left: Token.k4;
+        padding-right: Token.k4;
+        padding-top: Token.k3;
+        padding-bottom: Token.k3;
+        spacing: Token.k3;
+        ChuThe {
+            ten: root.ten;
+            chu_thich: root.chu_thich;
+            ky_hieu: root.ky_hieu;
+            mo: root.mo;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            @children
+        }
+    }
+}
+
+// Segmented choice inside a card (dimmed and inert when not available).
+// Phân đoạn chọn trong thẻ (mờ và không đổi khi không dùng được).
+component Chon inherits PhanDoan {
+    in property <bool> mo: false;
+    callback chon_moi(int);
+    opacity: root.mo ? Token.mo_tat : 1;
+    accessible-enabled: !root.mo;
+    doi(i) => {
+        if (!root.mo) {
+            root.chon_moi(i);
+        }
+    }
+}
+
+// A group in the left column; the selected one has the accent bar like Windows Settings.
+// Một nhóm ở cột trái; nhóm đang chọn có vạch màu nhấn như Cài đặt của Windows.
+component NutNhom inherits Rectangle {
+    in property <string> ten;
+    in property <string> ky_hieu;
+    in property <bool> chon;
+    callback bam();
+    height: Token.cao_nut + Token.k1;
+    border-radius: Token.bo_28;
+    background: vung.pressed ? Token.nhan_xuong : root.chon || vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: tab;
+    accessible-label: root.ten;
+    accessible-item-selected: root.chon;
+    accessible-action-default => {
+        root.bam();
+    }
+    if root.chon: Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: Token.vien_chon * 2;
+        height: parent.height / 2;
+        border-radius: self.width / 2;
+        background: Token.nhan;
+    }
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k2;
+        spacing: Token.k3;
+        BieuTuong {
+            ky_hieu: root.ky_hieu;
+            color: Token.chu;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.ten;
+            font-size: Token.co_nut;
+            font-weight: root.chon ? Token.dam : Token.thuong;
+            color: Token.chu;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+export component TrangCaiDat inherits Rectangle {
+    // Selected group, search text.
+    // Nhóm đang chọn, chữ tìm.
+    property <int> nhom: GD.nhom_cai_dat;
+    property <string> tim: GD.tim_cai_dat;
+    property <[{ten: string, ky_hieu: string}]> cac_nhom: [
+        { ten: @tr("General"), ky_hieu: KyHieu.cai_dat },
+        { ten: @tr("Appearance"), ky_hieu: KyHieu.sang },
+        { ten: @tr("Files and folders"), ky_hieu: KyHieu.thu_muc },
+        { ten: @tr("Navigation pane"), ky_hieu: KyHieu.ngan_trai },
+        { ten: @tr("Home and privacy"), ky_hieu: KyHieu.nha },
+        { ten: "Agent", ky_hieu: KyHieu.agent },
+        { ten: @tr("Advanced"), ky_hieu: KyHieu.dong_lenh },
+        { ten: @tr("About"), ky_hieu: KyHieu.thong_tin },
+    ];
+    // Layouts in the order shown (Details, Compact, List, Small, Medium, Large icons, Tiles) → loi::xem::kieu.
+    // Bố cục theo thứ tự hiện (Chi tiết, Gọn, Danh sách, Nhỏ, Vừa, Lớn, Ô) → loi::xem::kieu.
+    property <[int]> thu_tu_kieu: [0, 1, 3, 5, 4, 2, 7, 6, 8];
+    // Opacity percentage of the selected material, for the note line.
+    // Phần trăm độ đục của chất liệu đang chọn, cho dòng chú.
+    property <int> chat_lieu: Token.chat_lieu_dung;
+    property <string> do_duc: @tr("Opacity: window background {0}%, frame {1}%, pane {2}%. Text always keeps 4.5:1 contrast.", round(Token.duc_nen[chat_lieu] * 100), round(Token.duc_khung[chat_lieu] * 100), round(Token.duc_ngan[chat_lieu] * 100));
+
+    // Whether a setting of group `n` whose name is `chu` is shown: its group is selected, or it matches the search.
+    // Một cài đặt thuộc nhóm `n`, tên `chu` có hiện không: nhóm của nó đang chọn, hoặc nó khớp ô tìm.
+    function hien(n: int, chu: string) -> bool {
+        return root.tim == "" ? root.nhom == n : GD.cai_dat_khop(root.cac_nhom[n].ten + " " + chu, root.tim);
+    }
+    function vi_tri_kieu(k: int) -> int {
+        return k == 1 ? 1 : k == 3 ? 2 : k == 5 ? 3 : k == 4 ? 4 : k == 2 ? 5 : k == 7 ? 6 : k == 6 ? 7 : k == 8 ? 8 : 0;
+    }
+
+    accessible-role: groupbox;
+    accessible-label: @tr("Settings");
+    // Clicks on empty space must not reach the file list underneath.
+    // Cú bấm vào chỗ trống không được rơi xuống danh sách tệp bên dưới.
+    TouchArea { }
+
+    HorizontalLayout {
+        // Group column with the search box.
+        // Cột nhóm kèm ô tìm.
+        VerticalLayout {
+            width: Token.rong_cot_cai_dat;
+            padding: Token.k4;
+            padding-top: Token.k5;
+            spacing: Token.khe;
+            Text {
+                text: @tr("Settings");
+                font-family: Token.phong_tieu_de;
+                font-size: Token.co_lon;
+                font-weight: Token.dam;
+                color: Token.chu;
+            }
+
+            Rectangle {
+                height: Token.k3;
+            }
+
+            Rectangle {
+                height: Token.cao_o;
+                border-radius: self.height / 2;
+                background: Token.mat;
+                border-width: o_tim.dang_go ? Token.vien_chon : Token.net;
+                border-color: o_tim.dang_go ? Token.nhan : Token.vien;
+                HorizontalLayout {
+                    padding-left: Token.k3;
+                    padding-right: Token.k1;
+                    padding-top: Token.k1;
+                    padding-bottom: Token.k1;
+                    spacing: Token.k2;
+                    BieuTuong {
+                        ky_hieu: KyHieu.tim;
+                        font-size: Token.co_bt_nho;
+                        color: Token.chu_3;
+                    }
+
+                    o_tim := ONhap {
+                        horizontal-stretch: 1;
+                        goi_y: @tr("Find a setting");
+                        chu <=> GD.tim_cai_dat;
+                    }
+
+                    if root.tim != "": NutBieuTuong {
+                        width: Token.cao_o - Token.k2;
+                        height: Token.cao_o - Token.k2;
+                        ky_hieu: KyHieu.huy;
+                        co: Token.co_bt_nho;
+                        goi_y: @tr("Clear");
+                        bam => {
+                            GD.tim_cai_dat = "";
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Token.k3;
+            }
+
+            for g[i] in root.cac_nhom: NutNhom {
+                ten: g.ten;
+                ky_hieu: g.ky_hieu;
+                chon: root.tim == "" && i == root.nhom;
+                bam => {
+                    GD.nhom_cai_dat = i;
+                    GD.tim_cai_dat = "";
+                    khung.content-y = 0;
+                }
+            }
+            Rectangle { }
+        }
+
+        // Settings of the selected group (or the search results).
+        // Cài đặt của nhóm đang chọn (hoặc kết quả tìm).
+        khung := Flickable {
+            horizontal-stretch: 1;
+            content-height: noi_dung.preferred-height;
+            noi_dung := VerticalLayout {
+                width: khung.width;
+                padding-left: Token.k6;
+                padding-top: Token.k5;
+                padding-bottom: Token.k8;
+                padding-right: max(Token.k6, root.width - Token.rong_cot_cai_dat - Token.rong_noi_dung_cai_dat - Token.k6);
+                spacing: Token.khe * 2;
+                Text {
+                    text: root.tim == "" ? root.cac_nhom[root.nhom].ten : @tr("Results for “{}”", root.tim);
+                    font-family: Token.phong_tieu_de;
+                    font-size: Token.co_lon;
+                    font-weight: Token.dam;
+                    color: Token.chu;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    height: Token.k3;
+                }
+
+                // ----- General / Chung -----
+                if root.hien(0, @tr("Language")): The {
+                    ten: @tr("Language");
+                    ky_hieu: KyHieu.chuyen;
+                    chu_thich: (GD.ngon_ngu == 0 ? @tr("Follows the Windows display language (now {}).", GD.ngon_ngu_windows) + " " : "") + @tr("Applies right away; a few texts change when the folder reloads or the app restarts.");
+                    Chon {
+                        muc: [@tr("Auto"), "English", "Tiếng Việt"];
+                        chon: GD.ngon_ngu;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("ngon_ngu", i);
+                        }
+                    }
+                }
+                if root.hien(0, @tr("Open the app to")): The {
+                    ten: @tr("Open the app to");
+                    ky_hieu: KyHieu.nha;
+                    chu_thich: @tr("Where the app opens when started without a folder, for new tabs, and on Win+E.");
+                    Chon {
+                        muc: [@tr("Home"), @tr("This PC")];
+                        chon: GD.mo_tai_may_nay ? 1 : 0;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("mo_tai", i);
+                        }
+                    }
+                }
+                if root.hien(0, @tr("When reopened")): TheDoc {
+                    ten: @tr("When reopened");
+                    ky_hieu: KyHieu.khoi_phuc;
+                    chu_thich: @tr("Opening the app without a folder restores the tabs (and split view) from last time; folders that no longer exist are skipped.");
+                    Chon {
+                        muc: [@tr("Restore previous tabs"), @tr("Home")];
+                        chon: DH.mo_lai_tab ? 0 : 1;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("mo_lai", i == 0 ? 1 : 0);
+                        }
+                    }
+                }
+                if root.hien(0, @tr("Open new folders in")): TheDoc {
+                    ten: @tr("Open new folders in");
+                    ky_hieu: KyHieu.them;
+                    chu_thich: @tr("Applies the next time the app is opened (shortcut, command line). Ctrl+N always opens a new window.");
+                    Chon {
+                        muc: [@tr("Current window (new tab)"), @tr("New window")];
+                        chon: GD.mo_cua_so_moi ? 1 : 0;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("mo_thu_muc_moi", i);
+                        }
+                    }
+                }
+                if root.hien(0, @tr("Open folders with AI File Manager")): The {
+                    ten: @tr("Open folders with AI File Manager");
+                    ky_hieu: KyHieu.mo_vi_tri;
+                    mo: !GD.mo_thu_muc_duoc && !GD.mo_thu_muc_bat;
+                    chu_thich: !GD.mo_thu_muc_duoc && !GD.mo_thu_muc_bat ? @tr("Only available in a copy installed with the setup program.") : (GD.mo_thu_muc_bat ? @tr("Double-clicking a folder or drive opens it here instead of File Explorer. Turning this off or uninstalling restores the default.") : @tr("When on, double-clicking a folder or drive opens it here instead of File Explorer.")) + (GD.ghi_chu_win_e != "" ? " " + GD.ghi_chu_win_e : "");
+                    CongTac {
+                        ten: @tr("Open folders with AI File Manager");
+                        bat: GD.mo_thu_muc_bat;
+                        mo: !GD.mo_thu_muc_duoc && !GD.mo_thu_muc_bat;
+                        doi(b) => {
+                            GD.doi_cai_dat("mo_thu_muc", b ? 1 : 0);
+                        }
+                    }
+                }
+
+                // ----- Appearance / Giao diện -----
+                if root.hien(1, @tr("Color mode")): The {
+                    ten: @tr("Color mode");
+                    ky_hieu: KyHieu.toi_mau;
+                    chu_thich: Token.che_do_mau == 0 ? @tr("Follows Windows (Settings › Personalization › Colors) as soon as Windows changes.") : @tr("Fixed; doesn't follow Windows. Switch quickly with the button at the right end of the status bar.");
+                    Chon {
+                        muc: [@tr("System"), @tr("Light"), @tr("Dark")];
+                        chon: Token.che_do_mau;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("che_do_mau", i);
+                        }
+                    }
+                }
+                if root.hien(1, @tr("Background material")): TheDoc {
+                    ten: @tr("Background material");
+                    ky_hieu: KyHieu.hinh;
+                    chu_thich: !Token.co_nen_he_thong ? @tr("This PC has no Windows 11 backdrop (requires Windows 11 22H2 or later), so a solid color is used.") : Token.chat_lieu == 3 ? @tr("Solid color: every surface is fully opaque; nothing behind shows through.") : root.do_duc;
+                    Chon {
+                        muc: ["Mica", @tr("Mica Alt"), "Acrylic", @tr("Solid color")];
+                        chon: Token.chat_lieu;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("chat_lieu", i);
+                        }
+                    }
+                }
+                if root.hien(1, @tr("Accent color")): The {
+                    ten: @tr("Accent color");
+                    ky_hieu: KyHieu.sang;
+                    chu_thich: @tr("Both are adjusted for enough contrast on surfaces.");
+                    Chon {
+                        muc: [@tr("From Windows"), @tr("EHD blue")];
+                        chon: GD.nhan_ehd ? 1 : 0;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("mau_nhan", i);
+                        }
+                    }
+                }
+                if root.hien(1, @tr("Density")): TheDoc {
+                    ten: @tr("Density");
+                    ky_hieu: KyHieu.gon;
+                    chu_thich: Token.mat_do == 0 ? @tr("List rows 32.") : Token.mat_do == 1 ? @tr("List rows 28.") : @tr("Rows 28; tab bar 32, navigation 40, command bar 36; buttons 28.");
+                    Chon {
+                        muc: [@tr("Standard"), @tr("Compact list"), @tr("Compact app")];
+                        chon: Token.mat_do;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("mat_do", i);
+                        }
+                    }
+                }
+                if root.hien(1, @tr("Selection border")): The {
+                    ten: @tr("Selection border");
+                    ky_hieu: KyHieu.o_chon;
+                    Chon {
+                        muc: [@tr("Accent → amber"), @tr("Accent only")];
+                        chon: Token.vien_mot_mau ? 1 : 0;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("vien_chon", i);
+                        }
+                    }
+                }
+
+                // ----- Files and folders / Tệp và thư mục -----
+                if root.hien(2, @tr("Default layout")): TheDoc {
+                    ten: @tr("Default layout");
+                    ky_hieu: KyHieu.xem;
+                    chu_thich: @tr("For folders without a view of their own. Changing the layout in a folder remembers it for that folder.");
+                    Chon {
+                        muc: [@tr("Details"), @tr("Compact"), @tr("List"), @tr("Small icons"), @tr("Medium icons"), @tr("Large icons"), @tr("Extra large icons"), @tr("Tiles"), @tr("Content")];
+                        chon: root.vi_tri_kieu(GD.kieu_mac_dinh);
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("kieu_xem", root.thu_tu_kieu[i]);
+                        }
+                    }
+                }
+                if root.hien(2, @tr("Hidden items")): The {
+                    ten: @tr("Hidden items");
+                    ky_hieu: KyHieu.an_muc;
+                    chu_thich: @tr("Show files and folders marked as hidden. Protected system files stay hidden.");
+                    CongTac {
+                        ten: @tr("Hidden items");
+                        bat: GD.hien_an;
+                        doi(b) => {
+                            GD.bat_tat_hien("an");
+                        }
+                    }
+                }
+                if root.hien(2, @tr("File name extensions")): The {
+                    ten: @tr("File name extensions");
+                    ky_hieu: KyHieu.tai_lieu;
+                    chu_thich: @tr("Show extensions such as .docx for known file types. Unknown extensions are always shown.");
+                    CongTac {
+                        ten: @tr("File name extensions");
+                        bat: GD.hien_duoi;
+                        doi(b) => {
+                            GD.bat_tat_hien("duoi");
+                        }
+                    }
+                }
+                if root.hien(2, @tr("Item check boxes")): The {
+                    ten: @tr("Item check boxes");
+                    ky_hieu: KyHieu.o_da_chon;
+                    chu_thich: @tr("A check box on each item to select several without holding Ctrl.");
+                    CongTac {
+                        ten: @tr("Item check boxes");
+                        bat: GD.o_danh_dau;
+                        doi(b) => {
+                            GD.bat_tat_hien("o_danh_dau");
+                        }
+                    }
+                }
+                if root.hien(2, @tr("Always show icons, never thumbnails")): The {
+                    ten: @tr("Always show icons, never thumbnails");
+                    ky_hieu: KyHieu.anh;
+                    chu_thich: @tr("Icon layouts show file type icons instead of picture, video and document previews. Faster on slow or network drives.");
+                    CongTac {
+                        ten: @tr("Always show icons, never thumbnails");
+                        bat: GD.chi_bieu_tuong;
+                        doi(b) => {
+                            GD.doi_cai_dat("chi_bieu_tuong", b ? 1 : 0);
+                        }
+                    }
+                }
+                if root.hien(2, @tr("Reset folder views")): The {
+                    ten: @tr("Reset folder views");
+                    ky_hieu: KyHieu.tai_lai;
+                    chu_thich: @tr("Forget the layout, sorting and grouping remembered for each folder; folders open with the default layout.");
+                    NutVien {
+                        chu: @tr("Reset");
+                        bam => {
+                            GD.lenh_cai_dat("dat_lai_kieu_xem");
+                        }
+                    }
+                }
+
+                // ----- Navigation pane / Ngăn điều hướng -----
+                if root.hien(3, @tr("Navigation pane shows")): The {
+                    ten: @tr("Navigation pane shows");
+                    ky_hieu: KyHieu.ngan_trai;
+                    chu_thich: @tr("Quick access: pinned folders and drives. Tree: every folder, expandable. Also switchable at the top of the pane.");
+                    Chon {
+                        muc: [@tr("Quick access"), @tr("Tree")];
+                        chon: GD.che_do_ngan;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("che_do_ngan", i);
+                        }
+                    }
+                }
+                if root.hien(3, @tr("Expand to open folder")): The {
+                    ten: @tr("Expand to open folder");
+                    ky_hieu: KyHieu.cay;
+                    chu_thich: @tr("In Tree mode, opens the branches down to the folder shown in the active pane.");
+                    CongTac {
+                        ten: @tr("Expand to open folder");
+                        bat: GD.cay_mo_rong;
+                        doi(b) => {
+                            GD.doi_cai_dat("cay_mo_rong", b ? 1 : 0);
+                        }
+                    }
+                }
+                if root.hien(3, @tr("Show libraries")): The {
+                    ten: @tr("Show libraries");
+                    ky_hieu: KyHieu.thu_vien;
+                    chu_thich: @tr("Libraries (Documents, Music, Pictures, Videos) in the navigation pane; a library shows the items of all its folders together.");
+                    CongTac {
+                        ten: @tr("Show libraries");
+                        bat: GD.hien_thu_vien;
+                        doi(b) => {
+                            GD.doi_cai_dat("hien_thu_vien", b ? 1 : 0);
+                        }
+                    }
+                }
+                if root.hien(3, @tr("Reset pane layout")): The {
+                    ten: @tr("Reset pane layout");
+                    ky_hieu: KyHieu.chia_doi;
+                    chu_thich: @tr("Widths of the navigation pane, Preview and Agent panes and the Agent input box go back to default.");
+                    NutVien {
+                        chu: @tr("Reset");
+                        bam => {
+                            GD.lenh_cai_dat("dat_lai_bo_cuc");
+                        }
+                    }
+                }
+
+                // ----- Home and privacy / Trang chủ và quyền riêng tư -----
+                if root.hien(4, @tr("Show recently used files")): The {
+                    ten: @tr("Show recently used files");
+                    ky_hieu: KyHieu.gan_day;
+                    chu_thich: @tr("Shared with File Explorer (Folder Options › Privacy).");
+                    CongTac {
+                        ten: @tr("Show recently used files");
+                        bat: GD.tc_gan_day;
+                        doi(b) => {
+                            GD.lenh_cai_dat("trang_chu:cong_tac_gan_day");
+                        }
+                    }
+                }
+                if root.hien(4, @tr("Show frequently used folders")): The {
+                    ten: @tr("Show frequently used folders");
+                    ky_hieu: KyHieu.thu_muc;
+                    chu_thich: @tr("Shared with File Explorer (Folder Options › Privacy).");
+                    CongTac {
+                        ten: @tr("Show frequently used folders");
+                        bat: GD.tc_hay_dung;
+                        doi(b) => {
+                            GD.lenh_cai_dat("trang_chu:cong_tac_hay_dung");
+                        }
+                    }
+                }
+                if root.hien(4, @tr("Show files from Office.com")): The {
+                    ten: @tr("Show files from Office.com");
+                    ky_hieu: KyHieu.lien_ket;
+                    chu_thich: @tr("Shared with File Explorer (Folder Options › Privacy).");
+                    CongTac {
+                        ten: @tr("Show files from Office.com");
+                        bat: GD.tc_office;
+                        doi(b) => {
+                            GD.lenh_cai_dat("trang_chu:cong_tac_office");
+                        }
+                    }
+                }
+                if root.hien(4, @tr("Clear File Explorer history")): The {
+                    ten: @tr("Clear File Explorer history");
+                    ky_hieu: KyHieu.xoa;
+                    chu_thich: @tr("Removes the Recent files list and the frequent folders that are not pinned. Your files are not deleted.");
+                    NutVien {
+                        chu: @tr("Clear");
+                        bam => {
+                            GD.lenh_cai_dat("trang_chu:xoa_lich_su");
+                        }
+                    }
+                }
+
+                // ----- Agent -----
+                if root.hien(5, @tr("Agent panel CLI")): TheDoc {
+                    ten: @tr("Agent panel CLI");
+                    ky_hieu: KyHieu.agent;
+                    chu_thich: AG.chon == 0 && !AG.co_claude ? @tr("The claude command wasn't found on this PC. Install it and sign in separately.") : AG.chon == 1 && !AG.co_agy ? @tr("The agy command wasn't found on this PC. Install it and sign in separately.") : AG.chon == 2 ? @tr("The Agent panel doesn't run any CLI.") : @tr("The Agent panel runs this CLI in the open folder. Install it and sign in separately.");
+                    Chon {
+                        muc: ["Claude Code", "Antigravity", @tr("Off")];
+                        chon: AG.chon;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("agent_lon", i);
+                        }
+                    }
+                }
+                if root.hien(5, @tr("Model")): TheDoc {
+                    ten: @tr("Model");
+                    ky_hieu: KyHieu.hoi;
+                    chu_thich: AG.muc == 0 ? @tr("The CLI's default model (depends on your account).") : AG.muc == 1 ? @tr("A fast model that thinks less.") : @tr("A larger model that thinks harder and is slower.");
+                    Chon {
+                        muc: [@tr("Default"), @tr("Fast"), @tr("Thorough")];
+                        chon: AG.muc;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("agent_muc", i);
+                        }
+                    }
+                }
+                if root.hien(5, @tr("Starting permission level")): TheDoc {
+                    ten: @tr("Starting permission level");
+                    ky_hieu: KyHieu.chan;
+                    chu_thich: AG.quyen_mac_dinh == 0 ? @tr("The agent can only read and search. Full access must be turned on in the Agent panel and is confirmed every time.") : @tr("The agent can edit files in the working folder but can't run commands. Full access must be turned on in the Agent panel.");
+                    Chon {
+                        muc: [@tr("Read-only"), @tr("Edit files")];
+                        chon: AG.quyen_mac_dinh;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("agent_quyen", i);
+                        }
+                    }
+                }
+                if root.hien(5, @tr("Start session at launch")): The {
+                    ten: @tr("Start session at launch");
+                    ky_hieu: KyHieu.tiep_tuc;
+                    chu_thich: AG.mo_san ? @tr("Starts the CLI as soon as the app opens so the first turn is faster (uses more RAM).") : @tr("The CLI starts when you click the Agent panel's input box.");
+                    CongTac {
+                        ten: @tr("Start session at launch");
+                        bat: AG.mo_san;
+                        doi(b) => {
+                            GD.doi_cai_dat("agent_mo_san", b ? 1 : 0);
+                        }
+                    }
+                }
+
+                // ----- Advanced / Nâng cao -----
+                if root.hien(6, @tr("Keyboard shortcuts")): The {
+                    ten: @tr("Keyboard shortcuts");
+                    ky_hieu: KyHieu.ban_phim;
+                    chu_thich: @tr("Every shortcut of the app (also F1).");
+                    NutVien {
+                        chu: @tr("Show");
+                        bam => {
+                            DH.hien_phim_tat = true;
+                        }
+                    }
+                }
+                if root.hien(6, @tr("Data folder")): The {
+                    ten: @tr("Data folder");
+                    ky_hieu: KyHieu.thu_muc;
+                    chu_thich: @tr("Settings, remembered folder views, the last session and the thumbnail cache are kept here.");
+                    NutVien {
+                        chu: @tr("Open");
+                        bam => {
+                            GD.lenh_cai_dat("mo_du_lieu");
+                        }
+                    }
+                }
+
+                // ----- About / Giới thiệu (Slint attribution: badge in the GitHub README / huy hiệu ở README trên GitHub) -----
+                if root.hien(7, @tr("About")): The {
+                    ten: @tr("AI File Manager {}", GD.phien_ban);
+                    ky_hieu: KyHieu.thong_tin;
+                    chu_thich: @tr("Author: {}", "Nguyễn Duy Tùng (duytung.vn)");
+                }
+            }
+        }
+    }
+}

@@ -1,3 +1,15 @@
+//! Clipboard for Cut / Copy / Paste and "Copy path".
+//!
+//! Two modes:
+//! - **Windows** (normal run): CF_HDROP format (DROPFILES structure + list of UTF-16
+//!   paths) plus "Preferred DropEffect" (1 = copy, 2 = move), like File Explorer, so copying
+//!   works back and forth with Explorer. Text paths use CF_UNICODETEXT.
+//! - **Internal** (automated mode, test scripts): kept only in the process's memory, NEVER reads
+//!   or writes the Windows clipboard (so automated runs don't touch the user's clipboard).
+//!
+//! Building and reading DROPFILES data are pure functions ([`dung_dropfiles`], [`doc_dropfiles`]),
+//! with in-memory unit tests. The real clipboard path (OpenClipboard, SetClipboardData...) is not
+//! yet tested automatically.
 //! Bảng tạm (clipboard) cho Cắt / Chép / Dán và "Sao chép đường dẫn".
 //!
 //! Hai chế độ:
@@ -14,9 +26,11 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
+/// Standard Windows format codes.
 /// Mã định dạng chuẩn của Windows.
 const CF_UNICODETEXT: u32 = 13;
 const CF_HDROP: u32 = 15;
+/// Size of the DROPFILES structure: pFiles (4), pt (8), fNC (4), fWide (4).
 /// Cỡ cấu trúc DROPFILES: pFiles (4), pt (8), fNC (4), fWide (4).
 const CO_DROPFILES: usize = 20;
 const DROPEFFECT_COPY: u32 = 1;
@@ -24,12 +38,14 @@ const DROPEFFECT_MOVE: u32 = 2;
 
 thread_local! {
     static NOI_BO: Cell<bool> = const { Cell::new(false) };
+    /// Internal clipboard: (paths, is cut), and text (copied path).
     /// Bảng tạm nội bộ: (các đường dẫn, là cắt), và chữ (đường dẫn đã chép).
     static TEP: RefCell<Option<(Vec<PathBuf>, bool)>> = const { RefCell::new(None) };
     static CHU: RefCell<String> = const { RefCell::new(String::new()) };
     static SO_THU_TU: Cell<u32> = const { Cell::new(0) };
 }
 
+/// Chooses internal mode (automated mode) or the Windows clipboard.
 /// Chọn chế độ nội bộ (chế độ tự chạy) hay bảng tạm Windows.
 pub fn dat_noi_bo(noi_bo: bool) {
     NOI_BO.with(|n| n.set(noi_bo));
@@ -39,6 +55,8 @@ pub fn la_noi_bo() -> bool {
     NOI_BO.with(|n| n.get())
 }
 
+/// Builds a DROPFILES block (fWide = 1): 20-byte header, zero-terminated UTF-16 paths,
+/// plus one extra 0 character terminating the list.
 /// Dựng khối DROPFILES (fWide = 1): tiêu đề 20 byte, các đường dẫn UTF-16 kết thúc bằng 0,
 /// thêm một ký tự 0 kết thúc danh sách.
 pub fn dung_dropfiles(ds: &[PathBuf]) -> Vec<u8> {
@@ -57,6 +75,7 @@ pub fn dung_dropfiles(ds: &[PathBuf]) -> Vec<u8> {
     v
 }
 
+/// Reads a DROPFILES block (set by Explorer or another app). Corrupt data returns an empty list.
 /// Đọc khối DROPFILES (do Explorer hay ứng dụng khác đặt). Dữ liệu hỏng thì trả danh sách rỗng.
 pub fn doc_dropfiles(du_lieu: &[u8]) -> Vec<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
@@ -76,6 +95,7 @@ pub fn doc_dropfiles(du_lieu: &[u8]) -> Vec<PathBuf> {
             ra.push(PathBuf::from(std::ffi::OsString::from_wide(manh)));
         }
     } else {
+        // ANSI form (rare): read as Latin-1 so nothing breaks; good enough for ASCII paths.
         // Dạng ANSI (hiếm): đọc theo Latin-1 cho khỏi hỏng, đủ cho đường dẫn ASCII.
         for manh in than.split(|&c| c == 0) {
             if manh.is_empty() {
@@ -87,11 +107,13 @@ pub fn doc_dropfiles(du_lieu: &[u8]) -> Vec<PathBuf> {
     ra
 }
 
+/// Reads the "Preferred DropEffect" value: if the move bit (2) is set, it's a cut.
 /// Đọc giá trị "Preferred DropEffect": có bit chuyển (2) thì là cắt.
 pub fn la_cat(hieu_ung: &[u8]) -> bool {
     hieu_ung.len() >= 4 && u32::from_le_bytes([hieu_ung[0], hieu_ung[1], hieu_ung[2], hieu_ung[3]]) & DROPEFFECT_MOVE != 0
 }
 
+/// Puts files on the clipboard (cut or copy). `hwnd` is the app's window (clipboard owner).
 /// Đặt các tệp lên bảng tạm (cắt hoặc chép). `hwnd` là cửa sổ của ứng dụng (chủ bảng tạm).
 pub fn ghi_tep(ds: &[PathBuf], cat: bool, hwnd: isize) -> Result<(), String> {
     if la_noi_bo() {
@@ -103,6 +125,7 @@ pub fn ghi_tep(ds: &[PathBuf], cat: bool, hwnd: isize) -> Result<(), String> {
     win::ghi(hwnd, &[(CF_HDROP, dung_dropfiles(ds)), (win::dinh_dang_hieu_ung(), hieu_ung.to_le_bytes().to_vec())])
 }
 
+/// Files on the clipboard and whether it's a cut. `None` when the clipboard has no files.
 /// Các tệp trên bảng tạm và có phải là cắt không. `None` khi bảng tạm không có tệp.
 pub fn doc_tep(hwnd: isize) -> Option<(Vec<PathBuf>, bool)> {
     if la_noi_bo() {
@@ -117,6 +140,7 @@ pub fn doc_tep(hwnd: isize) -> Option<(Vec<PathBuf>, bool)> {
     Some((ds, cat))
 }
 
+/// Whether the clipboard has files (to enable the Paste button). Only asks Windows, doesn't open the clipboard.
 /// Bảng tạm có tệp không (để bật nút Dán). Chỉ hỏi Windows, không mở bảng tạm.
 pub fn co_tep() -> bool {
     if la_noi_bo() {
@@ -125,6 +149,7 @@ pub fn co_tep() -> bool {
     win::co_dinh_dang(CF_HDROP)
 }
 
+/// Clipboard change sequence number (to know when to re-check the Paste button).
 /// Số thứ tự thay đổi của bảng tạm (để biết khi nào cần xem lại nút Dán).
 pub fn so_thu_tu() -> u32 {
     if la_noi_bo() {
@@ -133,6 +158,7 @@ pub fn so_thu_tu() -> u32 {
     win::so_thu_tu()
 }
 
+/// After pasting cut files: clear the clipboard (the files are no longer at the old location), like Explorer.
 /// Sau khi dán các tệp đã cắt: dọn bảng tạm (tệp không còn ở chỗ cũ), như Explorer.
 pub fn xoa_sau_khi_cat(hwnd: isize) {
     if la_noi_bo() {
@@ -143,6 +169,7 @@ pub fn xoa_sau_khi_cat(hwnd: isize) {
     let _ = win::ghi(hwnd, &[]);
 }
 
+/// Puts text (a path) on the clipboard.
 /// Đặt chữ (đường dẫn) lên bảng tạm.
 pub fn ghi_chu(chu: &str, hwnd: isize) -> Result<(), String> {
     if la_noi_bo() {
@@ -156,11 +183,13 @@ pub fn ghi_chu(chu: &str, hwnd: isize) -> Result<(), String> {
     win::ghi(hwnd, &[(CF_UNICODETEXT, du_lieu)])
 }
 
+/// Text on the internal clipboard (for test scripts to print).
 /// Chữ trên bảng tạm nội bộ (cho kịch bản thử in ra).
 pub fn chu_noi_bo() -> String {
     CHU.with(|c| c.borrow().clone())
 }
 
+/// Real Windows clipboard calls.
 /// Lời gọi bảng tạm thật của Windows.
 mod win {
     use windows_sys::Win32::Foundation::{GlobalFree, HWND};
@@ -172,26 +201,32 @@ mod win {
 
     pub fn dinh_dang_hieu_ung() -> u32 {
         let ten: Vec<u16> = "Preferred DropEffect".encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: the string is zero-terminated and lives until the call ends.
         // SAFETY: chuỗi kết thúc bằng 0 và sống tới hết lời gọi.
         unsafe { RegisterClipboardFormatW(ten.as_ptr()) }
     }
 
     pub fn co_dinh_dang(dinh_dang: u32) -> bool {
+        // SAFETY: only queries, doesn't open the clipboard.
         // SAFETY: chỉ hỏi, không mở bảng tạm.
         unsafe { IsClipboardFormatAvailable(dinh_dang) != 0 }
     }
 
     pub fn so_thu_tu() -> u32 {
+        // SAFETY: no parameters.
         // SAFETY: không tham số.
         unsafe { GetClipboardSequenceNumber() }
     }
 
+    /// Opens the clipboard (retrying a few times if another app has it open), runs `viec`, closes it.
     /// Mở bảng tạm (thử lại vài lần nếu ứng dụng khác đang mở), chạy `viec`, đóng lại.
     fn mo<T>(hwnd: isize, viec: impl FnOnce() -> T) -> Option<T> {
         for _ in 0..10 {
+            // SAFETY: hwnd is the app's own window (or 0).
             // SAFETY: hwnd là cửa sổ của chính ứng dụng (hoặc 0).
             if unsafe { OpenClipboard(hwnd as HWND) } != 0 {
                 let kq = viec();
+                // SAFETY: opened successfully above.
                 // SAFETY: đã mở thành công ở trên.
                 unsafe { CloseClipboard() };
                 return Some(kq);
@@ -201,14 +236,17 @@ mod win {
         None
     }
 
+    /// Clears the clipboard then sets the formats. An empty list only clears.
     /// Xoá bảng tạm rồi đặt các định dạng. Danh sách rỗng thì chỉ xoá.
     pub fn ghi(hwnd: isize, cac: &[(u32, Vec<u8>)]) -> Result<(), String> {
         mo(hwnd, || {
+            // SAFETY: the clipboard is open by this thread.
             // SAFETY: bảng tạm đang mở bởi luồng này.
             if unsafe { EmptyClipboard() } == 0 {
                 return Err(loi::ngon_ngu::tr("Couldn't clear the clipboard", "Không xoá được bảng tạm").to_string());
             }
             for (dinh_dang, du_lieu) in cac {
+                // SAFETY: allocates global memory, copies the data in, hands it to the clipboard; on failure frees it.
                 // SAFETY: cấp vùng nhớ toàn cục, chép dữ liệu vào, giao cho bảng tạm; hỏng thì tự giải phóng.
                 unsafe {
                     let h = GlobalAlloc(GMEM_MOVEABLE, du_lieu.len().max(1));
@@ -233,12 +271,14 @@ mod win {
         .unwrap_or_else(|| Err(loi::ngon_ngu::tr("The clipboard is being used by another app", "Bảng tạm đang bị ứng dụng khác giữ").to_string()))
     }
 
+    /// Reads the whole data block of one format.
     /// Đọc nguyên khối dữ liệu của một định dạng.
     pub fn doc(hwnd: isize, dinh_dang: u32) -> Option<Vec<u8>> {
         if !co_dinh_dang(dinh_dang) {
             return None;
         }
         mo(hwnd, || {
+            // SAFETY: the clipboard is open; the memory belongs to the clipboard, locked only to copy out, then unlocked.
             // SAFETY: bảng tạm đang mở; vùng nhớ thuộc bảng tạm, chỉ khoá để chép ra rồi mở khoá.
             unsafe {
                 let h = GetClipboardData(dinh_dang);
@@ -266,6 +306,7 @@ mod kiem_thu {
     fn dropfiles_dung_roi_doc_lai() {
         let ds = vec![PathBuf::from(r"C:\Dự án\Báo cáo tháng 11.docx"), PathBuf::from(r"D:\a b\c")];
         let khoi = dung_dropfiles(&ds);
+        // Header: pFiles = 20, fWide = 1; ends with two 0 characters (4 zero bytes).
         // Tiêu đề: pFiles = 20, fWide = 1; kết thúc bằng hai ký tự 0 (4 byte 0).
         assert_eq!(&khoi[..4], &20u32.to_le_bytes());
         assert_eq!(&khoi[16..20], &1u32.to_le_bytes());
@@ -275,16 +316,19 @@ mod kiem_thu {
 
     #[test]
     fn dropfiles_cua_explorer_va_du_lieu_hong() {
+        // Block as Explorer sets it: pFiles = 20, with coordinates, fWide = 1.
         // Khối như Explorer đặt: pFiles = 20, có toạ độ, fWide = 1.
         let mut khoi = vec![20, 0, 0, 0, 5, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
         for c in "C:\\x.txt\0\0".encode_utf16() {
             khoi.extend_from_slice(&c.to_le_bytes());
         }
         assert_eq!(doc_dropfiles(&khoi), [PathBuf::from(r"C:\x.txt")]);
+        // ANSI form.
         // Dạng ANSI.
         let mut ansi = vec![20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         ansi.extend_from_slice(b"C:\\a.txt\0C:\\b.txt\0\0");
         assert_eq!(doc_dropfiles(&ansi), [PathBuf::from(r"C:\a.txt"), PathBuf::from(r"C:\b.txt")]);
+        // Corrupt: too short, pFiles points outside.
         // Hỏng: ngắn quá, pFiles chỉ ra ngoài.
         assert!(doc_dropfiles(&[1, 2, 3]).is_empty());
         let mut sai = khoi.clone();

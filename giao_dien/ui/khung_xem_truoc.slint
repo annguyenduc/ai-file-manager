@@ -1,3 +1,5 @@
+// The "Preview" section of the right-hand pane: info on the selected file (name, type,
+// size, date modified) and a 256 preview image if the file type has one.
 // Mục "Xem trước" của khung bên phải: thông tin tệp đang chọn (tên, loại,
 // kích thước, ngày sửa) và hình xem trước 256 nếu loại tệp có hình.
 
@@ -15,6 +17,7 @@ component DongThongTin inherits HorizontalLayout {
         font-size: Token.co_nhan;
         color: Token.chu_3;
         vertical-alignment: center;
+        overflow: elide;
     }
 
     Text {
@@ -30,6 +33,8 @@ component DongThongTin inherits HorizontalLayout {
 export component KhungXemTruoc inherits VerticalLayout {
     spacing: Token.k4;
 
+    // 256 preview image of the selected file (store `xem_truoc`), scaled to fit the box,
+    // keeping aspect ratio. File types without an image keep the large Windows icon.
     // Hình xem trước 256 của tệp đang chọn (kho `xem_truoc`), thu vừa ô và
     // giữ tỉ lệ. Loại tệp không có hình thì giữ biểu tượng lớn của Windows.
     Rectangle {
@@ -98,6 +103,15 @@ export component KhungXemTruoc inherits VerticalLayout {
             nhan: @tr("preview" => "Date modified");
             gia_tri: GD.xem.ngay == "" ? "—" : GD.xem.ngay;
         }
+
+        // Details (like the Details pane of File Explorer): date created, attributes and the
+        // properties Windows lists for this file type.
+        // Chi tiết (như khung Chi tiết của File Explorer): ngày tạo, thuộc tính và các thuộc tính
+        // Windows liệt kê cho loại tệp này.
+        for d in GD.xem.chi_tiet: DongThongTin {
+            nhan: d.nhan;
+            gia_tri: d.gia_tri;
+        }
     }
 
     if !GD.xem.co_chon && GD.xem.so_chon <= 1: VerticalLayout {
@@ -118,6 +132,7 @@ export component KhungXemTruoc inherits VerticalLayout {
         }
     }
 
+    // Multiple items selected: item count and total size.
     // Chọn nhiều mục: số mục và tổng dung lượng.
     if GD.xem.so_chon > 1: VerticalLayout {
         spacing: Token.k2;

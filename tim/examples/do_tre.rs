@@ -1,6 +1,9 @@
+//! Measure the latency from creating a file in `ung_dung/thu_nghiem/tam_kiem_thu/tim/` until it is found,
+//! and from deleting it until it is no longer found. Prints only measurements, no paths.
 //! Đo độ trễ từ lúc tạo một tệp trong `ung_dung/thu_nghiem/tam_kiem_thu/tim/` tới lúc tìm thấy nó,
 //! và từ lúc xoá tới lúc hết thấy. Chỉ in số đo, không in đường dẫn.
 //!
+//! Usage: `cargo run --release --example do_tre -- [--luu <save folder>] [--goc <root>]... [count]`
 //! Dùng: `cargo run --release --example do_tre -- [--luu <thư mục lưu>] [--goc <gốc>]... [số lần]`
 
 mod chung;
@@ -37,6 +40,7 @@ fn main() {
     }
     let thu_muc = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("thu_nghiem").join("tam_kiem_thu").join("tim").join("tre");
     std::fs::create_dir_all(&thu_muc).unwrap();
+    // Wait a moment for the first watch round to finish.
     // Chờ một chút cho vòng theo dõi đầu tiên chạy xong.
     std::thread::sleep(Duration::from_secs(1));
     for i in 0..so_lan {

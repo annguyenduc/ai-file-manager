@@ -1,9 +1,12 @@
+//! Sort the list by column. Directories always come before files; names compare
+//! naturally (tep_2 before tep_10), case- and diacritic-insensitive.
 //! Sắp xếp danh sách theo cột. Thư mục luôn đứng trước tệp; tên so theo kiểu
 //! tự nhiên (tep_2 trước tep_10), không phân biệt hoa thường và dấu.
 
 use crate::muc::MucTep;
 use std::cmp::Ordering;
 
+/// Column used for sorting. The ordinal is used directly by the UI.
 /// Cột dùng để sắp xếp. Số thứ tự được giao diện dùng trực tiếp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cot {
@@ -16,6 +19,7 @@ pub enum Cot {
 }
 
 impl Cot {
+    /// Convert from the UI's column ordinal; unknown numbers fall back to the Name column.
     /// Đổi từ số thứ tự cột của giao diện; số lạ thì về cột Tên.
     pub fn tu_so(so: i32) -> Cot {
         match so {
@@ -29,6 +33,7 @@ impl Cot {
     }
 }
 
+/// Sort criteria: which column and whether descending.
 /// Tiêu chí sắp xếp: cột nào và có giảm dần không.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SapXep {
@@ -43,6 +48,7 @@ impl Default for SapXep {
 }
 
 impl SapXep {
+    /// Clicking a column header: same column reverses the direction, a different column sorts ascending.
     /// Bấm vào tiêu đề cột: cùng cột thì đảo chiều, khác cột thì tăng dần.
     pub fn bam_cot(self, cot: Cot) -> SapXep {
         if self.cot == cot {
@@ -53,18 +59,22 @@ impl SapXep {
     }
 }
 
+/// Split a run of digits off the start of a byte string; returns (digits, remainder).
 /// Cắt một dãy chữ số ở đầu chuỗi byte; trả về (dãy số, phần còn lại).
 fn cat_so(b: &[u8]) -> (&[u8], &[u8]) {
     let dai = b.iter().take_while(|c| c.is_ascii_digit()).count();
     b.split_at(dai)
 }
 
+/// Strip leading zeros from a run of digits.
 /// Bỏ các số 0 ở đầu một dãy chữ số.
 fn bo_khong_dau(so: &[u8]) -> &[u8] {
     let dau = so.iter().take_while(|c| **c == b'0').count();
     &so[dau..]
 }
 
+/// Natural comparison of two folded keys: digit runs compare by value, the rest
+/// compares by bytes (UTF-8 preserves code point order).
 /// So sánh tự nhiên hai khoá đã gập: đoạn chữ số so theo giá trị, phần còn
 /// lại so theo byte (UTF-8 giữ đúng thứ tự mã ký tự).
 pub fn so_tu_nhien(a: &str, b: &str) -> Ordering {
@@ -96,11 +106,13 @@ pub fn so_tu_nhien(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// Compare by name: folded key first, then the original name so the order is always deterministic.
 /// So theo tên: khoá gập trước, tên gốc sau để thứ tự luôn xác định.
 fn so_ten(a: &MucTep, b: &MucTep) -> Ordering {
     so_tu_nhien(&a.khoa, &b.khoa).then_with(|| a.ten.cmp(&b.ten))
 }
 
+/// Compare two entries by the criteria. Directories always come before files, regardless of direction.
 /// So hai mục theo tiêu chí. Thư mục luôn trước tệp, bất kể chiều sắp xếp.
 pub fn so_sanh(a: &MucTep, b: &MucTep, sx: SapXep) -> Ordering {
     if a.la_thu_muc != b.la_thu_muc {
@@ -122,6 +134,7 @@ pub fn so_sanh(a: &MucTep, b: &MucTep, sx: SapXep) -> Ordering {
     }
 }
 
+/// Sort in place.
 /// Sắp xếp tại chỗ.
 pub fn sap_xep(muc: &mut [MucTep], sx: SapXep) {
     muc.sort_unstable_by(|a, b| so_sanh(a, b, sx));
@@ -170,6 +183,7 @@ mod kiem_thu {
         let mut ds = vec![tep("x.pdf", 1, 300), tep("y.docx", 1, 100), tep("z.pdf", 1, 200)];
         sap_xep(&mut ds, SapXep { cot: Cot::NgaySua, giam: false });
         assert_eq!(ten(&ds), ["y.docx", "z.pdf", "x.pdf"]);
+        // "Tài liệu PDF" comes before "Văn bản Word"; same type falls back to name.
         // "Tài liệu PDF" đứng trước "Văn bản Word"; cùng loại thì theo tên.
         sap_xep(&mut ds, SapXep { cot: Cot::Loai, giam: false });
         assert_eq!(ten(&ds), ["x.pdf", "z.pdf", "y.docx"]);
