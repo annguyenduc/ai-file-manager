@@ -1,0 +1,26 @@
+name: Build QuanLyTep Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/*.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build quanlytep.exe
+        run: cargo build --release -p giao_dien
+
+      - name: Upload quanlytep.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuanLyTep-Windows-CleanBuild
+          path: target/release/quanlytep.exe
