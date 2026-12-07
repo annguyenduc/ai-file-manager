@@ -85,7 +85,14 @@ pub struct BoDieuKhien {
     /// Mã ngăn trái của tab đang xem lúc nút bánh răng mở Cài đặt: bấm bánh răng lần nữa là quay
     /// về tab đó.
     tab_truoc_cai_dat: Cell<Option<u64>>,
+    /// Folders of the tabs closed in this window, newest last: Ctrl+Shift+T reopens them one by one.
+    /// Thư mục của các tab đã đóng trong cửa sổ này, mới nhất ở cuối: Ctrl+Shift+T mở lại từng cái.
+    tab_da_dong: RefCell<Vec<PathBuf>>,
 }
+
+/// Closed tabs remembered per window.
+/// Số tab đã đóng được nhớ cho mỗi cửa sổ.
+const TOI_DA_TAB_DA_DONG: usize = 20;
 
 fn chuoi(duong: &Path) -> SharedString {
     duong.to_string_lossy().as_ref().into()
@@ -350,6 +357,7 @@ impl BoDieuKhien {
             cho_mo_tep,
             khi_tai_xong: RefCell::new(None),
             tab_truoc_cai_dat: Cell::new(None),
+            tab_da_dong: RefCell::new(Vec::new()),
         });
         BO.with(|o| *o.borrow_mut() = Some(bo.clone()));
         // File icons arriving from the background thread: redraw both lists and the preview pane.
@@ -992,6 +1000,29 @@ impl BoDieuKhien {
                 self.dong_bo();
             }
             None => self.mo_tab_moi(&ViTriAo::CaiDat.duong()),
+        }
+    }
+
+    /// A tab was closed: remembers its folder (search results are not a place to come back to).
+    /// Vừa đóng một tab: nhớ thư mục của nó (kết quả tìm không phải nơi để quay lại).
+    pub fn nho_tab_da_dong(&self, duong: PathBuf) {
+        if duong.as_os_str().is_empty() || duong.to_string_lossy().starts_with("tim:") {
+            return;
+        }
+        let mut ds = self.tab_da_dong.borrow_mut();
+        ds.push(duong);
+        if ds.len() > TOI_DA_TAB_DA_DONG {
+            ds.remove(0);
+        }
+    }
+
+    /// Ctrl+Shift+T: reopens the tab closed last, in a new tab.
+    /// Ctrl+Shift+T: mở lại tab vừa đóng gần nhất, trong một tab mới.
+    pub fn mo_lai_tab(&self) {
+        let duong = self.tab_da_dong.borrow_mut().pop();
+        match duong {
+            Some(d) => self.mo_tab_moi(&d),
+            None => self.bao(loi::ngon_ngu::tr("No closed tab to reopen.", "Không còn tab đã đóng nào để mở lại.")),
         }
     }
 

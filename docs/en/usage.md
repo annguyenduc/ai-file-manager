@@ -55,7 +55,7 @@ Lower-case text ignores Vietnamese accents: `ban ve` finds `Bản vẽ`.
 
 **Views** — the View button: Details, Compact details, Large / Medium / Small icons, List, Tiles; Ctrl+Shift+1…8 like File Explorer; Ctrl+mouse wheel changes size. View › Show: item check boxes, file name extensions, hidden items, details pane. Sort › Group by: none, name, date modified, type, size; click a group header to collapse it. In Details, right-click the header to choose and reorder columns, drag header edges to resize, Ctrl+numpad plus fits all columns. Layout, sorting and grouping are remembered per folder.
 
-**Tabs and sessions** — Ctrl+T new tab, Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+1…8 go to tab N, Ctrl+9 last tab; drag tabs to reorder. Middle-click a folder (in any view, the navigation pane or the address bar) to open it in a background tab; middle-click a tab to close it. Tabs, the active tab and split view are restored on restart; change in Settings › General › On reopen (previous tabs / Home).
+**Tabs and sessions** — Ctrl+T new tab, Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+1…8 go to tab N, Ctrl+9 last tab, Ctrl+Shift+T reopens the tab closed last; drag tabs to reorder. Middle-click a folder (in any view, the navigation pane or the address bar), or select folders and press Ctrl+Enter, to open them in background tabs; middle-click a tab to close it. Tabs, the active tab and split view are restored on restart; change in Settings › General › On reopen (previous tabs / Home).
 
 **Address bar** — the arrow after each segment lists its subfolders; the first arrow opens Home, known folders, This PC and drives; the "…" segment shows hidden segments. Click empty space, Alt+D, Ctrl+L or F4 to type; suggestions appear (↑ ↓ choose, Tab accepts and keeps typing, Enter goes, Esc cancels). Accepts normal and relative paths, `\\server\share`, `%VARIABLES%` (e.g. `%TEMP%`), `shell:` names (e.g. `shell:Downloads`), file paths (opens the containing folder and selects the file) and the commands `cmd`, `powershell`, `wt` (opened in the current folder).
 
@@ -79,6 +79,17 @@ Press F1 (or Settings › Advanced › Keyboard shortcuts) for the full list. Mo
 | Tab | Switch pane in split view |
 | F5 / F11 | Refresh / Full screen |
 | Ctrl+N | New window |
+| Ctrl+Shift+T | Reopen the tab closed last |
+| Ctrl+Enter | Open the selected folder in a background tab |
+| Ctrl+B | Show / hide the navigation pane |
+| Alt+Q | Navigation pane: Quick access ↔ Tree |
+| Alt+S | Split view on / off |
+| Alt+P / Alt+A | Open / close the Preview pane / the Agent pane |
+| Ctrl+comma | Open / close Settings |
+
+**Mouse** — middle-click a folder for a background tab, middle-click a tab to close it; the Back / Forward buttons of a mouse work anywhere in the window; Ctrl + mouse wheel changes the size of the view (Content, Tiles, Details, List, then small to extra large icons).
+
+**Touchpad (laptops)** — two-finger scrolling is smooth, pixel by pixel; pinching or stretching two fingers changes the size of the view like Ctrl + mouse wheel; a two-finger tap is a right-click. A touchpad has no middle button, so everything a middle-click does has another way: Ctrl+Enter or right-click › *Open in new tab* to open a tab, the × or Ctrl+W to close one. For a real middle-click: Windows Settings › Bluetooth & devices › Touchpad › Three-finger gestures › Taps › *Middle mouse button*. Three- and four-finger swipes belong to Windows (switching windows and desktops); an app does not receive them.
 
 ## Not in this version
 

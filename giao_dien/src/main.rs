@@ -23,6 +23,7 @@ mod bieu_tuong_tep;
 mod cai_cli;
 mod cai_dat;
 mod cay_thu_muc;
+mod chuot;
 mod cong_cu;
 mod chi_tiet;
 mod cot_shell;
@@ -257,6 +258,7 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     // Agent lớn: chỉ tìm chương trình (không chạy gì); phiên mở khi người dùng cần.
     cai_cli::noi(&ui);
     cong_cu::noi(&ui);
+    chuot::khoi_tao(&ui);
     hieu_nang::noi(&ui);
     agent_gd::khoi_tao(
         &ui,

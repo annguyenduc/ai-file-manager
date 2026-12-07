@@ -273,6 +273,11 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
         "hien" => gd.invoke_bat_tat_hien(gia_tri.trim().into()),
         "lenh-chon" => gd.invoke_lenh_chon(so),
         "lan-ctrl" => crate::xem_gd::lan_ctrl(bo, gia_tri.trim() == "to"),
+        // "chuot-that:lui|toi|chum-to|chum-nho|lan": a real mouse message posted to the app's own
+        // window (src/chuot.rs), to test the Back / Forward buttons and the touchpad pinch.
+        // "chuot-that:lui|toi|chum-to|chum-nho|lan": một tin nhắn chuột thật gửi vào chính cửa sổ
+        // của ứng dụng (src/chuot.rs), để thử nút Lùi / Tới và cử chỉ chụm trên bàn di chuột.
+        "chuot-that" => crate::chuot::gui_that(ui, gia_tri.trim()),
         "dong-nhom" => gd.invoke_bat_tat_nhom(gd.get_ngan_hoat_dong(), so),
         "vua-cot" => gd.invoke_vua_cot(),
         // "tha-cot:column,target" drops a dragged header (target = column id × 2, + 1 = after it).

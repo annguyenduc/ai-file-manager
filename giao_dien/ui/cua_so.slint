@@ -89,8 +89,29 @@ export component CuaSo inherits Window {
             return EventResult.accept;
         }
         if (phim.modifiers.control && !phim.modifiers.alt) {
+            // Ctrl+Shift+T: the tab closed last comes back (before Ctrl+T, which ignores Shift).
+            // Ctrl+Shift+T: tab vừa đóng mở lại (xét trước Ctrl+T, vốn không để ý Shift).
+            if (phim.modifiers.shift && (phim.text == "t" || phim.text == "T")) {
+                GD.mo_lai_tab();
+                return EventResult.accept;
+            }
             if (phim.text == "t" || phim.text == "T") {
                 GD.them_tab();
+                return EventResult.accept;
+            }
+            // Ctrl+comma: Settings, opened and closed like its gear button.
+            // Ctrl+dấu phẩy: Cài đặt, mở và đóng như nút bánh răng.
+            if (phim.text == ",") {
+                GD.hien_moi = false;
+                GD.hien_sap_xep = false;
+                GD.bat_tat_trang_cai_dat();
+                return EventResult.accept;
+            }
+            // Ctrl+B: shows / hides the navigation pane.
+            // Ctrl+B: hiện / ẩn ngăn điều hướng.
+            if (!phim.modifiers.shift && (phim.text == "b" || phim.text == "B")) {
+                GD.hien_ngan_trai = !GD.hien_ngan_trai;
+                GD.luu_bo_cuc();
                 return EventResult.accept;
             }
             if (phim.text == "w" || phim.text == "W") {
@@ -120,6 +141,33 @@ export component CuaSo inherits Window {
                     GD.hien_khung_phai = true;
                     GD.muc_khung_phai = 0;
                 }
+                return EventResult.accept;
+            }
+            // Alt+A: the Agent pane (the other half of the right-hand pane).
+            // Alt+A: khung Agent (nửa kia của khung phải).
+            if (phim.text == "a" || phim.text == "A") {
+                if (GD.hien_khung_phai && GD.muc_khung_phai == 1) {
+                    GD.hien_khung_phai = false;
+                } else {
+                    GD.hien_khung_phai = true;
+                    GD.muc_khung_phai = 1;
+                }
+                return EventResult.accept;
+            }
+            // Alt+Q: the navigation pane switches between Quick access and Tree.
+            // Alt+Q: ngăn điều hướng đổi giữa Truy cập nhanh và Cây.
+            if (phim.text == "q" || phim.text == "Q") {
+                GD.che_do_ngan = 1 - GD.che_do_ngan;
+                GD.luu_bo_cuc();
+                if (GD.che_do_ngan == 1) {
+                    GD.cay_bat();
+                }
+                return EventResult.accept;
+            }
+            // Alt+S: split view on / off.
+            // Alt+S: bật / tắt chia đôi.
+            if (phim.text == "s" || phim.text == "S") {
+                GD.bat_tat_chia_doi();
                 return EventResult.accept;
             }
             if (phim.text == Key.LeftArrow) {
@@ -214,6 +262,12 @@ export component CuaSo inherits Window {
                     GD.vua_cot();
                     return accept;
                 }
+            }
+            // Ctrl+Enter: the selected folders open in background tabs (like a middle-click).
+            // Ctrl+Enter: các thư mục đang chọn mở trong tab nền (như chuột giữa).
+            if (su_kien.text == Key.Return && su_kien.modifiers.control && !su_kien.modifiers.alt) {
+                GD.mo_chon_tab_nen();
+                return accept;
             }
             if (su_kien.modifiers.control || su_kien.modifiers.alt) {
                 return reject;

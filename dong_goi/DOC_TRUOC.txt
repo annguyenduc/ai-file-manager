@@ -315,7 +315,18 @@ Ctrl+Shift+C   Sao chép đường dẫn    Alt+Enter   Thuộc tính
 Alt+Trái / Phải / Lên   Lùi / Tới / Lên thư mục cha;  Backspace   Lùi
 Nháy đúp vào chỗ trống trong danh sách   Lùi
 Tab            Đổi ngăn khi chia đôi F5   Tải lại     F11   Toàn màn hình
-Ctrl+N         Cửa sổ mới
+Ctrl+N         Cửa sổ mới          Ctrl+Shift+T   Mở lại tab vừa đóng
+Ctrl+Enter     Mở thư mục đang chọn trong tab nền (như chuột giữa)
+Ctrl+B         Hiện / ẩn ngăn trái   Alt+Q   Ngăn trái: Truy cập nhanh <-> Cây
+Alt+S          Bật / tắt chia đôi    Alt+P / Alt+A   Khung Xem trước / Agent
+Ctrl+dấu phẩy  Mở / đóng Cài đặt
+Chuột: chuột giữa vào thư mục mở tab nền, chuột giữa vào tab đóng tab; nút
+  Lùi / Tới của chuột; Ctrl + lăn chuột đổi cỡ kiểu xem.
+Bàn di chuột (laptop): cuộn hai ngón; chụm / tách hai ngón đổi cỡ kiểu xem như
+  Ctrl + lăn chuột; chạm hai ngón là chuột phải. Không có nút giữa thì dùng
+  Ctrl+Enter hoặc chuột phải > Mở trong tab mới, và dấu × hoặc Ctrl+W để đóng
+  tab. Muốn có chuột giữa: Cài đặt Windows > Bluetooth & thiết bị > Bàn di
+  chuột > Cử chỉ ba ngón > Chạm > Nút chuột giữa.
 
 
 8. KHUNG AGENT (CLAUDE CODE / ANTIGRAVITY CLI)

@@ -1040,7 +1040,7 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
 /// tới được danh sách (Flickable nuốt trước), nên bắt ở tầng winit: lọc sự kiện
 /// cửa sổ duy nhất của ứng dụng nằm ở đây (chế độ đo `tu_do` thay bằng lọc riêng).
 fn cai_ctrl_lan(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
-    use slint::winit_030::winit::event::{MouseScrollDelta, WindowEvent};
+    use slint::winit_030::winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
     use slint::winit_030::{EventResult, WinitWindowAccessor};
     let b = Rc::downgrade(bo);
     ui.window().on_winit_window_event(move |_, su_kien| match su_kien {
@@ -1061,7 +1061,28 @@ fn cai_ctrl_lan(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
             crate::hinh_xem::goi_ve(false);
             EventResult::Propagate
         }
-        WindowEvent::MouseWheel { delta, .. } if voi(|tt| tt.ctrl) == Some(true) => {
+        // The Back / Forward buttons of a mouse, wherever the pointer is: like Alt+Left / Alt+Right.
+        // Slint never sees them (it would only hand them to the item under the pointer).
+        // Nút Lùi / Tới của chuột, con trỏ ở đâu cũng được: như Alt+Trái / Alt+Phải. Slint không
+        // nhận được chúng (nó chỉ đưa cho phần tử nằm dưới con trỏ).
+        WindowEvent::MouseInput { state, button: button @ (MouseButton::Back | MouseButton::Forward), .. } => {
+            if *state == ElementState::Pressed {
+                if let Some(ui) = b.upgrade().and_then(|bo| bo.ui()) {
+                    let gd = ui.global::<GD>();
+                    if *button == MouseButton::Back {
+                        gd.invoke_lui();
+                    } else {
+                        gd.invoke_toi();
+                    }
+                }
+            }
+            EventResult::PreventDefault
+        }
+        // Ctrl of the wheel: from the wheel message itself (a touchpad pinch carries the flag
+        // without any key), else from the keyboard (src/chuot.rs).
+        // Ctrl của lần lăn: lấy từ chính tin nhắn lăn (cử chỉ chụm trên bàn di chuột có cờ đó mà
+        // không cần phím nào), không có thì theo bàn phím (src/chuot.rs).
+        WindowEvent::MouseWheel { delta, .. } if crate::chuot::ctrl_khi_lan(voi(|tt| tt.ctrl) == Some(true)) => {
             let buoc = match delta {
                 MouseScrollDelta::LineDelta(_, y) => *y as f64,
                 MouseScrollDelta::PixelDelta(p) => p.y / 60.0,

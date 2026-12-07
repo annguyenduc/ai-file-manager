@@ -771,6 +771,24 @@ fn mo_tab_moi(bo: &BoDieuKhien, cac: &[PathBuf]) {
     bo.dong_bo();
 }
 
+/// Ctrl+Enter: the selected folders of the active pane open in background tabs, what a
+/// middle-click does for one folder (for keyboards and touchpads, which have no middle button).
+/// Ctrl+Enter: các thư mục đang chọn ở ngăn hoạt động mở trong tab nền, như chuột giữa làm với
+/// một thư mục (cho bàn phím và bàn di chuột, vốn không có nút giữa).
+pub fn mo_chon_tab_nen(bo: &BoDieuKhien) {
+    let hoat_dong = bo.trang_thai.borrow().tab_hien().hoat_dong;
+    if tim_ca_may::dang_hien() && hoat_dong == 0 {
+        return;
+    }
+    let Some(m) = muc_cua_ngan(bo, hoat_dong, None) else { return };
+    if !m.tat_ca_thu_muc() {
+        return;
+    }
+    for d in m.duong().into_iter().take(TOI_DA_TAB) {
+        crate::dieu_huong::mo_tab_nen(bo, d);
+    }
+}
+
 /// Folder: open in pane `so`; file: open its containing folder with the file preselected.
 /// Thư mục: mở ở ngăn `so`; tệp: mở thư mục chứa và chọn sẵn tệp.
 fn mo_o_ngan(bo: &BoDieuKhien, so: usize, duong: &Path, la_thu_muc: bool) {

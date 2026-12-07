@@ -55,7 +55,7 @@ Chữ thường không cần dấu: `ban ve` vẫn tìm ra `Bản vẽ`.
 
 **Kiểu xem, Hiện, Nhóm theo**: nút Xem có Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô; Ctrl+Shift+1…8 như File Explorer; Ctrl + lăn chuột đổi cỡ. Xem › Hiện: ô đánh dấu, đuôi tên tệp, mục ẩn, khung bên phải. Sắp xếp › Nhóm theo: không, tên, ngày sửa, loại, kích thước; bấm tiêu đề nhóm để thu gọn / mở. Kiểu Chi tiết: chuột phải hàng tiêu đề để chọn cột, đổi thứ tự; kéo mép tiêu đề để đổi bề rộng; Ctrl + dấu cộng (bàn phím số) giãn vừa nội dung. Bố cục, sắp xếp, nhóm được nhớ theo từng thư mục.
 
-**Tab và mở lại phiên**: Ctrl+T tab mới, Ctrl+W đóng tab, Ctrl+Tab / Ctrl+Shift+Tab chuyển vòng, Ctrl+1…8 tới tab thứ mấy, Ctrl+9 tab cuối; kéo tab để đổi chỗ. Bấm chuột giữa vào thư mục (ở mọi kiểu xem, ngăn trái, ô địa chỉ) thì mở trong tab nền; chuột giữa vào tab thì đóng. Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại; đổi ở Cài đặt › Chung › Khi mở lại.
+**Tab và mở lại phiên**: Ctrl+T tab mới, Ctrl+W đóng tab, Ctrl+Tab / Ctrl+Shift+Tab chuyển vòng, Ctrl+1…8 tới tab thứ mấy, Ctrl+9 tab cuối, Ctrl+Shift+T mở lại tab vừa đóng; kéo tab để đổi chỗ. Bấm chuột giữa vào thư mục (ở mọi kiểu xem, ngăn trái, ô địa chỉ) hoặc chọn thư mục rồi bấm Ctrl+Enter thì mở trong tab nền; chuột giữa vào tab thì đóng. Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại; đổi ở Cài đặt › Chung › Khi mở lại.
 
 **Ô địa chỉ**: mũi tên sau mỗi mảnh mở danh sách thư mục con; mũi tên đầu mở Trang chủ, thư mục quen, Máy này, ổ đĩa; mảnh "…" mở các mảnh bị ẩn. Bấm chỗ trống, Alt+D, Ctrl+L hoặc F4 để gõ, có gợi ý (↑ ↓ chọn, Tab nhận để gõ tiếp, Enter đi, Esc thôi). Nhận đường dẫn thường hoặc tương đối, `\\máy\thư_mục`, `%BIẾN%` (ví dụ `%TEMP%`), `shell:tên` (ví dụ `shell:Downloads`), đường dẫn tệp (mở thư mục chứa và chọn tệp), và lệnh `cmd`, `powershell`, `wt` (mở ở thư mục đang xem).
 
@@ -78,6 +78,17 @@ Bấm F1 (hoặc Cài đặt › Nâng cao › Phím tắt) để xem đủ mọ
 | Tab | Đổi ngăn khi chia đôi |
 | F5 / F11 | Tải lại / Toàn màn hình |
 | Ctrl+N | Cửa sổ mới |
+| Ctrl+Shift+T | Mở lại tab vừa đóng |
+| Ctrl+Enter | Mở thư mục đang chọn trong tab nền |
+| Ctrl+B | Hiện / ẩn ngăn điều hướng |
+| Alt+Q | Ngăn điều hướng: Truy cập nhanh ↔ Cây |
+| Alt+S | Bật / tắt chia đôi |
+| Alt+P / Alt+A | Mở / đóng khung Xem trước / khung Agent |
+| Ctrl+dấu phẩy | Mở / đóng Cài đặt |
+
+**Chuột**: chuột giữa vào thư mục mở tab nền, chuột giữa vào tab thì đóng tab; nút Lùi / Tới của chuột hoạt động ở mọi chỗ trong cửa sổ; Ctrl + lăn chuột đổi cỡ kiểu xem (Nội dung, Ô, Chi tiết, Danh sách, rồi biểu tượng nhỏ tới rất lớn).
+
+**Bàn di chuột (laptop)**: cuộn hai ngón mượt theo từng điểm ảnh; chụm / tách hai ngón đổi cỡ kiểu xem như Ctrl + lăn chuột; chạm hai ngón là chuột phải. Bàn di chuột không có nút giữa, nên mỗi việc của chuột giữa đều có lối khác: Ctrl+Enter hoặc chuột phải › *Mở trong tab mới* để mở tab, dấu × hoặc Ctrl+W để đóng tab. Muốn có chuột giữa thật: Cài đặt Windows › Bluetooth & thiết bị › Bàn di chuột › Cử chỉ ba ngón › Chạm › *Nút chuột giữa*. Vuốt ba, bốn ngón là của Windows (đổi cửa sổ, màn hình nền), ứng dụng không nhận được.
 
 ## Chưa có ở bản này
 

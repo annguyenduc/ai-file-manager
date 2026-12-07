@@ -714,6 +714,10 @@ export global GD {
     // The gear button: opens Settings, or closes its tab when that tab is the one shown.
     // Nút bánh răng: mở Cài đặt, hoặc đóng tab đó khi đang xem chính nó.
     callback bat_tat_trang_cai_dat();
+    // Ctrl+Shift+T: reopens the tab closed last. Ctrl+Enter: the selected folders open in background tabs.
+    // Ctrl+Shift+T: mở lại tab vừa đóng. Ctrl+Enter: các thư mục đang chọn mở trong tab nền.
+    callback mo_lai_tab();
+    callback mo_chon_tab_nen();
     // Selected group and search text of the Settings page (kept while switching tabs).
     // Nhóm đang chọn và chữ tìm của trang Cài đặt (giữ khi chuyển tab).
     in-out property <int> nhom_cai_dat: 0;

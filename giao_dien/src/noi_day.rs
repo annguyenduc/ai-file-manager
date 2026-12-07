@@ -153,6 +153,8 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     noi!(gd, bo, on_lenh_trang_chu, |b, lenh| { b.lenh_trang_chu(lenh.as_str()) });
     noi!(gd, bo, on_mo_trang_cai_dat, |b| { b.mo_trang_cai_dat() });
     noi!(gd, bo, on_bat_tat_trang_cai_dat, |b| { b.bat_tat_trang_cai_dat() });
+    noi!(gd, bo, on_mo_lai_tab, |b| { b.mo_lai_tab() });
+    noi!(gd, bo, on_mo_chon_tab_nen, |b| { crate::menu_phai::mo_chon_tab_nen(&b) });
     noi!(gd, bo, on_bam_cot, |b, so_ngan, cot| {
         if so_ngan == 0 && tim_ca_may::dang_hien() {
             return;
@@ -329,7 +331,11 @@ fn dang_o_ket_qua_tim(bo: &BoDieuKhien) -> bool {
 /// Closes a tab; if it is the last tab, closes the window too, like File Explorer.
 /// Đóng một tab; nếu đó là tab cuối cùng thì đóng luôn cửa sổ như File Explorer.
 fn dong_tab(bo: &BoDieuKhien, vi_tri: usize) {
+    let duong = bo.trang_thai.borrow().cac_tab().get(vi_tri).map(|tab| tab.ngan_hd().duong_dan().to_path_buf());
     if bo.sua(|t| t.dong_tab(vi_tri)) {
+        if let Some(d) = duong {
+            bo.nho_tab_da_dong(d);
+        }
         bo.dat_lai_hang();
         bo.dong_bo();
     } else if bo.trang_thai.borrow().so_tab() == 1 {
