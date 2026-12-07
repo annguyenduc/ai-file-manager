@@ -1,15 +1,15 @@
-// Custom-drawn title bar, 40 tall, sharing a row with the tabs: pill-shaped tabs with radius 10
-// on the left (hover shows the full path, middle click closes, drag to reorder), a
-// + button after the last tab; empty space can be dragged to move the window, double-clicked to
+// Custom-drawn title bar, 40 tall, sharing a row with the tabs: bordered pill tabs on the left
+// (the open one wears the selected-item ring; hover shows the full path, middle click closes,
+// drag to reorder), a round + button after the last tab; empty space can be dragged to move the window, double-clicked to
 // maximize / restore; three window buttons in the right corner.
-// Thanh tiêu đề tự vẽ, cao 40, chung một hàng với tab: tab dạng viên bo 10
-// bên trái (rê chuột hiện đường dẫn đủ, chuột giữa đóng, kéo để đổi chỗ), nút
-// + sau tab cuối; vùng trống kéo được để di chuyển cửa sổ, nháy đúp để phóng
+// Thanh tiêu đề tự vẽ, cao 40, chung một hàng với tab: tab dạng viên thuốc có viền bên trái
+// (tab đang mở mang vòng viền của mục đang chọn; rê chuột hiện đường dẫn đủ, chuột giữa đóng,
+// kéo để đổi chỗ), nút + tròn sau tab cuối; vùng trống kéo được để di chuyển cửa sổ, nháy đúp để phóng
 // to / khôi phục; ba nút cửa sổ ở góc phải.
 
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
-import { NutBieuTuong } from "co_ban.slint";
+import { NutBieuTuong, NenChon } from "co_ban.slint";
 import { GoiY } from "goi_y.slint";
 import { GD } from "trang_thai.slint";
 import { NutCuaSoNhom } from "nut_cua_so.slint";
@@ -48,19 +48,25 @@ component TheTab inherits Rectangle {
     max-width: Token.rong_tab_toi_da * ty_le_rong;
     preferred-width: Token.rong_tab_toi_da * ty_le_rong;
     horizontal-stretch: 0;
-    border-radius: Token.bo_nut;
-    // Inactive tab: `nen_tab` backing (enough contrast on any backdrop), text color
-    // `chu`; hover adds `ro` like every button. Active tab: opaque surface, soft shadow.
-    // Tab chưa mở: lót nền `nen_tab` (đủ tương phản trên mọi backdrop), chữ màu
-    // `chu`; rê chuột phủ thêm `ro` như mọi nút. Tab đang mở: mặt đục, bóng nhẹ.
+    border-radius: self.height / 2;
+    // Inactive tab: `nen_tab` backing (enough contrast on any backdrop) inside a thin border, text
+    // color `chu`; hover adds `ro` like every button. Active tab: opaque surface inside the
+    // selected-item ring (accent → amber, Settings › Selection border), soft shadow.
+    // Tab chưa mở: lót nền `nen_tab` (đủ tương phản trên mọi backdrop) trong viền mảnh, chữ màu
+    // `chu`; rê chuột phủ thêm `ro` như mọi nút. Tab đang mở: mặt đục trong vòng viền của mục
+    // đang chọn (nhấn → hổ phách, Cài đặt › Viền mục đang chọn), bóng nhẹ.
     background: dang_hien ? Token.mat : Token.nen_tab;
-    border-width: dang_hien ? Token.vien_dang_bat : 0px;
-    border-color: Token.nhan;
+    border-width: dang_hien ? 0px : Token.net;
+    border-color: Token.vien_dam;
     drop-shadow-color: dang_hien ? Token.bong_nhe : Token.trong;
     drop-shadow-offset-y: Token.bong_nhe_y;
     drop-shadow-blur: Token.bong_nhe_mo;
     accessible-role: tab;
     accessible-label: tieu_de;
+    if root.dang_hien: NenChon {
+        bo: root.height / 2;
+        long: Token.mat;
+    }
     if !root.dang_hien: Rectangle {
         border-radius: root.border-radius;
         background: vung.has-hover ? Token.ro : Token.trong;
@@ -163,8 +169,8 @@ component TheTab inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: Token.k3;
-        padding-right: Token.k1 + Token.khe;
+        padding-left: Token.k3 + Token.khe;
+        padding-right: Token.k1;
         spacing: Token.k2;
         BieuTuong {
             ky_hieu: root.ao == 1 ? KyHieu.nha : root.ao == 2 ? KyHieu.may_nay : root.ao == 3 ? KyHieu.cai_dat : root.ao == 4 ? KyHieu.xoa : root.ao == 6 ? KyHieu.mang : root.ao == 7 ? KyHieu.thu_vien : KyHieu.thu_muc;
@@ -188,7 +194,7 @@ component TheTab inherits Rectangle {
             Rectangle {
                 width: Token.cao_nho;
                 height: Token.cao_nho;
-                border-radius: Token.bo_goi_y;
+                border-radius: self.height / 2;
                 background: vung_dong.pressed ? Token.nhan_xuong : vung_dong.has-hover ? Token.ro : Token.trong;
                 visible: root.dang_hien || vung.has-hover || vung_dong.has-hover;
                 accessible-role: button;
@@ -251,8 +257,8 @@ export component ThanhTieuDe inherits Rectangle {
         y: (root.height - self.height) / 2;
         width: DH.rong_chen;
         height: Token.cao_nut;
-        border-radius: Token.bo_nut;
-        border-width: Token.vien_dang_bat;
+        border-radius: self.height / 2;
+        border-width: Token.net;
         border-color: Token.nhan;
         background: Token.ro;
     }
@@ -297,8 +303,10 @@ export component ThanhTieuDe inherits Rectangle {
             Rectangle {
                 width: Token.cao_nut;
                 height: Token.cao_nut;
-                border-radius: Token.bo_nut;
+                border-radius: self.height / 2;
                 background: Token.nen_tab;
+                border-width: Token.net;
+                border-color: Token.vien_dam;
                 NutBieuTuong {
                     ky_hieu: KyHieu.them;
                     goi_y: @tr("Open new tab (Ctrl+T)");

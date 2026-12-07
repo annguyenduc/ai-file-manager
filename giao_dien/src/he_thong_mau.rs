@@ -280,6 +280,36 @@ mod kiem_thu {
         (ma[0], ma[1])
     }
 
+    /// Every color code on a token line, in order.
+    /// Mọi mã màu trên một dòng token, theo thứ tự.
+    fn day_mau(ten: &str) -> Vec<[f64; 3]> {
+        let dong = dong_token(ten);
+        dong.match_indices('#')
+            .map(|(i, _)| {
+                let h = &dong[i + 1..i + 7];
+                let k = |a: usize| u8::from_str_radix(&h[a..a + 2], 16).unwrap() as f64;
+                [k(0), k(2), k(4)]
+            })
+            .collect()
+    }
+
+    /// Settings group hues: nine per mode, and the glyph reaches 4.5:1 on its own chip (the hue
+    /// laid at the chip opacity over the surface) in both modes.
+    /// Màu theo nhóm Cài đặt: chín màu mỗi chế độ, và ký hiệu đạt 4.5:1 trên chính ô của nó (sắc
+    /// đó phủ theo độ đục của ô lên nền mặt) ở cả hai chế độ.
+    #[test]
+    fn mau_nhom_du_tuong_phan() {
+        for (ten, mat, do_duc) in [("mau_nhom_sang", MAT_SANG, 0.12), ("mau_nhom_toi", MAT_TOI, 0.16)] {
+            let day = day_mau(ten);
+            assert_eq!(day.len(), 9, "{ten}");
+            for (i, mau) in day.iter().enumerate() {
+                let o = phu(*mau, do_duc, mat);
+                assert!(tuong_phan(*mau, o) >= 4.5, "{ten}[{i}] trên ô: {:.2}", tuong_phan(*mau, o));
+                assert!(tuong_phan(*mau, mat) >= 4.5, "{ten}[{i}] trên mặt: {:.2}", tuong_phan(*mau, mat));
+            }
+        }
+    }
+
     /// Opacity sequence of a token, e.g. `duc_nen: [0.25, 0.65, 0.5, 1.0]`.
     /// Dãy độ đục của một token, ví dụ `duc_nen: [0.25, 0.65, 0.5, 1.0]`.
     fn day_duc(ten: &str) -> Vec<f64> {

@@ -1,0 +1,81 @@
+# Tính năng và cách dùng
+
+[← README](../../README.md) · [Mục lục tài liệu](../README.md)
+
+## Tính năng
+
+- **Bố cục như File Explorer**: Trang chủ (Truy cập nhanh + Gần đây), Máy này, ngăn điều hướng, ô địa chỉ dạng mảnh, thanh lệnh, khung chi tiết.
+- **Tab và chia đôi**: Ctrl+T / Ctrl+W, chuột giữa mở tab nền, kéo đổi chỗ tab, hai ngăn cạnh nhau; mở lại ứng dụng thì các tab được mở lại.
+- **7 kiểu xem**: Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô; nhóm, chọn và đổi thứ tự cột, nhớ bố cục theo từng thư mục.
+- **Tìm tức thì**: trong thư mục đang mở và mọi thư mục con, hoặc cả máy. Ở bản cài, dịch vụ nền đọc bảng MFT và nhật ký USN của ổ C: nên kết quả cả máy hiện gần như ngay.
+- **Cú pháp tìm**: `ext:`, `kind:`, `size:`, `date:`, `name:"…"`; gõ không dấu vẫn tìm ra tên có dấu.
+- **Một bảng chuột phải duy nhất**: lệnh của ứng dụng, của Windows và của phần mềm khác (Gửi tới, WinRAR, 7-Zip, Notepad++…) trong cùng một bảng theo giao diện ứng dụng, không trùng lệnh.
+- **Khung Xem trước**: các trang Word, Excel, PowerPoint, PDF; tệp chữ và mã nguồn; bên trong tệp zip và thư mục.
+- **Kéo thả OLE** sang và từ ứng dụng khác, kéo bằng chuột phải, rê lên tab để chuyển tab.
+- **Chép nhanh nhiều tệp nhỏ**: trên ổ SSD, thư mục nhiều tệp được chép và xoá nhiều tệp cùng lúc; ổ quay và ổ chưa rõ loại vẫn chép lần lượt.
+- **Hoàn tác / làm lại có nhật ký trên đĩa**: xoá, chuyển, chép, đổi tên, thư mục mới, nén / giải nén ZIP; mở lại ứng dụng vẫn hoàn tác được.
+- **Hộp trùng tên** như File Explorer (thay / bỏ qua / chọn từng tệp).
+- **Khung Agent**: khung dạng cửa sổ dòng lệnh nối với CLI `claude` hoặc `agy` thật, ba mức quyền.
+- **Giao diện song ngữ**: tiếng Anh và tiếng Việt. Mặc định theo ngôn ngữ hiển thị của Windows; đổi trong Cài đặt.
+- **Bộ cài dạng wizard** có bảo trì (sửa đổi / cài lại / gỡ) và chế độ cài không giao diện.
+
+## Dùng hằng ngày
+
+**Trang chủ và Máy này**: Trang chủ có khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục đã ghim và hay dùng, đồng bộ với File Explorer; ghim / bỏ ghim bằng chuột phải) và khối "Gần đây". Máy này có khối "Ổ đĩa và thiết bị" (mỗi ổ kèm biểu tượng của Windows, thanh dung lượng và dòng "x GB còn trống trong tổng số y GB") và, khi có, khối "Vị trí mạng"; các thư mục quen nằm ở Trang chủ và ngăn trái, như Windows 11. Cả hai trang và ngăn trái dùng đúng biểu tượng File Explorer đang hiện. Chọn nơi mở ứng dụng ở Cài đặt › Chung › Mở ứng dụng tại.
+
+**Tìm**: Ctrl+F, Ctrl+E hoặc F3. Viên bên trái ô chọn chế độ *Thư mục* (thư mục đang mở VÀ mọi thư mục con) hoặc *Cả máy* (theo tên trên các ổ đã chọn, bánh răng trong ô). Esc xoá ô tìm, về thư mục. Nút phễu có ba cột Loại, Ngày sửa, Cỡ; bấm một ô thì ứng dụng ghi điều kiện vào ô tìm. Gõ tay cũng được, ghép nhiều điều kiện bằng dấu cách:
+
+| Cú pháp | Ý nghĩa |
+|---|---|
+| `ext:pdf` hoặc `*.pdf` | theo đuôi tệp |
+| `kind:anh` | theo loại: `thu_muc`, `tai_lieu`, `anh`, `nhac`, `video`, `nen`, `chuong_trinh` |
+| `size:>10MB` hoặc `size:lon` | theo cỡ: `rong`, `rat_nho`, `nho`, `vua`, `lon`, `rat_lon`, `khong_lo` |
+| `date:hom_nay` hoặc `date:>2026-01-01` | theo ngày: `hom_qua`, `tuan_nay`, `thang_nay`, `nam_nay`… |
+| `name:"bản vẽ"` hoặc `"bản vẽ"` | cả cụm đúng thứ tự |
+
+Chữ thường không cần dấu: `ban ve` vẫn tìm ra `Bản vẽ`.
+
+**Chuột phải**: một bảng duy nhất cho mọi lệnh. Hàng nút trên cùng có Cắt, Chép, Đổi tên, Sao chép đường dẫn, Chia sẻ, Xoá; bên dưới xếp theo nhóm: mở (Mở bằng, Sửa, In, tab mới, cửa sổ mới, Terminal), nén (ZIP, WinRAR, 7-Zip), ứng dụng khác (Notepad++, PDF24…), Windows (Gửi tới, Tạo lối tắt, Cấp quyền truy cập, Khôi phục bản trước…) và Thuộc tính. Cắt, chép, dán, đổi tên, xoá đi qua ứng dụng nên hoàn tác được. Giữ Shift để có thêm lệnh mở rộng của Windows. Lâu không mở bảng thì lần đầu có thể thêm vài hàng sau một thoáng, vì có ứng dụng trả lời Windows chậm. Phím Menu hoặc Shift+F10 mở bảng tại mục đang chọn; Alt+Enter mở hộp Thuộc tính. Chuột phải vào tab có Tab mới, Nhân đôi tab, Đóng tab, Đóng các tab bên phải, Đóng các tab khác.
+
+**Khung Xem trước**: Word, Excel, PowerPoint, PDF hiện từng trang, lật bằng ‹ › hoặc lăn chuột. Tệp chữ và mã nguồn hiện phần đầu, tệp zip và thư mục liệt kê bên trong. Chỗ ngắt trang Word có thể lệch chút ít so với Word; biểu đồ và ảnh EMF / WMF không được vẽ.
+
+**Kéo thả**: kéo mục vào thư mục, sang ngăn kia, vào lối tắt / ổ đĩa ở ngăn trái, hoặc sang ứng dụng khác (và ngược lại). Cùng ổ là chuyển, khác ổ là chép; giữ Ctrl để chép, Shift để chuyển, Alt để tạo lối tắt. Kéo bằng chuột phải: thả ra thì hỏi Sao chép / Di chuyển / Tạo lối tắt / Huỷ. Rê mục đang kéo lên một tab chừng nửa giây thì chuyển sang tab đó.
+
+**Hoàn tác, Làm lại**: Ctrl+Z hoàn tác việc gần nhất (bấm tiếp để lùi dần); Ctrl+Y (hoặc Ctrl+Shift+Z) làm lại. Cũng có ở nút "…" của thanh lệnh. Làm việc mới thì không làm lại được nữa. Nhật ký hoàn tác được lưu nên mở lại ứng dụng vẫn hoàn tác được.
+
+**Trùng tên khi dán, thả, chuyển sang ngăn kia**: hỏi như File Explorer: "Thay các tệp ở đích", "Bỏ qua các tệp này" hoặc "Để tôi chọn từng tệp" (bảng hai cột; đánh dấu cả hai thì bản mang tới thêm " (2)"). Thư mục cùng tên thì gộp. Thay vẫn hoàn tác được vì bản ở đích vào Thùng rác trước; ổ không có Thùng rác (USB, ổ mạng) thì chỉ bỏ qua hoặc giữ cả hai. Tạo mới trùng tên thì tự thêm " (2)".
+
+**Nén / giải nén ZIP**: chọn mục, "…" › Nén thành tệp ZIP (tạo .zip cạnh các mục và vào đổi tên ngay). Chọn tệp .zip, "…" › Giải nén tất cả (mỗi tệp giải vào thư mục mới cùng tên, cạnh nó). Cả hai hoàn tác được.
+
+**Tuỳ chọn thư mục**: các công tắc của hộp Folder Options trong File Explorer nằm trong Cài đặt, ở đúng nhóm của chúng; ô tìm của Cài đặt tìm ra theo tên. *Chung*: bấm một lần để mở mục (Ctrl / Shift vẫn là chọn), hiện thanh trạng thái. *Giao diện*: đường dẫn đầy đủ trên tiêu đề tab. *Tệp và thư mục*: ẩn tệp hệ thống được bảo vệ, tô màu tên tệp NTFS được nén hoặc mã hoá, biểu tượng loại tệp trên hình thu nhỏ, gợi ý khi rê chuột vào mục (loại, kích thước, ngày; thư mục có thêm dung lượng), xem trước tài liệu ở khung xem trước, gõ trong danh sách thì chọn mục hay đưa vào ô tìm. *Ngăn điều hướng*: ẩn ổ trống, hiện chữ ổ đĩa, hiện Máy này, hiện Mạng. *Tìm kiếm*: không dùng chỉ mục khi tìm tên tệp, tìm cả thư mục hệ thống, luôn tìm cả tên lẫn nội dung tệp. Cài đặt › Nâng cao › *Khôi phục tuỳ chọn thư mục mặc định* đưa tất cả về mặc định của Windows. Không đưa sang vì không áp dụng ở đây: luôn hiện menu, chạy tiến trình riêng, trình hướng dẫn chia sẻ, thông báo của nhà cung cấp đồng bộ.
+
+**Kiểu xem, Hiện, Nhóm theo**: nút Xem có Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô; Ctrl+Shift+1…8 như File Explorer; Ctrl + lăn chuột đổi cỡ. Xem › Hiện: ô đánh dấu, đuôi tên tệp, mục ẩn, khung bên phải. Sắp xếp › Nhóm theo: không, tên, ngày sửa, loại, kích thước; bấm tiêu đề nhóm để thu gọn / mở. Kiểu Chi tiết: chuột phải hàng tiêu đề để chọn cột, đổi thứ tự; kéo mép tiêu đề để đổi bề rộng; Ctrl + dấu cộng (bàn phím số) giãn vừa nội dung. Bố cục, sắp xếp, nhóm được nhớ theo từng thư mục.
+
+**Tab và mở lại phiên**: Ctrl+T tab mới, Ctrl+W đóng tab, Ctrl+Tab / Ctrl+Shift+Tab chuyển vòng, Ctrl+1…8 tới tab thứ mấy, Ctrl+9 tab cuối; kéo tab để đổi chỗ. Bấm chuột giữa vào thư mục (ở mọi kiểu xem, ngăn trái, ô địa chỉ) thì mở trong tab nền; chuột giữa vào tab thì đóng. Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại; đổi ở Cài đặt › Chung › Khi mở lại.
+
+**Ô địa chỉ**: mũi tên sau mỗi mảnh mở danh sách thư mục con; mũi tên đầu mở Trang chủ, thư mục quen, Máy này, ổ đĩa; mảnh "…" mở các mảnh bị ẩn. Bấm chỗ trống, Alt+D, Ctrl+L hoặc F4 để gõ, có gợi ý (↑ ↓ chọn, Tab nhận để gõ tiếp, Enter đi, Esc thôi). Nhận đường dẫn thường hoặc tương đối, `\\máy\thư_mục`, `%BIẾN%` (ví dụ `%TEMP%`), `shell:tên` (ví dụ `shell:Downloads`), đường dẫn tệp (mở thư mục chứa và chọn tệp), và lệnh `cmd`, `powershell`, `wt` (mở ở thư mục đang xem).
+
+## Phím tắt
+
+Bấm F1 (hoặc nút "?" ở đầu bảng Cài đặt) để xem đủ mọi phím tắt. Hay dùng nhất:
+
+| Phím | Việc |
+|---|---|
+| Ctrl+Shift+N | Thư mục mới |
+| F2 | Đổi tên (Enter đồng ý, Esc thôi) |
+| Ctrl+X / C / V | Cắt / Chép / Dán (dùng chung bảng tạm với File Explorer) |
+| Delete | Xoá vào Thùng rác |
+| Shift+Delete | Xoá vĩnh viễn (hỏi lại; **không hoàn tác được**) |
+| Ctrl+Z / Ctrl+Y | Hoàn tác / Làm lại |
+| Ctrl+A | Chọn hết; Ctrl+bấm, Shift+bấm chọn thêm / chọn một đoạn |
+| Ctrl+Shift+C | Sao chép đường dẫn |
+| Alt+Enter | Thuộc tính |
+| Alt+Trái / Phải / Lên, Backspace | Lùi / Tới / Lên thư mục cha; Backspace = Lùi |
+| Tab | Đổi ngăn khi chia đôi |
+| F5 / F11 | Tải lại / Toàn màn hình |
+| Ctrl+N | Cửa sổ mới |
+
+## Chưa có ở bản này
+
+- Ổ mạng, USB không có Thùng rác: Delete bị chặn, phải dùng Shift+Delete.
+- Lệnh tệp chưa dùng được ngay trên danh sách kết quả tìm "Cả máy" (mở thư mục chứa tệp trước).

@@ -1245,3 +1245,39 @@ msgstr "Đang chờ cửa sổ PowerShell. Khi xong, hãy đăng nhập trong C�
 
 msgid "Options"
 msgstr "Tuỳ chọn"
+
+msgid "Language, where the app opens and how folders open."
+msgstr "Ngôn ngữ, nơi ứng dụng mở ra và cách mở thư mục."
+
+msgid "Color mode, background material, density and the selection border."
+msgstr "Chế độ màu, chất liệu nền, mật độ và viền mục đang chọn."
+
+msgid "Default layout and what the file list shows."
+msgstr "Bố cục mặc định và những gì danh sách tệp hiển thị."
+
+msgid "What the left pane shows and how its tree behaves."
+msgstr "Ngăn trái hiện gì và cây thư mục hoạt động ra sao."
+
+msgid "How searching looks through files and folders."
+msgstr "Cách tìm kiếm dò qua tệp và thư mục."
+
+msgid "Recent files, frequent folders and the history kept."
+msgstr "Tệp gần đây, thư mục hay dùng và lịch sử được lưu."
+
+msgid "The CLI behind the Agent pane: install, sign in, model and permissions."
+msgstr "CLI chạy sau khung Agent: cài, đăng nhập, mô hình và quyền."
+
+msgid "Keyboard shortcuts, defaults and the data folder."
+msgstr "Phím tắt, giá trị mặc định và thư mục dữ liệu."
+
+msgid "Version and author."
+msgstr "Phiên bản và tác giả."
+
+msgid "Checking…"
+msgstr "Đang kiểm tra…"
+
+msgid "Installed"
+msgstr "Đã cài"
+
+msgid "Not installed"
+msgstr "Chưa cài"

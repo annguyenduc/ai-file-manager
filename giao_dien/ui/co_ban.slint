@@ -1,9 +1,8 @@
-// Basic building blocks following the Screen Master kit: icon-only button (32 square,
-// radius 10), pill button (primary, secondary, danger, ghost), small button, chip,
+// Basic building blocks following the Screen Master kit: icon-only button (32 round), pill button (primary, secondary, danger, ghost), small button, chip,
 // separator, "selected" background. Pressing a button sinks its content 1px; unavailable buttons
 // are dimmed to 0.45 and still have a tooltip stating the reason.
-// Mảnh ghép cơ bản theo kit của Screen Master: nút chỉ biểu tượng (ô vuông
-// 32 bo 10), nút viên thuốc (chính, phụ, nguy, trong), nút nhỏ, chip, vạch
+// Mảnh ghép cơ bản theo kit của Screen Master: nút chỉ biểu tượng (tròn
+// 32), nút viên thuốc (chính, phụ, nguy, trong), nút nhỏ, chip, vạch
 // ngăn, nền "đang chọn". Nhấn nút thì nội dung lún 1px; nút chưa dùng được
 // mờ 0.45 và vẫn có tooltip ghi lý do.
 
@@ -16,9 +15,11 @@ import { GoiY } from "goi_y.slint";
 // background. Place it as the bottom layer of the selected item.
 // Nền "đang chọn": viền 1.5px chuyển màu từ nhấn sang hổ phách (hoặc một màu
 // nhấn, Cài đặt › Viền mục đang chọn: Token.cuoi_vien_chon), lòng là nền nhấn
-// nhạt. Đặt làm lớp dưới cùng của mục được chọn.
+// nhạt. Đặt làm lớp dưới cùng của mục được chọn. `long` đổi phần lòng (tab đang mở: mặt đục).
+// `long` replaces the fill (the open tab: the opaque surface).
 export component NenChon inherits Rectangle {
     in property <length> bo: Token.bo_nut;
+    in property <brush> long: @linear-gradient(90deg, Token.nen_chon_dau 0%, Token.nen_chon_cuoi 100%);
     border-radius: bo;
     background: @linear-gradient(90deg, Token.nhan 0%, Token.cuoi_vien_chon 100%);
     Rectangle {
@@ -27,12 +28,12 @@ export component NenChon inherits Rectangle {
         width: parent.width - 2 * Token.vien_chon;
         height: parent.height - 2 * Token.vien_chon;
         border-radius: root.bo - Token.vien_chon;
-        background: @linear-gradient(90deg, Token.nen_chon_dau 0%, Token.nen_chon_cuoi 100%);
+        background: root.long;
     }
 }
 
-// Icon-only button: 32 square, radius 10.
-// Nút chỉ có biểu tượng: ô vuông 32, bo 10.
+// Icon-only button: 32 round.
+// Nút chỉ có biểu tượng: tròn 32.
 export component NutBieuTuong inherits Rectangle {
     in property <string> ky_hieu;
     // Tooltip, doubling as the screen reader label.
@@ -49,7 +50,7 @@ export component NutBieuTuong inherits Rectangle {
     width: Token.cao_nut;
     height: Token.cao_nut;
     horizontal-stretch: 0;
-    border-radius: Token.bo_nut;
+    border-radius: min(self.width, self.height) / 2;
     background: bat ? Token.nhan_nhat : vung.pressed && !mo ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
     border-width: bat ? Token.vien_dang_bat : 0px;
     border-color: Token.nhan;
@@ -159,7 +160,7 @@ export component NutNho inherits Rectangle {
     height: Token.cao_nho;
     width: noi_dung_nho.preferred-width;
     horizontal-stretch: 0;
-    border-radius: Token.bo_28;
+    border-radius: self.height / 2;
     background: bat ? Token.nhan_nhat : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
     border-width: bat ? Token.vien_dang_bat : 0px;
     border-color: Token.nhan;

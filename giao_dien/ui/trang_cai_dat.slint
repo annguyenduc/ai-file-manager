@@ -1,17 +1,21 @@
 // Settings page, opened as its own tab (like Edge / Windows Settings): the group column on the left
 // with a search box, the selected group's settings on the right as cards (name, note, control).
+// Each group has a soft hue of its own (Token.mau_nhom): the icon chip of the group, of its header
+// and of its cards wear it, so areas are told apart at a glance and a search result tells its group.
 // Typing in the search box shows every matching setting from all groups. Every change applies at once
 // and is written to cai_dat.txt (src/cai_dat.rs); Home switches are File Explorer's own (shared).
 // The gear panel at the right end of the command bar stays for quick changes (Agent / CLI).
 // Trang Cài đặt, mở thành tab riêng (như Cài đặt của Edge / Windows): cột nhóm bên trái có ô tìm,
 // cài đặt của nhóm đang chọn bên phải dạng thẻ (tên, dòng chú, điều khiển).
+// Mỗi nhóm có một sắc nhẹ riêng (Token.mau_nhom): ô biểu tượng của nhóm, của phần đầu trang và của
+// các thẻ thuộc nhóm đều mang sắc đó, nên nhìn là phân biệt được khu vực, kết quả tìm cũng cho biết nhóm.
 // Gõ vào ô tìm thì hiện mọi cài đặt khớp ở tất cả các nhóm. Mỗi thay đổi áp ngay và ghi vào
 // cai_dat.txt (src/cai_dat.rs); công tắc Trang chủ là của chính File Explorer (dùng chung).
 // Bảng bánh răng ở góc phải thanh lệnh vẫn giữ để đổi nhanh (Agent / CLI).
 
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
-import { NutBieuTuong, NutVien } from "co_ban.slint";
+import { NutBieuTuong, NutVien, VienBao } from "co_ban.slint";
 import { PhanDoan } from "phan_doan.slint";
 import { ONhap } from "o_nhap.slint";
 import { GD } from "trang_thai.slint";
@@ -78,29 +82,72 @@ component CongTac inherits HorizontalLayout {
     }
 }
 
-// Text part of a card: optional icon, name, note.
-// Phần chữ của thẻ: biểu tượng (nếu có), tên, dòng chú.
+// Round icon chip in the hue of a Settings group (-1: neutral).
+// Ô biểu tượng tròn mang sắc của một nhóm Cài đặt (-1: trung tính).
+component ONhom inherits Rectangle {
+    in property <string> ky_hieu;
+    in property <int> nhom: -1;
+    in property <length> co: Token.cao_nut;
+    in property <length> co_bt: Token.co_bt;
+    width: root.co;
+    height: root.co;
+    border-radius: root.co / 2;
+    background: Token.nen_nhom(root.nhom);
+    BieuTuong {
+        ky_hieu: root.ky_hieu;
+        font-size: root.co_bt;
+        color: Token.mau_nhom(root.nhom);
+    }
+}
+
+// Text part of a card: optional icon chip in the group hue, name (with an optional status pill), note.
+// Phần chữ của thẻ: ô biểu tượng mang sắc của nhóm (nếu có), tên (có thể kèm viên báo trạng thái), dòng chú.
 component ChuThe inherits HorizontalLayout {
     in property <string> ten;
     in property <string> chu_thich;
     in property <string> ky_hieu;
+    in property <int> nhom: -1;
     in property <bool> mo;
-    spacing: Token.k4;
-    if root.ky_hieu != "": BieuTuong {
-        ky_hieu: root.ky_hieu;
-        color: Token.chu;
-        opacity: root.mo ? Token.mo_tat : 1;
+    // Status pill after the name: 0 none, 1 good, 2 needs attention, 3 neutral.
+    // Viên báo sau tên: 0 không có, 1 tốt, 2 cần để ý, 3 trung tính.
+    in property <int> kieu_bao;
+    in property <string> chu_bao;
+    spacing: Token.k3;
+    if root.ky_hieu != "": VerticalLayout {
+        alignment: center;
+        ONhom {
+            ky_hieu: root.ky_hieu;
+            nhom: root.nhom;
+            opacity: root.mo ? Token.mo_tat : 1;
+        }
     }
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
         spacing: Token.khe;
-        Text {
-            text: root.ten;
-            font-size: Token.co_nut;
-            color: Token.chu;
-            wrap: word-wrap;
-            opacity: root.mo ? Token.mo_tat : 1;
+        HorizontalLayout {
+            spacing: Token.k2;
+            Text {
+                horizontal-stretch: root.kieu_bao == 0 ? 1 : 0;
+                text: root.ten;
+                font-size: Token.co_nut;
+                color: Token.chu;
+                wrap: word-wrap;
+                opacity: root.mo ? Token.mo_tat : 1;
+            }
+
+            if root.kieu_bao != 0: VerticalLayout {
+                alignment: center;
+                VienBao {
+                    chu: root.chu_bao;
+                    mau_cham: root.kieu_bao == 1 ? Token.tot : root.kieu_bao == 2 ? Token.luu_y : Token.chu_3;
+                    nen: root.kieu_bao == 1 ? Token.tot_nhat : root.kieu_bao == 2 ? Token.luu_y_nhat : Token.mat_2;
+                    mau_chu: root.kieu_bao == 1 ? Token.tot : root.kieu_bao == 2 ? Token.luu_y : Token.chu_2;
+                }
+            }
+            if root.kieu_bao != 0: Rectangle {
+                horizontal-stretch: 1;
+            }
         }
 
         if root.chu_thich != "": Text {
@@ -118,15 +165,20 @@ component The inherits Rectangle {
     in property <string> ten;
     in property <string> chu_thich;
     in property <string> ky_hieu;
+    // Settings group the card belongs to: gives the icon chip its hue.
+    // Nhóm Cài đặt của thẻ: cho ô biểu tượng sắc của nhóm.
+    in property <int> nhom: -1;
     in property <bool> mo;
-    border-radius: Token.bo_28;
+    in property <int> kieu_bao;
+    in property <string> chu_bao;
+    border-radius: Token.bo_the;
     background: Token.mat;
     border-width: Token.net;
     border-color: Token.vien;
     accessible-role: groupbox;
     accessible-label: root.ten;
     HorizontalLayout {
-        padding-left: Token.k4;
+        padding-left: Token.k3;
         padding-right: Token.k4;
         padding-top: Token.k3;
         padding-bottom: Token.k3;
@@ -137,6 +189,9 @@ component The inherits Rectangle {
             ten: root.ten;
             chu_thich: root.chu_thich;
             ky_hieu: root.ky_hieu;
+            nhom: root.nhom;
+            kieu_bao: root.kieu_bao;
+            chu_bao: root.chu_bao;
             mo: root.mo;
         }
 
@@ -157,15 +212,20 @@ component TheDoc inherits Rectangle {
     in property <string> ten;
     in property <string> chu_thich;
     in property <string> ky_hieu;
+    // Settings group the card belongs to: gives the icon chip its hue.
+    // Nhóm Cài đặt của thẻ: cho ô biểu tượng sắc của nhóm.
+    in property <int> nhom: -1;
     in property <bool> mo;
-    border-radius: Token.bo_28;
+    in property <int> kieu_bao;
+    in property <string> chu_bao;
+    border-radius: Token.bo_the;
     background: Token.mat;
     border-width: Token.net;
     border-color: Token.vien;
     accessible-role: groupbox;
     accessible-label: root.ten;
     VerticalLayout {
-        padding-left: Token.k4;
+        padding-left: Token.k3;
         padding-right: Token.k4;
         padding-top: Token.k3;
         padding-bottom: Token.k3;
@@ -174,6 +234,9 @@ component TheDoc inherits Rectangle {
             ten: root.ten;
             chu_thich: root.chu_thich;
             ky_hieu: root.ky_hieu;
+            nhom: root.nhom;
+            kieu_bao: root.kieu_bao;
+            chu_bao: root.chu_bao;
             mo: root.mo;
         }
 
@@ -194,6 +257,8 @@ component TheCli inherits TheDoc {
     ten: root.so == 0 ? "Claude Code" : "Antigravity CLI";
     ky_hieu: KyHieu.dong_lenh;
     chu_thich: c.trang_thai + "\n" + c.chi_tiet;
+    kieu_bao: c.cho ? 3 : c.co ? 1 : 2;
+    chu_bao: c.cho ? @tr("Checking…") : c.co ? @tr("Installed") : @tr("Not installed");
     init => {
         AG.lenh_cli("do", root.so);
     }
@@ -258,37 +323,38 @@ component Chon inherits PhanDoan {
     }
 }
 
-// A group in the left column; the selected one has the accent bar like Windows Settings.
-// Một nhóm ở cột trái; nhóm đang chọn có vạch màu nhấn như Cài đặt của Windows.
+// A group in the left column: a pill with the group's icon chip; the selected one is tinted and
+// bordered in the group's hue.
+// Một nhóm ở cột trái: viên thuốc kèm ô biểu tượng của nhóm; nhóm đang chọn được phủ nhẹ và viền
+// theo sắc của nhóm.
 component NutNhom inherits Rectangle {
     in property <string> ten;
     in property <string> ky_hieu;
+    in property <int> so;
     in property <bool> chon;
     callback bam();
-    height: Token.cao_nut + Token.k1;
-    border-radius: Token.bo_28;
-    background: vung.pressed ? Token.nhan_xuong : root.chon || vung.has-hover ? Token.ro : Token.trong;
+    height: Token.cao_chip + Token.k2;
+    border-radius: self.height / 2;
+    background: root.chon ? Token.nen_nhom(root.so) : vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    border-width: root.chon ? max(Token.net, Token.vien_dang_bat) : 0px;
+    border-color: Token.vien_nhom(root.so);
     accessible-role: tab;
     accessible-label: root.ten;
     accessible-item-selected: root.chon;
     accessible-action-default => {
         root.bam();
     }
-    if root.chon: Rectangle {
-        x: 0;
-        y: (parent.height - self.height) / 2;
-        width: Token.vien_chon * 2;
-        height: parent.height / 2;
-        border-radius: self.width / 2;
-        background: Token.nhan;
-    }
     HorizontalLayout {
-        padding-left: Token.k3;
-        padding-right: Token.k2;
-        spacing: Token.k3;
-        BieuTuong {
-            ky_hieu: root.ky_hieu;
-            color: Token.chu;
+        padding-left: Token.k1;
+        padding-right: Token.k3;
+        spacing: Token.k2 + Token.khe;
+        VerticalLayout {
+            alignment: center;
+            ONhom {
+                ky_hieu: root.ky_hieu;
+                nhom: root.so;
+                co: Token.cao_chip;
+            }
         }
 
         Text {
@@ -324,6 +390,7 @@ component KhoiTuyChon inherits VerticalLayout {
         property <bool> hien: o.nhom == root.nhom && (root.tim == "" ? root.nhom_chon == root.nhom : GD.cai_dat_khop(root.ten_nhom + " " + o.ten + " " + o.chu_thich, root.tim));
         padding-bottom: self.hien ? Token.khe * 2 : 0;
         if vo.hien: The {
+            nhom: root.nhom;
             ten: o.ten;
             ky_hieu: o.ky_hieu;
             chu_thich: o.chu_thich;
@@ -354,6 +421,22 @@ export component TrangCaiDat inherits Rectangle {
         { ten: @tr("Advanced"), ky_hieu: KyHieu.dong_lenh },
         { ten: @tr("About"), ky_hieu: KyHieu.thong_tin },
     ];
+    // One line under the page title saying what the group holds.
+    // Một dòng dưới tiêu đề trang cho biết nhóm chứa gì.
+    property <[string]> mo_ta_nhom: [
+        @tr("Language, where the app opens and how folders open."),
+        @tr("Color mode, background material, density and the selection border."),
+        @tr("Default layout and what the file list shows."),
+        @tr("What the left pane shows and how its tree behaves."),
+        @tr("How searching looks through files and folders."),
+        @tr("Recent files, frequent folders and the history kept."),
+        @tr("The CLI behind the Agent pane: install, sign in, model and permissions."),
+        @tr("Keyboard shortcuts, defaults and the data folder."),
+        @tr("Version and author."),
+    ];
+    // Group whose hue the page header wears (-1 while searching: neutral).
+    // Nhóm mà phần đầu trang mang sắc (-1 khi đang tìm: trung tính).
+    property <int> nhom_dau: root.tim == "" ? root.nhom : -1;
     // Layouts in the order shown (Details, Compact, List, Small, Medium, Large icons, Tiles) → loi::xem::kieu.
     // Bố cục theo thứ tự hiện (Chi tiết, Gọn, Danh sách, Nhỏ, Vừa, Lớn, Ô) → loi::xem::kieu.
     property <[int]> thu_tu_kieu: [0, 1, 3, 5, 4, 2, 7, 6, 8];
@@ -384,7 +467,7 @@ export component TrangCaiDat inherits Rectangle {
             width: Token.rong_cot_cai_dat;
             padding: Token.k4;
             padding-top: Token.k5;
-            spacing: Token.khe;
+            spacing: Token.k1;
             Text {
                 text: @tr("Settings");
                 font-family: Token.phong_tieu_de;
@@ -441,6 +524,7 @@ export component TrangCaiDat inherits Rectangle {
             for g[i] in root.cac_nhom: NutNhom {
                 ten: g.ten;
                 ky_hieu: g.ky_hieu;
+                so: i;
                 chon: root.tim == "" && i == root.nhom;
                 bam => {
                     GD.nhom_cai_dat = i;
@@ -462,22 +546,57 @@ export component TrangCaiDat inherits Rectangle {
                 padding-top: Token.k5;
                 padding-bottom: Token.k8;
                 padding-right: max(Token.k6, root.width - Token.rong_cot_cai_dat - Token.rong_noi_dung_cai_dat - Token.k6);
-                spacing: Token.khe * 2;
-                Text {
-                    text: root.tim == "" ? root.cac_nhom[root.nhom].ten : @tr("Results for “{}”", root.tim);
-                    font-family: Token.phong_tieu_de;
-                    font-size: Token.co_lon;
-                    font-weight: Token.dam;
-                    color: Token.chu;
-                    overflow: elide;
+                spacing: Token.k1;
+                // Page header: a band in the group's soft hue, with the group's icon chip, its name and
+                // what it holds. (A flat tint: the software renderer bands a fading gradient.)
+                // Đầu trang: một dải mang sắc nhẹ của nhóm, kèm ô biểu tượng, tên nhóm và nhóm chứa gì.
+                // (Phủ đều một sắc: bộ vẽ phần mềm làm dải chuyển màu nhạt dần bị sọc.)
+                Rectangle {
+                    border-radius: Token.bo_tam;
+                    background: Token.nen_nhom(root.nhom_dau).with-alpha(Token.toi ? 0.1 : 0.07);
+                    HorizontalLayout {
+                        padding: Token.k3;
+                        spacing: Token.k4;
+                        VerticalLayout {
+                            alignment: center;
+                            ONhom {
+                                ky_hieu: root.tim == "" ? root.cac_nhom[root.nhom].ky_hieu : KyHieu.tim;
+                                nhom: root.nhom_dau;
+                                co: Token.cao_o + Token.k2;
+                                co_bt: Token.co_khoi + Token.k1;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: Token.khe;
+                            Text {
+                                text: root.tim == "" ? root.cac_nhom[root.nhom].ten : @tr("Results for “{}”", root.tim);
+                                font-family: Token.phong_tieu_de;
+                                font-size: Token.co_lon;
+                                font-weight: Token.dam;
+                                color: Token.chu;
+                                overflow: elide;
+                            }
+
+                            if root.tim == "": Text {
+                                text: root.mo_ta_nhom[root.nhom];
+                                font-size: Token.co_nhan;
+                                color: Token.chu_3;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
                 }
 
                 Rectangle {
-                    height: Token.k3;
+                    height: Token.k2;
                 }
 
                 // ----- General / Chung -----
                 if root.hien(0, @tr("Language")): The {
+                    nhom: 0;
                     ten: @tr("Language");
                     ky_hieu: KyHieu.chuyen;
                     chu_thich: (GD.ngon_ngu == 0 ? @tr("Follows the Windows display language (now {}).", GD.ngon_ngu_windows) + " " : "") + @tr("Applies right away; a few texts change when the folder reloads or the app restarts.");
@@ -490,6 +609,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(0, @tr("Open the app to")): The {
+                    nhom: 0;
                     ten: @tr("Open the app to");
                     ky_hieu: KyHieu.nha;
                     chu_thich: @tr("Where the app opens when started without a folder, for new tabs, and on Win+E.");
@@ -502,6 +622,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(0, @tr("When reopened")): TheDoc {
+                    nhom: 0;
                     ten: @tr("When reopened");
                     ky_hieu: KyHieu.khoi_phuc;
                     chu_thich: @tr("Opening the app without a folder restores the tabs (and split view) from last time; folders that no longer exist are skipped.");
@@ -514,6 +635,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(0, @tr("Open new folders in")): TheDoc {
+                    nhom: 0;
                     ten: @tr("Open new folders in");
                     ky_hieu: KyHieu.them;
                     chu_thich: @tr("Applies the next time the app is opened (shortcut, command line). Ctrl+N always opens a new window.");
@@ -526,6 +648,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(0, @tr("Open folders with AI File Manager")): The {
+                    nhom: 0;
                     ten: @tr("Open folders with AI File Manager");
                     ky_hieu: KyHieu.mo_vi_tri;
                     mo: !GD.mo_thu_muc_duoc && !GD.mo_thu_muc_bat;
@@ -548,6 +671,7 @@ export component TrangCaiDat inherits Rectangle {
 
                 // ----- Appearance / Giao diện -----
                 if root.hien(1, @tr("Color mode")): The {
+                    nhom: 1;
                     ten: @tr("Color mode");
                     ky_hieu: KyHieu.toi_mau;
                     chu_thich: Token.che_do_mau == 0 ? @tr("Follows Windows (Settings › Personalization › Colors) as soon as Windows changes.") : @tr("Fixed; doesn't follow Windows. Switch quickly with the button at the right end of the status bar.");
@@ -560,6 +684,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(1, @tr("Background material")): TheDoc {
+                    nhom: 1;
                     ten: @tr("Background material");
                     ky_hieu: KyHieu.hinh;
                     chu_thich: !Token.co_nen_he_thong ? @tr("This PC has no Windows 11 backdrop (requires Windows 11 22H2 or later), so a solid color is used.") : Token.chat_lieu == 3 ? @tr("Solid color: every surface is fully opaque; nothing behind shows through.") : root.do_duc;
@@ -572,6 +697,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(1, @tr("Accent color")): The {
+                    nhom: 1;
                     ten: @tr("Accent color");
                     ky_hieu: KyHieu.sang;
                     chu_thich: @tr("Both are adjusted for enough contrast on surfaces.");
@@ -584,6 +710,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(1, @tr("Density")): TheDoc {
+                    nhom: 1;
                     ten: @tr("Density");
                     ky_hieu: KyHieu.gon;
                     chu_thich: Token.mat_do == 0 ? @tr("List rows 32.") : Token.mat_do == 1 ? @tr("List rows 28.") : @tr("Rows 28; tab bar 32, navigation 40, command bar 36; buttons 28.");
@@ -596,6 +723,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(1, @tr("Selection border")): The {
+                    nhom: 1;
                     ten: @tr("Selection border");
                     ky_hieu: KyHieu.o_chon;
                     Chon {
@@ -615,6 +743,7 @@ export component TrangCaiDat inherits Rectangle {
 
                 // ----- Files and folders / Tệp và thư mục -----
                 if root.hien(2, @tr("Default layout")): TheDoc {
+                    nhom: 2;
                     ten: @tr("Default layout");
                     ky_hieu: KyHieu.xem;
                     chu_thich: @tr("For folders without a view of their own. Changing the layout in a folder remembers it for that folder.");
@@ -647,6 +776,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(2, @tr("Hidden items")): The {
+                    nhom: 2;
                     ten: @tr("Hidden items");
                     ky_hieu: KyHieu.an_muc;
                     chu_thich: @tr("Show files and folders marked as hidden. Protected system files have their own switch below.");
@@ -659,6 +789,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(2, @tr("File name extensions")): The {
+                    nhom: 2;
                     ten: @tr("File name extensions");
                     ky_hieu: KyHieu.tai_lieu;
                     chu_thich: @tr("Show extensions such as .docx for known file types. Unknown extensions are always shown.");
@@ -671,6 +802,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(2, @tr("Item check boxes")): The {
+                    nhom: 2;
                     ten: @tr("Item check boxes");
                     ky_hieu: KyHieu.o_da_chon;
                     chu_thich: @tr("A check box on each item to select several without holding Ctrl.");
@@ -683,6 +815,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(2, @tr("Always show icons, never thumbnails")): The {
+                    nhom: 2;
                     ten: @tr("Always show icons, never thumbnails");
                     ky_hieu: KyHieu.anh;
                     chu_thich: @tr("Icon layouts show file type icons instead of picture, video and document previews. Faster on slow or network drives.");
@@ -701,6 +834,7 @@ export component TrangCaiDat inherits Rectangle {
                     ten_nhom: root.cac_nhom[2].ten;
                 }
                 if root.hien(2, @tr("Reset folder views")): The {
+                    nhom: 2;
                     ten: @tr("Reset folder views");
                     ky_hieu: KyHieu.tai_lai;
                     chu_thich: @tr("Forget the layout, sorting and grouping remembered for each folder; folders open with the default layout.");
@@ -714,6 +848,7 @@ export component TrangCaiDat inherits Rectangle {
 
                 // ----- Navigation pane / Ngăn điều hướng -----
                 if root.hien(3, @tr("Navigation pane shows")): The {
+                    nhom: 3;
                     ten: @tr("Navigation pane shows");
                     ky_hieu: KyHieu.ngan_trai;
                     chu_thich: @tr("Quick access: pinned folders and drives. Tree: every folder, expandable. Also switchable at the top of the pane.");
@@ -726,6 +861,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(3, @tr("Expand to open folder")): The {
+                    nhom: 3;
                     ten: @tr("Expand to open folder");
                     ky_hieu: KyHieu.cay;
                     chu_thich: @tr("In Tree mode, opens the branches down to the folder shown in the active pane.");
@@ -738,6 +874,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(3, @tr("Show libraries")): The {
+                    nhom: 3;
                     ten: @tr("Show libraries");
                     ky_hieu: KyHieu.thu_vien;
                     chu_thich: @tr("Libraries (Documents, Music, Pictures, Videos) in the navigation pane; a library shows the items of all its folders together.");
@@ -756,6 +893,7 @@ export component TrangCaiDat inherits Rectangle {
                     ten_nhom: root.cac_nhom[3].ten;
                 }
                 if root.hien(3, @tr("Reset pane layout")): The {
+                    nhom: 3;
                     ten: @tr("Reset pane layout");
                     ky_hieu: KyHieu.chia_doi;
                     chu_thich: @tr("Widths of the navigation pane, Preview and Agent panes and the Agent input box go back to default.");
@@ -777,6 +915,7 @@ export component TrangCaiDat inherits Rectangle {
 
                 // ----- Home and privacy / Trang chủ và quyền riêng tư -----
                 if root.hien(5, @tr("Show recently used files")): The {
+                    nhom: 5;
                     ten: @tr("Show recently used files");
                     ky_hieu: KyHieu.gan_day;
                     chu_thich: @tr("Shared with File Explorer (Folder Options › Privacy).");
@@ -789,6 +928,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(5, @tr("Show frequently used folders")): The {
+                    nhom: 5;
                     ten: @tr("Show frequently used folders");
                     ky_hieu: KyHieu.thu_muc;
                     chu_thich: @tr("Shared with File Explorer (Folder Options › Privacy).");
@@ -801,6 +941,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(5, @tr("Show files from Office.com")): The {
+                    nhom: 5;
                     ten: @tr("Show files from Office.com");
                     ky_hieu: KyHieu.lien_ket;
                     chu_thich: @tr("Shared with File Explorer (Folder Options › Privacy).");
@@ -813,6 +954,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(5, @tr("Clear File Explorer history")): The {
+                    nhom: 5;
                     ten: @tr("Clear File Explorer history");
                     ky_hieu: KyHieu.xoa;
                     chu_thich: @tr("Removes the Recent files list and the frequent folders that are not pinned. Your files are not deleted.");
@@ -826,6 +968,7 @@ export component TrangCaiDat inherits Rectangle {
 
                 // ----- Agent -----
                 if root.hien(6, @tr("Agent panel CLI")): TheDoc {
+                    nhom: 6;
                     ten: @tr("Agent panel CLI");
                     ky_hieu: KyHieu.agent;
                     chu_thich: AG.chon == 0 && !AG.co_claude ? @tr("Claude Code isn't installed on this PC yet. Use its card below to install it and sign in.") : AG.chon == 1 && !AG.co_agy ? @tr("Antigravity CLI isn't installed on this PC yet. Use its card below to install it and sign in.") : AG.chon == 2 ? @tr("The Agent panel doesn't run any CLI.") : @tr("The Agent panel runs this CLI in the open folder, with the account you signed in to it.");
@@ -838,12 +981,15 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(6, "Claude Code"): TheCli {
+                    nhom: 6;
                     so: 0;
                 }
                 if root.hien(6, "Antigravity CLI"): TheCli {
+                    nhom: 6;
                     so: 1;
                 }
                 if root.hien(6, @tr("Model")): TheDoc {
+                    nhom: 6;
                     ten: @tr("Model");
                     ky_hieu: KyHieu.hoi;
                     chu_thich: AG.muc == 0 ? @tr("The CLI's default model (depends on your account).") : AG.muc == 1 ? @tr("A fast model that thinks less.") : @tr("A larger model that thinks harder and is slower.");
@@ -856,6 +1002,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(6, @tr("Exact model name")): TheDoc {
+                    nhom: 6;
                     ten: AG.chon == 1 ? @tr("Exact model name for Antigravity CLI") : @tr("Exact model name for Claude Code");
                     ky_hieu: KyHieu.doi_ten;
                     chu_thich: AG.chon == 1 ? @tr("Sent to agy as --model and used instead of the Model choice. Leave it empty to use that choice. List models on the Antigravity CLI card shows the names.") : @tr("Sent to claude as --model and used instead of the Model choice. Leave it empty to use that choice. An alias (fable, opus, sonnet) or a full model name.");
@@ -894,6 +1041,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(6, @tr("Reasoning effort")): TheDoc {
+                    nhom: 6;
                     ten: @tr("Reasoning effort");
                     ky_hieu: KyHieu.tiep_tuc;
                     chu_thich: AG.no_luc == 0 ? @tr("The CLI decides how hard the model thinks (its own settings apply).") : @tr("Sent to the CLI as --effort. Higher levels think longer, answer slower and use more of your plan.");
@@ -906,6 +1054,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(6, @tr("Starting permission level")): TheDoc {
+                    nhom: 6;
                     ten: @tr("Starting permission level");
                     ky_hieu: KyHieu.chan;
                     chu_thich: AG.quyen_mac_dinh == 0 ? @tr("The agent can only read and search. Full access must be turned on in the Agent panel and is confirmed every time.") : @tr("The agent can edit files in the working folder but can't run commands. Full access must be turned on in the Agent panel.");
@@ -918,6 +1067,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(6, @tr("Start session at launch")): The {
+                    nhom: 6;
                     ten: @tr("Start session at launch");
                     ky_hieu: KyHieu.tiep_tuc;
                     chu_thich: AG.mo_san ? @tr("Starts the CLI as soon as the app opens so the first turn is faster (uses more RAM).") : @tr("The CLI starts when you click the Agent panel's input box.");
@@ -932,6 +1082,7 @@ export component TrangCaiDat inherits Rectangle {
 
                 // ----- Advanced / Nâng cao -----
                 if root.hien(7, @tr("Keyboard shortcuts")): The {
+                    nhom: 7;
                     ten: @tr("Keyboard shortcuts");
                     ky_hieu: KyHieu.ban_phim;
                     chu_thich: @tr("Every shortcut of the app (also F1).");
@@ -943,6 +1094,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(7, @tr("Restore default folder options")): The {
+                    nhom: 7;
                     ten: @tr("Restore default folder options");
                     ky_hieu: KyHieu.hoan_tac;
                     chu_thich: @tr("The switches taken from File Explorer's Folder Options (General, View, Search) go back to the Windows defaults. Other settings are kept.");
@@ -954,6 +1106,7 @@ export component TrangCaiDat inherits Rectangle {
                     }
                 }
                 if root.hien(7, @tr("Data folder")): The {
+                    nhom: 7;
                     ten: @tr("Data folder");
                     ky_hieu: KyHieu.thu_muc;
                     chu_thich: @tr("Settings, remembered folder views, the last session and the thumbnail cache are kept here.");
@@ -967,6 +1120,7 @@ export component TrangCaiDat inherits Rectangle {
 
                 // ----- About / Giới thiệu (Slint attribution: badge in the GitHub README / huy hiệu ở README trên GitHub) -----
                 if root.hien(8, @tr("About")): The {
+                    nhom: 8;
                     ten: @tr("AI File Manager {}", GD.phien_ban);
                     ky_hieu: KyHieu.thong_tin;
                     chu_thich: @tr("Author: {}", "Nguyễn Duy Tùng (duytung.vn)");

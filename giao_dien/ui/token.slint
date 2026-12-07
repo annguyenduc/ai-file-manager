@@ -153,6 +153,31 @@ export global Token {
     // Nền của mục đang chọn: từ nhấn nhạt sang pha chút hổ phách (một màu: nhấn nhạt).
     out property <color> nen_chon_dau: nhan_nhat;
     out property <color> nen_chon_cuoi: tuong_phan_cao ? hc_nen : vien_mot_mau ? nhan_nhat : nhan_nhat.mix(ho_phach, 0.92);
+    // ----- Settings group hues (ui/trang_cai_dat.slint) -----
+    // A soft hue per Settings group, in the order of the group column: General (slate), Appearance
+    // (violet), Files and folders (amber), Navigation pane (teal), Search (blue), Home and privacy
+    // (green), Agent (coral), Advanced (rose), About (indigo). Used for the icon chip of the group
+    // and of its cards, so a card tells its group at a glance (also in search results). The glyph
+    // color reaches 4.5:1 on the surface in both modes (test `mau_nhom_du_tuong_phan`).
+    // ----- Màu theo nhóm Cài đặt (ui/trang_cai_dat.slint) -----
+    // Mỗi nhóm Cài đặt một sắc nhẹ, theo thứ tự cột nhóm: Chung (xám xanh), Giao diện (tím), Tệp và
+    // thư mục (hổ phách), Ngăn điều hướng (xanh ngọc), Tìm kiếm (lam), Trang chủ và quyền riêng tư
+    // (lục), Agent (san hô), Nâng cao (hồng), Giới thiệu (chàm). Dùng cho ô biểu tượng của nhóm và
+    // của các thẻ thuộc nhóm, nên nhìn thẻ là biết nhóm (cả trong kết quả tìm). Màu ký hiệu đạt
+    // 4.5:1 trên nền mặt ở cả hai chế độ (bài kiểm `mau_nhom_du_tuong_phan`).
+    out property <[color]> mau_nhom_sang: [#46627f, #6a4fc0, #855600, #0f6f6a, #1560a8, #2a6e44, #a04426, #a03660, #4a55b0];
+    out property <[color]> mau_nhom_toi: [#9db4d0, #b8a4f2, #e8b75a, #5cc8c0, #78b8f0, #7ccb94, #f09a7a, #ea90ae, #a2acf2];
+    public pure function mau_nhom(i: int) -> color {
+        return tuong_phan_cao || i < 0 || i > 8 ? chu : toi ? mau_nhom_toi[i] : mau_nhom_sang[i];
+    }
+    // Chip background and soft border in the group hue.
+    // Nền ô và viền nhẹ theo sắc của nhóm.
+    public pure function nen_nhom(i: int) -> color {
+        return tuong_phan_cao ? hc_nen : mau_nhom(i).with-alpha(toi ? 0.16 : 0.12);
+    }
+    public pure function vien_nhom(i: int) -> color {
+        return tuong_phan_cao ? hc_chu : mau_nhom(i).with-alpha(0.4);
+    }
     // Split: the right pane gets a 5% accent overlay and a border mixed with 35% accent, so the two
     // panes are told apart at a glance; the active pane still has the 1.5 px accent border.
     // Chia đôi: ngăn phải phủ 5% màu nhấn, viền pha 35% màu nhấn, để hai ngăn
@@ -276,15 +301,23 @@ export global Token {
     out property <length> cao_quanh_tai_lieu: 310px;
 
     // ----- Corner radii -----
+    // One shape language: every single-line control (button, tab, row, menu item, input box) is a
+    // pill, so its radius is half its height; containers get a large radius that grows with their
+    // size (hint 8, card and menu 16, sheet 20, content frame 24).
     // ----- Bo góc -----
-    out property <length> bo_goi_y: 6px;
-    out property <length> bo_28: 8px;
-    // Buttons 32–36 get radius 10; in whole app compact buttons are 28 so radius 8.
-    // Nút 32–36 bo 10; khi gọn cả ứng dụng nút còn 28 nên bo 8.
-    out property <length> bo_nut: gon_ud ? 8px : 10px;
-    out property <length> bo_the: 12px;
-    out property <length> bo_tam: 16px;
-    out property <length> bo_khung: 20px;
+    // Một ngôn ngữ hình khối: mọi điều khiển một dòng (nút, tab, hàng, mục bảng chọn, ô nhập) là
+    // viên thuốc, nên bo bằng nửa chiều cao; vật chứa bo lớn dần theo cỡ (gợi ý 8, thẻ và bảng
+    // chọn 16, tấm 20, khung nội dung 24).
+    out property <length> bo_goi_y: 8px;
+    // Rows and menu items (28–32 high) and the small blocks that sit among them.
+    // Hàng và mục bảng chọn (cao 28–32) cùng các khối nhỏ nằm giữa chúng.
+    out property <length> bo_28: cao_hang / 2;
+    // Buttons, tabs, navigation rows: a pill at button height.
+    // Nút, tab, hàng điều hướng: viên thuốc ở chiều cao nút.
+    out property <length> bo_nut: cao_nut / 2;
+    out property <length> bo_the: 16px;
+    out property <length> bo_tam: 20px;
+    out property <length> bo_khung: 24px;
     out property <length> bo_vien: 999px;
 
     // ----- Widths, strokes -----
