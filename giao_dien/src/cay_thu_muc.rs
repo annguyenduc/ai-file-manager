@@ -1,13 +1,21 @@
 //! Folder tree of the navigation pane (Tree mode, like File Explorer 11's navigation pane).
-//! Roots are the navigation entries (Home, pinned folders, known folders, This PC with the
-//! drives under it); real folders expand lazily, their subfolders are read on a background
+//! Roots are the navigation entries, gathered into clusters that open and close with one click:
+//! Home and OneDrive on top, then "Pinned" (the folders pinned to Quick access), "Personal
+//! folders" (Desktop, Downloads, Documents… and the Recycle Bin) and This PC with the drives
+//! under it. A cluster header is a row of the tree like any other, but it is not a folder: it
+//! only opens and closes, and which clusters are closed is remembered between runs.
+//! Real folders expand lazily, their subfolders are read on a background
 //! thread, then a second pass checks which of them have subfolders (no arrow when none).
 //! The tree is flattened into one model (`GD.cay`) that a ListView draws virtualized, so a
 //! folder with thousands of subfolders (C:\Windows\WinSxS) does not freeze the UI.
 //!
 //! Cây thư mục của ngăn điều hướng (chế độ Cây, như ngăn điều hướng của File Explorer 11).
-//! Gốc là các mục điều hướng (Trang chủ, thư mục ghim, thư mục quen, Máy này với các ổ đĩa
-//! dưới nó); thư mục thật mở dần, thư mục con đọc ở luồng nền, rồi lượt thứ hai dò xem thư
+//! Gốc là các mục điều hướng, gom thành các cụm bấm một lần là mở ra đóng lại: Trang chủ và
+//! OneDrive ở trên cùng, rồi "Đã ghim" (các thư mục ghim vào Truy cập nhanh), "Thư mục cá nhân"
+//! (Màn hình nền, Tải về, Tài liệu… và Thùng rác) và Máy này với các ổ đĩa dưới nó. Tiêu đề cụm
+//! là một hàng của cây như mọi hàng khác, nhưng không phải thư mục: nó chỉ mở ra đóng lại, và
+//! cụm nào đang đóng được nhớ giữa các lần chạy.
+//! Thư mục thật mở dần, thư mục con đọc ở luồng nền, rồi lượt thứ hai dò xem thư
 //! mục nào còn thư mục con (không có thì không vẽ mũi tên). Cây được trải phẳng thành một mô
 //! hình (`GD.cay`) mà ListView vẽ ảo hoá, nên thư mục có hàng nghìn thư mục con
 //! (C:\Windows\WinSxS) không làm treo giao diện.
@@ -25,8 +33,21 @@ use std::time::Duration;
 /// Navigation group numbers (see LoiTatGD.nhom in ui/trang_thai.slint).
 /// Số nhóm điều hướng (xem LoiTatGD.nhom trong ui/trang_thai.slint).
 const NHOM_TRANG_CHU: i32 = 0;
+const NHOM_GHIM: i32 = 1;
 const NHOM_O_DIA: i32 = 2;
+const NHOM_QUEN: i32 = 3;
 const NHOM_MAY_NAY: i32 = 4;
+/// A cluster header (not a folder; ui/ngan_dieu_huong.slint draws and handles it by this number).
+/// Tiêu đề cụm (không phải thư mục; ui/ngan_dieu_huong.slint vẽ và xử lý nó theo số này).
+const NHOM_CUM: i32 = 10;
+/// "Paths" of the two cluster headers: no folder can have them, so nothing ever walks into them.
+/// "Đường dẫn" của hai tiêu đề cụm: không thư mục nào có được, nên không gì đi lạc vào chúng.
+const CUM_GHIM: &str = "cum:ghim";
+const CUM_QUEN: &str = "cum:quen";
+/// Glyph numbers of the two headers (KyHieu.theo_so): pin, folder.
+/// Số ký hiệu của hai tiêu đề (KyHieu.theo_so): ghim, thư mục.
+const KY_HIEU_GHIM: i32 = 16;
+const KY_HIEU_THU_MUC: i32 = 8;
 
 /// Subfolders checked for "has subfolders" per expanded folder; the rest keep their arrow.
 /// Số thư mục con được dò "còn thư mục con không" mỗi lần mở; phần còn lại giữ mũi tên.
@@ -91,6 +112,14 @@ struct Cay {
     // Drive entries, re-inserted when This PC is opened again.
     // Các mục ổ đĩa, chèn lại khi mở lại Máy này.
     o_dia: Vec<LoiTatGD>,
+    // Members of the two clusters (pinned folders, personal folders), re-inserted the same way.
+    // Thành viên của hai cụm (thư mục ghim, thư mục cá nhân), chèn lại theo cùng cách.
+    ghim: Vec<LoiTatGD>,
+    quen: Vec<LoiTatGD>,
+    // Clusters closed by the user (saved with `dong_may_nay`).
+    // Các cụm người dùng đã đóng (lưu cùng `dong_may_nay`).
+    dong_ghim: bool,
+    dong_quen: bool,
     // Keys of the expanded nodes (kept when the roots are rebuilt).
     // Khoá của các nút đang mở (giữ khi dựng lại gốc).
     da_mo: HashSet<String>,
@@ -134,7 +163,12 @@ fn nam_trong(con: &str, cha: &str) -> bool {
 /// Binds the tree model to the window (called once the controller exists).
 /// Gắn mô hình cây vào cửa sổ (gọi khi bộ điều khiển đã có).
 pub fn khoi_tao(ui: &CuaSo) {
+    let dong = crate::cai_dat::cum_cay_dong();
+    let co = |ten: &str| dong.iter().any(|d| d == ten);
     voi(|c| {
+        c.dong_ghim = co("ghim");
+        c.dong_quen = co("quen");
+        c.dong_may_nay = co("may");
         c.ui = Some(ui.as_weak());
         ui.global::<GD>().set_cay(ModelRc::from(c.mo_hinh.clone()));
     });
@@ -148,16 +182,87 @@ fn hien_an() -> bool {
     ui().is_some_and(|u| u.global::<GD>().get_hien_an())
 }
 
+/// The header row of a cluster.
+/// Hàng tiêu đề của một cụm.
+fn nut_cum(cum: &str, mo: bool) -> Nut {
+    let (ten, ky_hieu) = if cum == CUM_GHIM {
+        (loi::ngon_ngu::tr("Pinned", "Đã ghim"), KY_HIEU_GHIM)
+    } else {
+        (loi::ngon_ngu::tr("Personal folders", "Thư mục cá nhân"), KY_HIEU_THU_MUC)
+    };
+    Nut { duong: PathBuf::from(cum), ten: ten.to_string(), cap: 0, mo, co_con: Some(true), dang_tai: false, ky_hieu, nhom: NHOM_CUM, da_dung: -1.0, mo_ta: String::new() }
+}
+
+/// Which cluster header the node is, if it is one.
+/// Nút là tiêu đề của cụm nào, nếu nó là tiêu đề cụm.
+fn cum_cua(n: &Nut) -> Option<&'static str> {
+    if n.nhom != NHOM_CUM {
+        return None;
+    }
+    Some(if n.duong.as_os_str() == CUM_GHIM { CUM_GHIM } else { CUM_QUEN })
+}
+
+/// The rows of a cluster or of This PC when it opens; the folders that were open under it open
+/// again (their paths are returned, to be read in the background).
+/// Các hàng của một cụm hoặc của Máy này khi nó mở ra; thư mục từng mở dưới nó thì mở lại (trả về
+/// đường dẫn của chúng, để đọc ở nền).
+fn nut_thanh_vien(thanh_vien: &[LoiTatGD], cap: i32, da_mo: &HashSet<String>) -> (Vec<Nut>, Vec<PathBuf>) {
+    let mut can = Vec::new();
+    let nut = thanh_vien
+        .iter()
+        .map(|l| {
+            let mut n = Nut::tu_loi_tat(l, cap);
+            if n.co_con != Some(false) && da_mo.contains(&khoa(&n.duong)) {
+                n.mo = true;
+                n.dang_tai = true;
+                can.push(n.duong.clone());
+            }
+            n
+        })
+        .collect();
+    (nut, can)
+}
+
+/// Saves which clusters are closed.
+/// Lưu cụm nào đang đóng.
+fn luu_dong() {
+    let dong: Vec<&str> = voi(|c| [("ghim", c.dong_ghim), ("quen", c.dong_quen), ("may", c.dong_may_nay)].into_iter().filter(|(_, d)| *d).map(|(t, _)| t).collect());
+    crate::cai_dat::luu_cum_cay_dong(&dong);
+}
+
 /// Rebuilds the roots from the navigation entries, re-opening the nodes that were open.
 /// Dựng lại gốc từ các mục điều hướng, mở lại các nút đang mở.
 pub fn dat_goc(ds: &[LoiTatGD]) {
     let can_doc = voi(|c| {
         c.o_dia = ds.iter().filter(|l| l.nhom == NHOM_O_DIA).cloned().collect();
+        c.ghim = ds.iter().filter(|l| l.nhom == NHOM_GHIM).cloned().collect();
+        c.quen = ds.iter().filter(|l| l.nhom == NHOM_QUEN).cloned().collect();
         c.nut.clear();
+        let mut da_dat_cum = false;
         for l in ds {
             if l.nhom == NHOM_O_DIA {
                 if !c.dong_may_nay {
                     c.nut.push(Nut::tu_loi_tat(l, 1));
+                }
+                continue;
+            }
+            if l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN {
+                // Both clusters stand where the first of these folders stood: "Pinned" (when
+                // something is pinned), then "Personal folders", each with its rows under it.
+                // Cả hai cụm đứng ở chỗ thư mục đầu tiên trong số này: "Đã ghim" (khi có thư mục
+                // ghim), rồi "Thư mục cá nhân", mỗi cụm kèm các hàng của nó ở dưới.
+                if !da_dat_cum {
+                    da_dat_cum = true;
+                    for (cum, dong) in [(CUM_GHIM, c.dong_ghim), (CUM_QUEN, c.dong_quen)] {
+                        let thanh_vien = if cum == CUM_GHIM { &c.ghim } else { &c.quen };
+                        if thanh_vien.is_empty() {
+                            continue;
+                        }
+                        c.nut.push(nut_cum(cum, !dong));
+                        if !dong {
+                            c.nut.extend(thanh_vien.iter().map(|l| Nut::tu_loi_tat(l, 1)));
+                        }
+                    }
                 }
                 continue;
             }
@@ -169,7 +274,7 @@ pub fn dat_goc(ds: &[LoiTatGD]) {
         }
         let mut can = Vec::new();
         for n in c.nut.iter_mut() {
-            if n.nhom != NHOM_MAY_NAY && c.da_mo.contains(&khoa(&n.duong)) && n.co_con != Some(false) {
+            if n.nhom != NHOM_MAY_NAY && n.nhom != NHOM_CUM && c.da_mo.contains(&khoa(&n.duong)) && n.co_con != Some(false) {
                 n.mo = true;
                 n.dang_tai = true;
                 can.push(n.duong.clone());
@@ -229,7 +334,7 @@ pub fn khi_co_bieu_tuong() {
             // Only rows that can still be missing an icon are read back from the model.
             // Chỉ đọc lại từ mô hình những hàng còn có thể thiếu hình.
             let dieu_huong = c.nut[i].ky_hieu >= 0;
-            if !dieu_huong && !thieu_thu_muc {
+            if (!dieu_huong && !thieu_thu_muc) || c.nut[i].nhom == NHOM_CUM {
                 continue;
             }
             let Some(mut r) = c.mo_hinh.row_data(i).filter(|r| r.hinh.size().width == 0) else { continue };
@@ -251,7 +356,15 @@ fn hang_gd(n: &Nut, hinh: &Image) -> NutCayGD {
         co_con: n.co_con != Some(false),
         dang_tai: n.dang_tai,
         ky_hieu: n.ky_hieu,
-        hinh: if n.ky_hieu < 0 { hinh.clone() } else { crate::bieu_tuong_tep::rieng_cua(&n.duong).unwrap_or_default() },
+        // A cluster header keeps its glyph: it is not a folder Windows has an icon for.
+        // Tiêu đề cụm giữ ký hiệu của nó: nó không phải thư mục để Windows có biểu tượng.
+        hinh: if n.nhom == NHOM_CUM {
+            Image::default()
+        } else if n.ky_hieu < 0 {
+            hinh.clone()
+        } else {
+            crate::bieu_tuong_tep::rieng_cua(&n.duong).unwrap_or_default()
+        },
         nhom: n.nhom,
         da_dung: n.da_dung,
         mo_ta: n.mo_ta.as_str().into(),
@@ -275,39 +388,60 @@ pub fn doi_mo(i: i32) {
     let Ok(i) = usize::try_from(i) else { return };
     let doc = voi(|c| {
         let n = c.nut.get(i)?;
+        let (nhom, cap, cum) = (n.nhom, n.cap, cum_cua(n));
         if n.mo {
             let het = het_cay_con(&c.nut, i);
             c.nut.drain(i + 1..het);
             let n = &mut c.nut[i];
             n.mo = false;
             n.dang_tai = false;
-            if n.nhom == NHOM_MAY_NAY {
-                c.dong_may_nay = true;
-            } else {
-                c.da_mo.remove(&khoa(&n.duong));
+            match cum {
+                Some(CUM_GHIM) => c.dong_ghim = true,
+                Some(_) => c.dong_quen = true,
+                None if nhom == NHOM_MAY_NAY => c.dong_may_nay = true,
+                None => {
+                    c.da_mo.remove(&khoa(&n.duong));
+                }
             }
-            return Some(None);
+            return Some((Vec::new(), cum.is_some() || nhom == NHOM_MAY_NAY));
         }
         if n.co_con == Some(false) {
             return None;
         }
-        if n.nhom == NHOM_MAY_NAY {
-            c.dong_may_nay = false;
-            let o: Vec<Nut> = c.o_dia.iter().map(|l| Nut::tu_loi_tat(l, n.cap + 1)).collect();
+        if cum.is_some() || nhom == NHOM_MAY_NAY {
+            let thanh_vien = match cum {
+                Some(CUM_GHIM) => {
+                    c.dong_ghim = false;
+                    &c.ghim
+                }
+                Some(_) => {
+                    c.dong_quen = false;
+                    &c.quen
+                }
+                None => {
+                    c.dong_may_nay = false;
+                    &c.o_dia
+                }
+            };
+            let (moi, can) = nut_thanh_vien(thanh_vien, cap + 1, &c.da_mo);
             c.nut[i].mo = true;
-            c.nut.splice(i + 1..i + 1, o);
-            return Some(None);
+            c.nut.splice(i + 1..i + 1, moi);
+            return Some((can, true));
         }
         let n = &mut c.nut[i];
         n.mo = true;
         n.dang_tai = true;
         c.da_mo.insert(khoa(&n.duong));
-        Some(Some(n.duong.clone()))
+        Some((vec![n.duong.clone()], false))
     });
-    let Some(doc) = doc else { return };
+    let Some((doc, doi_cum)) = doc else { return };
     day_mo_hinh();
-    if let Some(d) = doc {
-        doc_nen(d, hien_an());
+    if doi_cum {
+        luu_dong();
+    }
+    let an = hien_an();
+    for d in doc {
+        doc_nen(d, an);
     }
 }
 
@@ -642,6 +776,22 @@ mod kiem_thu {
         // Drive root: "C:\" becomes "c:", and "c:\x" is inside it.
         // Gốc ổ: "C:\" thành "c:", và "c:\x" nằm trong nó.
         assert!(nam_trong(r"c:\x", &khoa(Path::new(r"C:\"))));
+    }
+
+    #[test]
+    fn tieu_de_cum_khong_phai_thu_muc() {
+        loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
+        let ghim = nut_cum(CUM_GHIM, true);
+        let quen = nut_cum(CUM_QUEN, false);
+        assert_eq!((ghim.ten.as_str(), ghim.cap, ghim.mo, ghim.nhom), ("Đã ghim", 0, true, NHOM_CUM));
+        assert_eq!((quen.ten.as_str(), quen.mo), ("Thư mục cá nhân", false));
+        assert_eq!(cum_cua(&ghim), Some(CUM_GHIM));
+        assert_eq!(cum_cua(&quen), Some(CUM_QUEN));
+        assert_eq!(cum_cua(&nut(r"C:\a", 1)), None);
+        // No folder lies "inside" a header, so revealing a folder never opens a header by mistake.
+        // Không thư mục nào nằm "trong" một tiêu đề, nên việc lộ thư mục không bao giờ mở nhầm tiêu đề.
+        assert!(!nam_trong(&khoa(Path::new(r"C:\Users\a")), &khoa(&ghim.duong)));
+        assert!(!nam_trong(&khoa(Path::new(r"cum:ghim\a")), &khoa(&quen.duong)));
     }
 
     #[test]

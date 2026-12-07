@@ -820,15 +820,17 @@ fn ghim(bo: &BoDieuKhien, kieu: &KieuMenu) {
         return bo.doi_ghim_chon();
     }
     let Some((d, _)) = m.cac.first() else { return };
-    let dong_tu = if bo.da_ghim(d) { "unpinfromhome" } else { "pintohome" };
-    goi_windows(bo, kieu, Some(dong_tu));
-    // Windows updates Quick access a moment later: re-read the pins then.
-    // Windows cập nhật Truy cập nhanh sau một chút: lúc đó đọc lại thư mục ghim.
-    slint::Timer::single_shot(std::time::Duration::from_millis(400), || {
-        if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
-            bo.lam_moi_ghim();
-        }
-    });
+    let da_ghim = bo.da_ghim(d);
+    goi_windows(bo, kieu, Some(if da_ghim { "unpinfromhome" } else { "pintohome" }));
+    // Windows updates Quick access a moment later: the app notes the change at once and re-reads
+    // the real pins afterwards (a single early read used to come back stale, and the menu then
+    // offered "Pin" for a folder already pinned).
+    // Windows cập nhật Truy cập nhanh sau một chút: ứng dụng ghi nhận thay đổi ngay rồi đọc lại
+    // phần ghim thật sau đó (trước đây chỉ đọc sớm một lần nên có khi nhận danh sách cũ, và bảng
+    // chọn lại mời "Ghim" cho thư mục đã ghim).
+    if !bang_tam::la_noi_bo() {
+        bo.nho_doi_ghim(d, !da_ghim);
+    }
 }
 
 /// "Open in Terminal": Windows Terminal in this folder, else PowerShell.

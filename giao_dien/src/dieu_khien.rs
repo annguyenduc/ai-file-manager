@@ -297,7 +297,8 @@ fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
     let (quen, may_nay): (Vec<LoiTat>, Vec<LoiTat>) = sau.into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::QuenThuoc);
     // Quick access group (pinned, known folders, Recycle Bin) in the order the user dragged.
     // Cụm Truy cập nhanh (đã ghim, thư mục quen, Thùng rác) theo thứ tự người dùng đã kéo.
-    let nhanh = he_thong::xep_loi_tat(ghim.iter().cloned().chain(quen).collect(), &crate::cai_dat::thu_tu_loi_tat());
+    let ghim = trang_ao::ghim_dieu_huong(ghim, &quen);
+    let nhanh = he_thong::xep_loi_tat(ghim.into_iter().chain(quen).collect(), &crate::cai_dat::thu_tu_loi_tat());
     // Folder Options ▸ Navigation pane ▸ Show This PC (with its drives) / Show Network.
     // Folder Options ▸ Ngăn điều hướng ▸ Hiện Máy này (kèm các ổ đĩa) / Hiện Mạng.
     use crate::tuy_chon::{bat, TuyChon};
@@ -576,22 +577,26 @@ impl BoDieuKhien {
     /// cụm; `None` khi nó không thuộc cụm.
     pub fn vi_tri_nhanh(&self, duong: &Path) -> Option<(usize, usize)> {
         let khoa = he_thong::khoa_loi_tat(duong);
-        let cum: Vec<String> = self
-            .loi_tat_gd
-            .iter()
-            .filter(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN)
-            .map(|l| he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str())))
-            .collect();
+        let cua = |l: &LoiTatGD| he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str()));
+        let nhom = self.loi_tat_gd.iter().find(|l| (l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN) && cua(l) == khoa)?.nhom;
+        // Its place among the rows of its own cluster (pinned folders, or personal folders).
+        // Chỗ của nó giữa các hàng cùng cụm (thư mục ghim, hoặc thư mục cá nhân).
+        let cum: Vec<String> = self.loi_tat_gd.iter().filter(|l| l.nhom == nhom).map(|l| cua(&l)).collect();
         cum.iter().position(|k| *k == khoa).map(|i| (i, cum.len()))
     }
 
     /// Moves `duong` one place up (`lech` -1) or down (+1) in the Quick access group.
     /// Dời `duong` lên một chỗ (`lech` -1) hoặc xuống một chỗ (+1) trong cụm Truy cập nhanh.
     pub fn doi_cho_nhanh(&self, duong: &Path, lech: i32) {
-        let dau = self.loi_tat_gd.iter().position(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN);
-        if let (Some((i, _)), Some(dau)) = (self.vi_tri_nhanh(duong), dau) {
-            let tu = (dau + i) as i32;
-            self.xep_loi_tat(tu, tu + lech);
+        let khoa = he_thong::khoa_loi_tat(duong);
+        let ds: Vec<LoiTatGD> = self.loi_tat_gd.iter().collect();
+        let Some(tu) = ds.iter().position(|l| (l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN) && he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str())) == khoa) else { return };
+        // The nearest row of the same cluster in that direction (the Tree shows each cluster on its own).
+        // Hàng gần nhất cùng cụm theo hướng đó (Cây vẽ mỗi cụm riêng).
+        let nhom = ds[tu].nhom;
+        let den = if lech < 0 { (0..tu).rev().find(|&j| ds[j].nhom == nhom) } else { (tu + 1..ds.len()).find(|&j| ds[j].nhom == nhom) };
+        if let Some(den) = den {
+            self.xep_loi_tat(tu as i32, den as i32);
         }
     }
 
@@ -649,17 +654,35 @@ impl BoDieuKhien {
         if duong.as_os_str().is_empty() {
             return None;
         }
-        let g = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
-        let da_ghim = muc.phu.as_ref().is_some_and(|p| p.ghim) || self.ghim.borrow().iter().any(|l| g(&l.duong_dan) == g(&duong));
+        let da_ghim = muc.phu.as_ref().is_some_and(|p| p.ghim) || self.da_ghim(&duong);
         Some((duong, da_ghim))
     }
 
     /// Whether this folder is pinned to Quick access (as last read from Windows).
     /// Thư mục này đã ghim vào Truy cập nhanh chưa (theo lần đọc gần nhất từ Windows).
     pub fn da_ghim(&self, duong: &Path) -> bool {
-        let g = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
-        let k = g(duong);
-        self.ghim.borrow().iter().any(|l| g(&l.duong_dan) == k)
+        trang_ao::co_ghim(&self.ghim.borrow(), duong)
+    }
+
+    /// `duong` was just pinned (`them`) or unpinned: record it at once, ahead of Windows, which
+    /// updates Quick access a moment later, so the next right-click offers the right command; then
+    /// read the real list twice, once Windows has caught up.
+    /// `duong` vừa được ghim (`them`) hoặc bỏ ghim: ghi nhận ngay, trước Windows (Windows cập nhật
+    /// Truy cập nhanh chậm hơn một chút), để lần chuột phải kế mời đúng lệnh; rồi đọc danh sách
+    /// thật hai lần, khi Windows đã kịp cập nhật.
+    pub fn nho_doi_ghim(&self, duong: &Path, them: bool) {
+        let moi = trang_ao::ghim_sau_khi_doi(&self.ghim.borrow(), duong, them);
+        self.dat_ghim(moi);
+        if !self.cho_mo_tep {
+            return;
+        }
+        for ms in [1200u64, 4000] {
+            Timer::single_shot(Duration::from_millis(ms), || {
+                if let Some(bo) = bo_hien_tai() {
+                    bo.lam_moi_ghim();
+                }
+            });
+        }
     }
 
     /// Pins / unpins the selected folder to Windows Quick access (in the background),
@@ -674,13 +697,19 @@ impl BoDieuKhien {
         }
         std::thread::spawn(move || {
             let kq = trang_ao::doi_ghim(&duong, !da_ghim);
+            let duong_xong = duong;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(bo) = BO.with(|o| o.borrow().clone()) else { return };
                 match kq {
-                    Ok(()) => bo.bao(if da_ghim { loi::ngon_ngu::tr("Unpinned from Quick access.", "Đã bỏ ghim khỏi Truy cập nhanh.") } else { loi::ngon_ngu::tr("Pinned to Quick access.", "Đã ghim vào Truy cập nhanh.") }),
-                    Err(loi) => bo.bao(&loi::trf!("Couldn't change Quick access: {loi}", "Không đổi được Truy cập nhanh: {loi}")),
+                    Ok(()) => {
+                        bo.bao(if da_ghim { loi::ngon_ngu::tr("Unpinned from Quick access.", "Đã bỏ ghim khỏi Truy cập nhanh.") } else { loi::ngon_ngu::tr("Pinned to Quick access.", "Đã ghim vào Truy cập nhanh.") });
+                        bo.nho_doi_ghim(&duong_xong, !da_ghim);
+                    }
+                    Err(loi) => {
+                        bo.bao(&loi::trf!("Couldn't change Quick access: {loi}", "Không đổi được Truy cập nhanh: {loi}"));
+                        bo.lam_moi_ghim();
+                    }
                 }
-                bo.lam_moi_ghim();
                 bo.tai_lai_trang_ao();
             });
         });

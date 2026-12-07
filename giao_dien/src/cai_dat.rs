@@ -181,6 +181,17 @@ pub fn luu_thu_tu_loi_tat(thu_tu: &[String]) {
     }
 }
 
+/// Clusters of the Tree the user closed ("ghim", "quen", "may"), kept between runs; none: all open.
+/// Các cụm của Cây mà người dùng đã đóng ("ghim", "quen", "may"), giữ giữa các lần chạy; không có:
+/// mở hết.
+pub fn cum_cay_dong() -> Vec<String> {
+    du_lieu::doc_cai_dat("cay_cum_dong").unwrap_or_default().split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+pub fn luu_cum_cay_dong(dong: &[&str]) {
+    ghi("cay_cum_dong", &dong.join(","));
+}
+
 /// Answers to "Trust this folder?" in runs without a data folder (self-test).
 /// Câu trả lời "Tin thư mục này?" ở lần chạy không có thư mục dữ liệu (tự thử).
 static TIN_TAM: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());

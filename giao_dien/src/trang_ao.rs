@@ -423,13 +423,38 @@ fn cung_duong(a: &Path, b: &Path) -> bool {
     g(a) == g(b)
 }
 
-/// Pinned folders for the navigation pane: drops the six known folders (they have their own place).
-/// Thư mục đã ghim cho ngăn điều hướng: bỏ sáu thư mục quen (đã có chỗ riêng).
-pub fn ghim_dieu_huong(qa: &[MucQa], quen: &[LoiTat]) -> Vec<LoiTat> {
+/// Every folder pinned to Quick access, the known folders (Downloads, Documents…) included: the
+/// pin / unpin commands ask this list, so a known folder Windows has pinned is offered "Unpin".
+/// Mọi thư mục đã ghim vào Truy cập nhanh, gồm cả thư mục quen (Tải về, Tài liệu…): lệnh ghim /
+/// bỏ ghim hỏi danh sách này, nên thư mục quen mà Windows đã ghim thì được mời "Bỏ ghim".
+pub fn ghim_cua(qa: &[MucQa]) -> Vec<LoiTat> {
     qa.iter()
-        .filter(|m| m.ghim && !quen.iter().any(|q| cung_duong(&q.duong_dan, &m.duong)))
+        .filter(|m| m.ghim)
         .map(|m| LoiTat { ten: m.ten.clone(), duong_dan: m.duong.clone(), bieu_tuong: BieuTuongLoiTat::ThuMuc, nhom: NhomLoiTat::Ghim })
         .collect()
+}
+
+/// Pinned folders the navigation pane lists: without the known folders (they have their own place).
+/// Thư mục đã ghim mà ngăn điều hướng liệt kê: bỏ các thư mục quen (đã có chỗ riêng).
+pub fn ghim_dieu_huong(ghim: &[LoiTat], quen: &[LoiTat]) -> Vec<LoiTat> {
+    ghim.iter().filter(|g| !quen.iter().any(|q| cung_duong(&q.duong_dan, &g.duong_dan))).cloned().collect()
+}
+
+/// Whether `duong` is among the pinned folders `ghim`.
+/// `duong` có nằm trong các thư mục đã ghim `ghim` không.
+pub fn co_ghim(ghim: &[LoiTat], duong: &Path) -> bool {
+    ghim.iter().any(|g| cung_duong(&g.duong_dan, duong))
+}
+
+/// `ghim` after `duong` was pinned (`them`) or unpinned: what Windows will report a moment later.
+/// `ghim` sau khi `duong` được ghim (`them`) hoặc bỏ ghim: điều Windows sẽ báo sau một chút.
+pub fn ghim_sau_khi_doi(ghim: &[LoiTat], duong: &Path, them: bool) -> Vec<LoiTat> {
+    let mut ds: Vec<LoiTat> = ghim.iter().filter(|g| !cung_duong(&g.duong_dan, duong)).cloned().collect();
+    if them {
+        let ten = duong.file_name().map_or_else(|| duong.to_string_lossy().into_owned(), |t| t.to_string_lossy().into_owned());
+        ds.push(LoiTat { ten, duong_dan: duong.to_path_buf(), bieu_tuong: BieuTuongLoiTat::ThuMuc, nhom: NhomLoiTat::Ghim });
+    }
+    ds
 }
 
 fn muc_ao(ten: String, la_thu_muc: bool, duong: PathBuf, vi_tri: String, khoi: u8, ky_hieu: BieuTuongLoiTat) -> MucTep {
@@ -563,7 +588,7 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
         m.an = false;
         muc.push(m);
     }
-    KetQuaAo { ghim: qa.map(|qa| ghim_dieu_huong(&qa, &quen)), muc }
+    KetQuaAo { ghim: qa.map(|qa| ghim_cua(&qa)), muc }
 }
 
 /// Lists a virtual page (called on a background thread). `rieng_tu`: self-screenshot mode.
@@ -581,14 +606,13 @@ pub fn liet_ke(vt: ViTriAo, rieng_tu: bool) -> KetQuaAo {
     }
 }
 
-/// Pinned folders for the navigation pane (called on a background thread). `None`: could not read.
-/// Thư mục đã ghim cho ngăn điều hướng (gọi ở luồng nền). `None`: không đọc được.
+/// Every pinned folder (called on a background thread). `None`: could not read.
+/// Mọi thư mục đã ghim (gọi ở luồng nền). `None`: không đọc được.
 pub fn ghim_hien_tai(rieng_tu: bool) -> Option<Vec<LoiTat>> {
     if rieng_tu {
         return Some(Vec::new());
     }
-    let quen = he_thong::thu_muc_quen_thuoc();
-    truy_cap_nhanh().map(|qa| ghim_dieu_huong(&qa, &quen))
+    truy_cap_nhanh().map(|qa| ghim_cua(&qa))
 }
 
 #[cfg(test)]
@@ -616,10 +640,29 @@ mod kiem_thu {
             MucQa { ten: "Dự án".into(), duong: PathBuf::from(r"D:\Du an"), ghim: true },
             MucQa { ten: "Hay dùng".into(), duong: PathBuf::from(r"D:\Hay dung"), ghim: false },
         ];
-        let g = ghim_dieu_huong(&qa, &quen);
+        // The full list keeps the pinned known folder: right-clicking Downloads must offer "Unpin".
+        // Danh sách đầy đủ giữ thư mục quen đã ghim: chuột phải vào Tải về phải mời "Bỏ ghim".
+        let tat_ca = ghim_cua(&qa);
+        assert_eq!(tat_ca.len(), 2);
+        assert!(co_ghim(&tat_ca, Path::new(r"C:\U\Downloads")));
+        assert!(co_ghim(&tat_ca, Path::new(r"d:\du an\")));
+        assert!(!co_ghim(&tat_ca, Path::new(r"D:\Hay dung")));
+        let g = ghim_dieu_huong(&tat_ca, &quen);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].ten, "Dự án");
         assert_eq!(g[0].nhom, NhomLoiTat::Ghim);
+    }
+
+    #[test]
+    fn ghim_sau_khi_doi_dung_ngay() {
+        let co = vec![LoiTat { ten: "Dự án".into(), duong_dan: PathBuf::from(r"D:\Du an"), bieu_tuong: BieuTuongLoiTat::ThuMuc, nhom: NhomLoiTat::Ghim }];
+        let them = ghim_sau_khi_doi(&co, Path::new(r"E:\Moi"), true);
+        assert_eq!(them.len(), 2);
+        assert_eq!(them[1].ten, "Moi");
+        // Pinning twice keeps one entry; unpinning removes it whatever the letter case.
+        // Ghim hai lần vẫn chỉ một mục; bỏ ghim thì gỡ, không phân biệt hoa thường.
+        assert_eq!(ghim_sau_khi_doi(&them, Path::new(r"e:\moi\"), true).len(), 2);
+        assert_eq!(ghim_sau_khi_doi(&them, Path::new(r"e:\moi"), false).len(), 1);
     }
 
     #[test]
@@ -659,6 +702,17 @@ mod kiem_thu {
             qa.len(),
             qa.iter().filter(|m| m.ghim).count(),
             t.elapsed().as_millis()
+        );
+        // The pin / unpin menu asks the full list; the navigation pane lists it without the known folders.
+        // Bảng ghim / bỏ ghim hỏi danh sách đầy đủ; ngăn điều hướng liệt kê nó trừ các thư mục quen.
+        let quen = he_thong::thu_muc_quen_thuoc();
+        let tat_ca = ghim_cua(&qa);
+        println!(
+            "ghim_tat_ca={} ghim_dieu_huong={} quen_da_ghim={}/{}",
+            tat_ca.len(),
+            ghim_dieu_huong(&tat_ca, &quen).len(),
+            quen.iter().filter(|q| co_ghim(&tat_ca, &q.duong_dan)).count(),
+            quen.len()
         );
         let t = std::time::Instant::now();
         let dong_tu = tren_sta(CHO_COM, || {

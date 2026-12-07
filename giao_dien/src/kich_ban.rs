@@ -469,6 +469,15 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
         }
         // Settings page: open it, select a group, type into its search box.
         // Trang Cài đặt: mở, chọn một nhóm, gõ vào ô tìm.
+        // "ghim-gia:<folder>": the app believes the folder is pinned (Windows is not touched), to
+        // check what the right-click menu offers for a pinned folder.
+        // "ghim-gia:<thư mục>": ứng dụng coi thư mục là đã ghim (không đụng tới Windows), để xem
+        // bảng chuột phải mời gì cho một thư mục đã ghim.
+        "ghim-gia" => {
+            if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
+                bo.nho_doi_ghim(std::path::Path::new(gia_tri.trim()), true);
+            }
+        }
         "trang-cai-dat" => gd.invoke_mo_trang_cai_dat(),
         "trang-cai-dat-nhom" => gd.set_nhom_cai_dat(so),
         "trang-cai-dat-tim" => gd.set_tim_cai_dat(gia_tri.trim().into()),

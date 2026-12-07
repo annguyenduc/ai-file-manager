@@ -183,9 +183,13 @@ Bản zip:
 -----------------
 a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô địa chỉ)
 - Ngăn trái có hai chế độ không lặp lại nhau (nút ở đầu ngăn).
-  Cây (mặc định): toàn bộ thư mục. Trang chủ, thư mục đã ghim và thư mục quen
-  (chuột phải > Đưa lên / Đưa xuống để đổi thứ tự, hoặc về thứ tự mặc định),
-  Máy này cùng các ổ đĩa; mỗi thư mục mở dần xuống thư mục con.
+  Cây (mặc định): toàn bộ thư mục, chia thành các cụm bấm một lần là mở ra
+  đóng lại: Trang chủ và OneDrive ở trên cùng, rồi cụm Đã ghim (thư mục ghim
+  vào Truy cập nhanh), cụm Thư mục cá nhân (Màn hình nền, Tải về, Tài liệu,
+  Ảnh, Nhạc, Video, Thùng rác) và Máy này cùng các ổ đĩa. Cụm nào đang đóng
+  được nhớ cho lần mở sau. Trong một cụm, chuột phải > Đưa lên / Đưa xuống để
+  đổi thứ tự (hoặc về thứ tự mặc định); chuột phải vào thư mục > Ghim vào /
+  Bỏ ghim khỏi Truy cập nhanh. Mỗi thư mục mở dần xuống thư mục con.
   Truy cập nhanh: không lặp lại thư mục nào, chỉ có hai khối mở ra đóng lại
   được:
     Hiệu năng: bộ xử lý, bộ nhớ, từng ổ đĩa, mạng, từng card đồ hoạ, như thẻ

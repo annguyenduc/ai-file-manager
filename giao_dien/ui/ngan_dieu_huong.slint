@@ -1,18 +1,20 @@
 // Left pane (default 220 wide, resizable, collapsible to icons), two modes that share nothing.
-// Tree (the default): every place and folder. Home; folders pinned to Quick access, six known
-// folders (Desktop, Downloads, Documents, Pictures, Music, Videos) and the Recycle Bin, reordered
-// with "Move up" / "Move down" of the right-click menu; This PC with its drives; each real folder
-// opens down to its subfolders.
+// Tree (the default): every place and folder, in clusters that open and close (src/cay_thu_muc.rs).
+// Home and OneDrive; "Pinned" (folders pinned to Quick access); "Personal folders" (six known
+// folders: Desktop, Downloads, Documents, Pictures, Music, Videos, and the Recycle Bin); inside a
+// cluster the rows are reordered with "Move up" / "Move down" of the right-click menu; This PC with
+// its drives; each real folder opens down to its subfolders.
 // Quick access: no folders at all (the Tree has them), only two sections that open and close:
 // "Performance" (processor, memory, disks, network, graphics cards at a glance) and "System
 // tools" (what right-clicking the Start button or the desktop offers).
 // Collapsed to icons the pane has no room for the Tree or the sections: in either mode it shows
 // the places as icons, drives included, reordered by dragging.
 // Ngăn trái (mặc định rộng 220, kéo được, thu về biểu tượng được), hai chế độ không có gì chung.
-// Cây (mặc định): mọi nơi và mọi thư mục. Trang chủ; thư mục đã ghim ở Truy cập nhanh, sáu thư
-// mục quen (Màn hình nền, Tải về, Tài liệu, Ảnh, Nhạc, Video) và Thùng rác, đổi thứ tự bằng "Đưa
-// lên" / "Đưa xuống" ở bảng chọn chuột phải; Máy này cùng các ổ đĩa; mỗi thư mục thật mở xuống
-// tới thư mục con.
+// Cây (mặc định): mọi nơi và mọi thư mục, chia thành các cụm mở ra đóng lại được
+// (src/cay_thu_muc.rs). Trang chủ và OneDrive; "Đã ghim" (thư mục ghim ở Truy cập nhanh); "Thư mục
+// cá nhân" (sáu thư mục quen: Màn hình nền, Tải về, Tài liệu, Ảnh, Nhạc, Video, và Thùng rác);
+// trong một cụm, các hàng đổi thứ tự bằng "Đưa lên" / "Đưa xuống" ở bảng chọn chuột phải; Máy này
+// cùng các ổ đĩa; mỗi thư mục thật mở xuống tới thư mục con.
 // Truy cập nhanh: không có thư mục nào (Cây đã có), chỉ hai khối mở ra đóng lại được: "Hiệu
 // năng" (bộ xử lý, bộ nhớ, ổ đĩa, mạng, card đồ hoạ, nhìn là biết) và "Công cụ hệ thống" (những
 // thứ có khi bấm chuột phải vào nút Start hoặc màn hình nền).
@@ -175,8 +177,12 @@ component MucDieuHuong inherits Rectangle {
 
 // One row of the folder tree: indent by depth, open / close arrow, icon, name (drives: capacity bar).
 // Click opens the folder, the arrow or a double-click opens / closes the node.
+// A cluster header ("Pinned", "Personal folders"; nhom 10) is not a folder: a click anywhere on it
+// opens / closes the cluster, and it takes no right-click, middle-click or drop.
 // Một hàng của cây thư mục: thụt theo độ sâu, mũi tên mở / đóng, biểu tượng, tên (ổ đĩa: thanh
 // dung lượng). Bấm để mở thư mục, bấm mũi tên hoặc bấm đúp để mở / đóng nút.
+// Tiêu đề cụm ("Đã ghim", "Thư mục cá nhân"; nhom 10) không phải thư mục: bấm vào đâu trên nó cũng
+// mở / đóng cụm, và nó không nhận chuột phải, chuột giữa hay thả tệp.
 component HangCay inherits Rectangle {
     in property <NutCayGD> nut;
     in property <int> so;
@@ -185,6 +191,7 @@ component HangCay inherits Rectangle {
     // Con trỏ bàn phím (chỉ vẽ khi cây có tiêu điểm).
     in property <bool> tro;
     callback bam();
+    property <bool> la_cum: root.nut.nhom == 10;
     property <bool> dang_doi_ten: GD.doi_ten_ngan == 2 && GD.doi_ten_hang == root.so;
     // Indent step: Token.lui_cay, shrunk evenly when the deepest level would leave the name no room
     // (File Explorer scrolls sideways instead).
@@ -246,8 +253,8 @@ component HangCay inherits Rectangle {
             if !root.dang_doi_ten: Text {
                 text: root.nut.ten;
                 font-size: Token.co_than;
-                font-weight: root.dang_o ? Token.dam : Token.thuong;
-                color: Token.chu;
+                font-weight: root.dang_o || root.la_cum || root.nut.nhom == 4 ? Token.dam : Token.thuong;
+                color: root.la_cum ? Token.chu_2 : Token.chu;
                 overflow: elide;
             }
             // F2: rename box in place of the name (same box as the file list).
@@ -269,29 +276,28 @@ component HangCay inherits Rectangle {
             }
         }
 
-        if root.nut.nhom == 1: BieuTuong {
-            width: Token.co_bt;
-            horizontal-stretch: 0;
-            ky_hieu: KyHieu.ghim;
-            font-size: Token.co_bt_nho;
-            color: Token.chu_3;
-        }
     }
 
     vung := TouchArea {
         clicked => {
             root.bam();
-            GD.mo_loi_tat(root.nut.duong_dan);
+            if (root.la_cum) {
+                GD.cay_mo(root.so);
+            } else {
+                GD.mo_loi_tat(root.nut.duong_dan);
+            }
         }
         double-clicked => {
-            GD.cay_mo(root.so);
+            if (!root.la_cum) {
+                GD.cay_mo(root.so);
+            }
         }
         pointer-event(su_kien) => {
-            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+            if (!root.la_cum && su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 root.bam();
                 GD.menu_loi_tat(root.nut.duong_dan);
             }
-            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
+            if (!root.la_cum && su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.middle) {
                 DH.mo_tab_nen(root.nut.duong_dan);
             }
         }
@@ -309,7 +315,7 @@ component HangCay inherits Rectangle {
     vung_mui_ten := TouchArea {
         x: Token.k2 + root.nut.cap * root.lui - Token.k1;
         width: Token.co_bt + 2 * Token.k1;
-        enabled: root.nut.co_con;
+        enabled: root.nut.co_con && !root.la_cum;
         clicked => {
             root.bam();
             GD.cay_mo(root.so);
@@ -322,7 +328,7 @@ component HangCay inherits Rectangle {
         enabled: GD.keo_do == 1;
         pointer-event(su_kien) => {
             if (su_kien.kind == PointerEventKind.move) {
-                GD.keo_qua(1, -1, -1, root.nut.duong_dan);
+                GD.keo_qua(1, -1, -1, root.la_cum ? "" : root.nut.duong_dan);
                 GD.cay_keo(root.so);
             }
         }
@@ -400,7 +406,11 @@ component CayThuMuc inherits Rectangle {
                 return accept;
             }
             if (su_kien.text == Key.Return || su_kien.text == " ") {
-                GD.mo_loi_tat(GD.cay[root.tro].duong_dan);
+                if (GD.cay[root.tro].nhom == 10) {
+                    GD.cay_mo(root.tro);
+                } else {
+                    GD.mo_loi_tat(GD.cay[root.tro].duong_dan);
+                }
                 return accept;
             }
             if (su_kien.text == Key.F2) {
