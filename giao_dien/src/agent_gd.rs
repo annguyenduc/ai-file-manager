@@ -5,11 +5,14 @@
 //!   folder of the pane that was active when the session opened. Each typed message is one line
 //!   sent to stdin; every event the CLI prints (streaming text, tools, results, denials, turn end)
 //!   goes into [`BanGhi`] and is drawn as blocks (ui/khung_agent.slint, ui/agent_tt.slint).
-//! - Folder: with no conversation yet, the session follows the folder being viewed. Once there is
-//!   one, the session keeps the old folder (shown at the top of the pane), the pane shows
-//!   "Viewing: …" and only `/cd` switches. Claude Code stores sessions per folder so `/cd` opens a
-//!   new session; agy can resume (`--conversation`) so `/cd` continues, with a note telling the
-//!   model about the new folder.
+//! - Folder: the session runs at the project root (nearest folder holding a brain: `.agents`...,
+//!   [`agent_lon::du_an`]) once the user trusts it, else in the folder being viewed. With no
+//!   conversation yet it follows the folder being viewed. Once there is one, the session keeps its
+//!   folder, the pane shows "Viewing: …" and only `/cd` switches: the conversation is put aside and
+//!   comes back when switching back. Older ones are in the list ([`agent_lon::hoi_thoai`]).
+//! - Brain: read-only. Claude Code asks before every write; Antigravity is blocked until the user
+//!   allows one turn. Antigravity's shell commands cannot be filtered, so Full access there needs a
+//!   confirmation that says so.
 //! - Permission level (Read only / Allow file edits / Full access) becomes CLI flags when the
 //!   process opens ([`CauHinh::co_quyen`]); changing the level reopens the process and resumes the
 //!   conversation. Full access is never saved; it asks again every time it is turned on.
@@ -23,10 +26,13 @@
 //!   của ngăn đang hoạt động lúc mở phiên. Mỗi câu gõ là một dòng gửi vào stdin; mọi sự kiện CLI
 //!   in ra (chữ chạy dần, công cụ, kết quả, từ chối, kết thúc lượt) đổ vào [`BanGhi`] rồi vẽ
 //!   thành các khối (ui/khung_agent.slint, ui/agent_tt.slint).
-//! - Thư mục: chưa có cuộc trò chuyện thì phiên theo thư mục đang xem. Đã có thì phiên giữ thư
-//!   mục cũ (ghi rõ ở đầu khung), khung báo "Đang xem: …" và `/cd` mới chuyển. Claude Code lưu
-//!   phiên theo thư mục nên `/cd` mở phiên mới; agy nối tiếp được (`--conversation`) nên `/cd`
-//!   nối tiếp, kèm một câu báo thư mục mới cho mô hình.
+//! - Thư mục: phiên chạy ở gốc dự án (thư mục gần nhất có bộ não: `.agents`..., [`agent_lon::du_an`])
+//!   khi người dùng đã tin, không thì ở thư mục đang xem. Chưa có cuộc trò chuyện thì theo thư mục
+//!   đang xem. Đã có thì phiên giữ thư mục của nó, khung báo "Đang xem: …" và `/cd` mới chuyển: cuộc
+//!   đang dở được cất, chuyển về thì hiện lại. Các cuộc cũ nằm ở danh sách ([`agent_lon::hoi_thoai`]).
+//! - Bộ não: chỉ đọc. Claude Code hỏi trước mỗi lần ghi; Antigravity bị chặn cho tới khi người dùng
+//!   cho ghi một lượt. Lệnh shell của Antigravity không lọc được, nên Toàn quyền ở đó cần một lần xác
+//!   nhận có nói rõ điều này.
 //! - Mức quyền (Chỉ đọc / Cho sửa tệp / Toàn quyền) thành cờ của CLI lúc mở tiến trình
 //!   ([`CauHinh::co_quyen`]); đổi mức thì mở lại tiến trình, nối tiếp cuộc trò chuyện.
 //!   Toàn quyền không bao giờ lưu, mỗi lần bật đều hỏi lại.
@@ -36,9 +42,11 @@
 
 use crate::cai_dat::CaiDat;
 use crate::dieu_khien::{bo_hien_tai, BoDieuKhien};
-use crate::{CuaSo, DoanGD, KhoiGD, AG, GD};
+use crate::{CuaSo, DoanGD, HoiThoaiGD, KhoiGD, TepGD, AG, GD};
 use loi::ngon_ngu::tr;
 use agent_lon::dinh_dang::{chu_thuong, tach_doan};
+use agent_lon::du_an::{nao_trong, ngu_canh, tim_du_an};
+use agent_lon::hoi_thoai::{self, HoiThoai, DAU_YEU_CAU};
 use agent_lon::lenh::{la_mac_dinh, tro_giup};
 use agent_lon::loi::phan_loai;
 use agent_lon::noi_chay::{co_the_doi_tep, huong_dan_cai, tim};
@@ -69,6 +77,52 @@ pub struct KhoiTao {
     pub ep_noi: Option<String>,
     pub chuong_trinh: Option<PathBuf>,
     pub muc: Option<String>,
+}
+
+/// Attachments kept at once.
+/// Số mục đính kèm giữ cùng lúc.
+const TOI_DA_DINH_KEM: usize = 100;
+
+/// Where a session for a viewed folder runs.
+/// Nơi chạy phiên cho một thư mục đang xem.
+#[derive(Clone, Default, PartialEq)]
+struct Dich {
+    thu_muc: PathBuf,
+    /// Project root, when the folder belongs to a project with a brain.
+    /// Gốc dự án, khi thư mục thuộc một dự án có bộ não.
+    goc: Option<PathBuf>,
+    nao: Option<PathBuf>,
+    /// The user's answer to "Trust this folder?"; `None`: not asked yet.
+    /// Câu trả lời "Tin thư mục này?"; `None`: chưa hỏi.
+    tin: Option<bool>,
+}
+
+impl Dich {
+    fn cua(xem: &Path) -> Dich {
+        let Some((goc, nao)) = tim_du_an(xem, &loi::he_thong::thu_muc_nha()) else {
+            return Dich { thu_muc: xem.to_path_buf(), ..Dich::default() };
+        };
+        let tin = crate::cai_dat::tin_nao(&goc);
+        // Not used: the session runs in the viewed folder like any other.
+        // Không dùng: phiên chạy ở thư mục đang xem như mọi thư mục khác.
+        let thu_muc = if tin == Some(false) { xem.to_path_buf() } else { goc.clone() };
+        Dich { thu_muc, goc: Some(goc), nao: Some(nao), tin }
+    }
+
+    fn cho_tin(&self) -> bool {
+        self.nao.is_some() && self.tin.is_none()
+    }
+}
+
+/// A conversation put aside while the session works in another folder.
+/// Cuộc trò chuyện được cất khi phiên làm ở thư mục khác.
+struct Cuoc {
+    chon: i32,
+    ma_phien: Option<String>,
+    so_luot: u32,
+    ban_ghi: BanGhi,
+    tep_them: Vec<PathBuf>,
+    cau_cuoi: Option<String>,
 }
 
 #[derive(Default)]
@@ -104,9 +158,35 @@ struct TT {
     /// Conversation id for resuming (`--resume` / `--conversation`).
     /// Mã cuộc trò chuyện để nối tiếp (`--resume` / `--conversation`).
     ma_phien: Option<String>,
-    /// Working folder of the session (or of the session about to open).
-    /// Thư mục làm việc của phiên (hoặc của phiên sắp mở).
-    thu_muc_phien: Option<PathBuf>,
+    /// Working folder and brain of the session (or of the session about to open).
+    /// Thư mục làm việc và bộ não của phiên (hoặc của phiên sắp mở).
+    phien_o: Option<Dich>,
+    /// The same for the folder being viewed.
+    /// Cũng vậy, cho thư mục đang xem.
+    xem_o: Option<Dich>,
+    /// Viewed folder the model was last told about.
+    /// Thư mục đang xem đã báo cho mô hình lần gần nhất.
+    xem_da_bao: Option<PathBuf>,
+    /// agy may write to the brain in the next turn; the confirmation is showing.
+    /// agy được ghi vào bộ não ở lượt tới; đang hiện phần xác nhận.
+    cho_ghi_nao: bool,
+    hoi_ghi_nao: bool,
+    /// Full access was confirmed with the note that agy's commands can reach the brain.
+    /// Toàn quyền đã được xác nhận kèm lời báo lệnh của agy có thể chạm vào bộ não.
+    toan_quyen_nao: bool,
+    /// Attached, not sent yet / sent and outside the working folder.
+    /// Đã đính kèm, chưa gửi / đã gửi và nằm ngoài thư mục làm việc.
+    dinh_kem: Vec<PathBuf>,
+    tep_them: Vec<PathBuf>,
+    /// Past conversations of `ht_goc`; `ht_the_he` drops late background results.
+    /// Hội thoại cũ của `ht_goc`; `ht_the_he` để bỏ kết quả nền về muộn.
+    hoi_thoai: Vec<HoiThoai>,
+    ht_goc: Option<PathBuf>,
+    ht_the_he: u64,
+    /// Conversation ids this window ran itself.
+    /// Mã các cuộc trò chuyện chính cửa sổ này đã chạy.
+    ma_cua_toi: Vec<String>,
+    cat: Vec<(PathBuf, Cuoc)>,
     /// Folder the active pane is viewing (a real folder; `None` is a virtual location).
     /// Thư mục ngăn đang hoạt động đang xem (thư mục thật; `None` là vị trí ảo).
     dang_xem: Option<PathBuf>,
@@ -116,9 +196,6 @@ struct TT {
     /// agy: the next message carries a permission-level note (agy has no system-prompt flag).
     /// agy: câu gửi kế tiếp kèm ghi chú mức quyền (agy không có cờ lời nhắc hệ thống).
     can_ghi_chu: bool,
-    /// agy: the next message carries a folder-change notice.
-    /// agy: câu gửi kế tiếp kèm báo đổi thư mục.
-    ghi_chu_thu_muc: Option<String>,
     /// Model / level changed during a turn: reopen the process when the turn ends.
     /// Đổi mô hình / mức trong lúc chạy lượt: mở lại tiến trình khi lượt xong.
     mo_lai_sau_luot: bool,
@@ -151,11 +228,22 @@ impl Default for TT {
             phien: None,
             the_he: 0,
             ma_phien: None,
-            thu_muc_phien: None,
+            phien_o: None,
+            xem_o: None,
+            xem_da_bao: None,
+            cho_ghi_nao: false,
+            hoi_ghi_nao: false,
+            toan_quyen_nao: false,
+            dinh_kem: Vec::new(),
+            tep_them: Vec::new(),
+            hoi_thoai: Vec::new(),
+            ht_goc: None,
+            ht_the_he: 0,
+            ma_cua_toi: Vec::new(),
+            cat: Vec::new(),
             dang_xem: None,
             so_luot: 0,
             can_ghi_chu: false,
-            ghi_chu_thu_muc: None,
             mo_lai_sau_luot: false,
             pha: TAT,
             bat_dau: None,
@@ -219,7 +307,67 @@ impl TT {
         ch.quyen = self.quyen;
         ch.mo_hinh = self.mo_hinh(noi);
         ch.tiep_tuc = self.ma_phien.clone();
+        if let Some(d) = &self.phien_o {
+            ch.nao = d.nao.clone();
+            ch.kem_nao = d.tin == Some(true);
+        }
+        ch.cho_ghi_nao = self.cho_ghi_nao;
+        ch.tep_them = self.tep_them.clone();
         ch
+    }
+
+    fn thu_muc_phien(&self) -> Option<PathBuf> {
+        self.phien_o.as_ref().map(|d| d.thu_muc.clone())
+    }
+
+    /// Brain of the session (used or not).
+    /// Bộ não của phiên (có dùng hay không).
+    fn nao(&self) -> Option<&PathBuf> {
+        self.phien_o.as_ref()?.nao.as_ref()
+    }
+
+    /// The session cannot open before the user answers "Trust this folder?".
+    /// Phiên chưa mở được khi người dùng chưa trả lời "Tin thư mục này?".
+    fn cho_tin(&self) -> bool {
+        self.noi().is_some() && !self.co_cuoc() && self.phien_o.as_ref().is_some_and(Dich::cho_tin)
+    }
+
+    /// Updates the viewed folder; with no conversation yet the session follows it.
+    /// Cập nhật thư mục đang xem; chưa có cuộc trò chuyện thì phiên theo luôn.
+    fn dat_xem(&mut self, xem: Option<PathBuf>) {
+        self.xem_o = xem.as_deref().map(Dich::cua);
+        self.dang_xem = xem;
+        if !self.co_cuoc() && self.pha != DANG_CHAY {
+            self.theo_xem();
+        }
+    }
+
+    fn theo_xem(&mut self) {
+        if self.xem_o.is_some() && self.phien_o != self.xem_o {
+            dong_phien(self);
+            self.phien_o = self.xem_o.clone();
+            self.cho_ghi_nao = false;
+            self.hoi_ghi_nao = false;
+            self.pha = self.pha_nghi();
+            self.giu_muc();
+        }
+    }
+
+    /// agy at Full access next to a brain needs its own confirmation: otherwise drop one level.
+    /// agy ở mức Toàn quyền cạnh một bộ não cần xác nhận riêng: chưa có thì hạ một mức.
+    fn giu_muc(&mut self) {
+        let can = self.quyen == MucQuyen::ToanQuyen && self.noi() == Some(NoiChay::Antigravity) && self.nao().is_some();
+        if can && !self.toan_quyen_nao {
+            dong_phien(self);
+            self.quyen = MucQuyen::SuaTep;
+            self.ban_ghi.thong_bao(
+                &loi::trf!("Permission level: {}", "Mức quyền: {}", self.quyen.ten()),
+                tr(
+                    "This project has a brain. Antigravity's commands at Full access could write to it, so the level was lowered. Turn Full access on again to confirm.",
+                    "Dự án này có bộ não. Lệnh của Antigravity ở mức Toàn quyền có thể ghi vào đó, nên mức đã được hạ. Bật lại Toàn quyền để xác nhận.",
+                ),
+            );
+        }
     }
 
     fn pha_nghi(&self) -> i32 {
@@ -253,15 +401,26 @@ fn dong_phien(t: &mut TT) {
     t.phien = None;
 }
 
-/// Drops the conversation (CLI change, `/moi`, `/cd` with Claude Code).
-/// Bỏ cuộc trò chuyện (đổi CLI, `/moi`, `/cd` với Claude Code).
+/// Drops the conversation (CLI change, `/moi`, `/cd`).
+/// Bỏ cuộc trò chuyện (đổi CLI, `/moi`, `/cd`).
 fn bo_cuoc(t: &mut TT) {
     dong_phien(t);
     t.ma_phien = None;
     t.so_luot = 0;
-    t.ghi_chu_thu_muc = None;
+    t.xem_da_bao = None;
+    t.cho_ghi_nao = false;
+    t.hoi_ghi_nao = false;
+    t.tep_them.clear();
     t.mo_hinh_that.clear();
     t.mo_lai_sau_luot = false;
+}
+
+/// The one-turn permission to write to the brain is over.
+/// Hết lượt được ghi vào bộ não.
+fn het_ghi_nao(t: &mut TT) {
+    if std::mem::take(&mut t.cho_ghi_nao) {
+        dong_phien(t);
+    }
 }
 
 /// Opens the CLI process in `thu_muc`. On error, writes an error / install-guide block to the log.
@@ -277,6 +436,17 @@ fn mo_phien(t: &mut TT, thu_muc: &Path, hien_lenh: bool) -> bool {
         t.pha = LOI;
         return false;
     };
+    // Antigravity loads the brain by itself when it runs where the brain is.
+    // Antigravity tự nạp bộ não khi chạy ở đúng thư mục chứa nó.
+    if noi == NoiChay::Antigravity && t.phien_o.as_ref().is_some_and(|d| d.tin != Some(true)) && nao_trong(thu_muc).is_some() && thu_muc != loi::he_thong::thu_muc_nha() {
+        if hien_lenh {
+            t.ban_ghi.thong_bao(
+                tr("Antigravity can't run here without the brain", "Antigravity không chạy được ở đây mà bỏ bộ não"),
+                tr("It always loads the brain of the folder it runs in. Choose to use the brain (the brain line above), or switch to Claude Code.", "Nó luôn tự nạp bộ não của thư mục nó chạy. Hãy chọn dùng bộ não (dòng bộ não phía trên), hoặc chuyển sang Claude Code."),
+            );
+        }
+        return false;
+    }
     let ch = t.cau_hinh(noi, ct, thu_muc);
     t.the_he += 1;
     let the_he = t.the_he;
@@ -293,7 +463,6 @@ fn mo_phien(t: &mut TT, thu_muc: &Path, hien_lenh: bool) -> bool {
                 }
             }
             t.phien = Some(p);
-            t.thu_muc_phien = Some(thu_muc.to_path_buf());
             t.can_ghi_chu = noi == NoiChay::Antigravity;
             t.loi_ra.clear();
             t.so_do.so_lan_mo += 1;
@@ -423,6 +592,11 @@ fn sang_gd(k: &Khoi) -> KhoiGD {
         muc_can: muc.so(),
         ten_muc_can: muc.ten().into(),
         tra_loi: k.tra_loi.as_str().into(),
+        // agy's own write tool refused on a brain file.
+        // Công cụ ghi của agy bị từ chối ở một tệp của bộ não.
+        nao: k.kieu == KieuKhoi::TuChoi
+            && k.ten_goc == "write_file"
+            && k.tom_tat.split(['\\', '/']).any(|p| agent_lon::du_an::TEN_NAO.iter().any(|t| t.eq_ignore_ascii_case(p))),
     }
 }
 
@@ -504,9 +678,9 @@ pub fn cap_nhat() {
         };
         let trang_thai = if t.da_do || t.pha != TAT { trang_thai } else { tr("looking for the CLI…", "đang tìm CLI…").to_string() };
         let mo_hinh = noi.and_then(|n| t.mo_hinh(n)).unwrap_or_else(|| t.mo_hinh_that.clone());
-        let thu_muc = t.thu_muc_phien.clone().or_else(|| t.dang_xem.clone());
-        let xem = match (&t.dang_xem, &t.thu_muc_phien) {
-            (Some(x), Some(p)) if t.co_cuoc() && x != p => Some(x.clone()),
+        let thu_muc = t.thu_muc_phien().or_else(|| t.dang_xem.clone());
+        let xem = match (&t.xem_o, &t.phien_o) {
+            (Some(x), Some(p)) if t.co_cuoc() && x.thu_muc != p.thu_muc => Some(x.thu_muc.clone()),
             _ => None,
         };
         let co_ep = t.chuong_trinh_ep.is_some();
@@ -524,6 +698,23 @@ pub fn cap_nhat() {
     ag.set_co_claude(co_c);
     ag.set_co_agy(co_a);
     ag.set_hoi_toan_quyen(hoi);
+    let (nao, kieu, tin, ghi, nhac, so) = voi(|t| {
+        let nao = t.nao().and_then(|n| n.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let kieu = match t.phien_o.as_ref().and_then(|d| d.tin) {
+            Some(true) if t.cho_ghi_nao => 2,
+            Some(true) => 1,
+            Some(false) => 0,
+            None => 3,
+        };
+        (nao, kieu, t.cho_tin(), t.hoi_ghi_nao, t.hoi_toan_quyen && t.chon == 1 && t.nao().is_some(), t.hoi_thoai.len())
+    });
+    ag.set_nao(nao.into());
+    ag.set_kieu_nao(kieu);
+    ag.set_hoi_tin(tin);
+    ag.set_hoi_ghi_nao(ghi);
+    ag.set_nhac_nao(nhac);
+    ag.set_so_hoi_thoai(so as i32);
+    tai_hoi_thoai(false);
     HEN_GIO.with(|h| {
         if pha == DANG_CHAY && !h.running() {
             h.start(TimerMode::Repeated, Duration::from_millis(500), cap_nhat);
@@ -547,14 +738,16 @@ fn loi_de_hieu(loi: &str, loi_ra: &str) -> String {
 /// Nhận một tin của tiến trình (ở luồng giao diện).
 fn nhan(the_he: u64, b: BaoPhien) {
     let mut tai_lai = false;
+    let mut xong = false;
     let con = voi(|t| {
         if the_he != t.the_he {
             return false;
         }
         match b {
             BaoPhien::SuKien(SuKien::Init { phien, mo_hinh, .. }) => {
-                if phien.is_some() {
-                    t.ma_phien = phien;
+                if let Some(p) = phien {
+                    t.ma_cua_toi.push(p.clone());
+                    t.ma_phien = Some(p);
                 }
                 if !mo_hinh.is_empty() {
                     t.mo_hinh_that = mo_hinh;
@@ -572,6 +765,8 @@ fn nhan(the_he: u64, b: BaoPhien) {
                     t.so_do.ram_dinh = t.so_do.ram_dinh.max(ws);
                 }
                 t.bat_dau = None;
+                xong = true;
+                het_ghi_nao(t);
                 tai_lai = std::mem::take(&mut t.co_doi_tep);
                 if std::mem::take(&mut t.mo_lai_sau_luot) {
                     dong_phien(t);
@@ -616,6 +811,7 @@ fn nhan(the_he: u64, b: BaoPhien) {
             }
             BaoPhien::Thoat { ma, loi_ra, da_dung } => {
                 t.phien = None;
+                t.cho_ghi_nao = false;
                 if da_dung {
                     return true;
                 }
@@ -641,11 +837,207 @@ fn nhan(the_he: u64, b: BaoPhien) {
         return;
     }
     hen_ve();
+    if xong {
+        tai_hoi_thoai(true);
+    }
     if tai_lai {
         if let Some(bo) = bo_hien_tai() {
             bo.tai_lai_cac_ngan();
         }
     }
+}
+
+// ---------------------------------------------------------------- brain, conversations, attachments
+// ---------------------------------------------------------------- bộ não, hội thoại, đính kèm
+
+/// Answer to "Trust this folder?", or a change of mind from the brain line.
+/// Trả lời "Tin thư mục này?", hoặc đổi ý ở dòng bộ não.
+fn tra_loi_tin(tin: bool) {
+    voi(|t| {
+        if dang_chay_thi_bao(t) {
+            return;
+        }
+        let Some(goc) = t.phien_o.as_ref().and_then(|d| d.goc.clone()) else { return };
+        if t.phien_o.as_ref().and_then(|d| d.tin) == Some(tin) {
+            return;
+        }
+        crate::cai_dat::luu_tin_nao(&goc, tin);
+        // The brain is part of the conversation from its start: begin a new one.
+        // Bộ não là một phần của cuộc trò chuyện từ đầu: mở cuộc mới.
+        if t.co_cuoc() {
+            bo_cuoc(t);
+            t.ban_ghi.xoa();
+        }
+        // Being away from the project: keep working on it, not on the viewed folder.
+        // Đang xem nơi khác: vẫn làm với dự án này, không nhảy sang thư mục đang xem.
+        let trong = t.dang_xem.clone().filter(|x| x.starts_with(&goc)).unwrap_or(goc);
+        dong_phien(t);
+        t.phien_o = Some(Dich::cua(&trong));
+        t.xem_o = t.dang_xem.as_deref().map(Dich::cua);
+        t.pha = t.pha_nghi();
+        t.giu_muc();
+    });
+    hen_ve();
+    cap_nhat();
+}
+
+/// Brain line menu: 0 don't use, 1 use read-only, 2 let Antigravity write in the next turn (asks first).
+/// Bảng chọn ở dòng bộ não: 0 không dùng, 1 dùng chỉ đọc, 2 cho Antigravity ghi ở lượt tới (hỏi lại).
+fn dat_nao(kieu: i32) {
+    match kieu {
+        2 => voi(|t| t.hoi_ghi_nao = t.chon == 1 && t.phien_o.as_ref().is_some_and(|d| d.tin == Some(true)) && !dang_chay_thi_bao(t)),
+        1 if voi(|t| t.cho_ghi_nao) => voi(|t| {
+            if !dang_chay_thi_bao(t) {
+                het_ghi_nao(t);
+                t.pha = t.pha_nghi();
+            }
+        }),
+        k => return tra_loi_tin(k == 1),
+    }
+    hen_ve();
+    cap_nhat();
+}
+
+fn xac_nhan_ghi_nao(dong_y: bool) {
+    voi(|t| {
+        t.hoi_ghi_nao = false;
+        if dong_y && t.quyen == MucQuyen::ChiDoc {
+            t.ban_ghi.thong_bao(
+                tr("The session is read-only", "Phiên đang ở mức Chỉ đọc"),
+                tr("Switch to Edit files first, then allow writing to the brain.", "Chuyển sang Cho sửa tệp trước, rồi cho ghi vào bộ não."),
+            );
+        } else if dong_y && t.pha != DANG_CHAY {
+            dong_phien(t);
+            t.cho_ghi_nao = true;
+            t.pha = t.pha_nghi();
+        }
+    });
+    hen_ve();
+    cap_nhat();
+}
+
+/// Loads the conversation list of the session folder on a background thread (when the folder
+/// changed, or always with `lai`).
+/// Nạp danh sách hội thoại của thư mục phiên ở luồng nền (khi đổi thư mục, hoặc luôn nạp với `lai`).
+fn tai_hoi_thoai(lai: bool) {
+    let viec = voi(|t| {
+        let goc = t.thu_muc_phien()?;
+        let doi = t.ht_goc.as_ref() != Some(&goc);
+        if !doi && !lai {
+            return None;
+        }
+        if doi {
+            t.hoi_thoai.clear();
+        }
+        t.ht_goc = Some(goc.clone());
+        t.ht_the_he += 1;
+        Some((goc, t.ht_the_he, doi))
+    });
+    let Some((goc, the_he, doi)) = viec else { return };
+    if doi {
+        ve_hoi_thoai();
+    }
+    std::thread::spawn(move || {
+        let ds = hoi_thoai::liet_ke(&goc, &loi::he_thong::thu_muc_nha());
+        let _ = slint::invoke_from_event_loop(move || {
+            if voi(|t| t.ht_the_he == the_he && { t.hoi_thoai = ds; true }) {
+                ve_hoi_thoai();
+            }
+        });
+    });
+}
+
+fn ngay_gio(giay: i64) -> String {
+    let nay = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let Some((nam, thang, ngay, gio, phut)) = loi::he_thong::gio_dia_phuong(giay) else { return String::new() };
+    match loi::he_thong::gio_dia_phuong(nay) {
+        Some((n, t, d, ..)) if (n, t, d) == (nam, thang, ngay) => format!("{gio:02}:{phut:02}"),
+        Some((n, ..)) if n == nam => format!("{ngay:02}/{thang:02} {gio:02}:{phut:02}"),
+        _ => format!("{ngay:02}/{thang:02}/{nam}"),
+    }
+}
+
+fn ve_hoi_thoai() {
+    let Some(ui) = ui() else { return };
+    let ag = ui.global::<AG>();
+    let ds: Vec<HoiThoaiGD> = voi(|t| {
+        t.hoi_thoai
+            .iter()
+            .map(|h| HoiThoaiGD { ten: h.ten.as_str().into(), phu: format!("{} · {}", ngay_gio(h.luc), h.noi.ten()).into(), dang_mo: t.ma_phien.as_ref() == Some(&h.ma) })
+            .collect()
+    });
+    ag.set_so_hoi_thoai(ds.len() as i32);
+    ag.set_hoi_thoai(ModelRc::new(VecModel::from(ds)));
+}
+
+/// Opens past conversation `i` of the list: shows its last messages; the next prompt continues it.
+/// Mở hội thoại cũ thứ `i` trong danh sách: hiện các lời cuối; câu gửi tiếp theo nối tiếp nó.
+pub fn mo_hoi_thoai(i: i32) {
+    voi(|t| {
+        let (Some(h), Some(goc)) = (usize::try_from(i).ok().and_then(|i| t.hoi_thoai.get(i)).cloned(), t.ht_goc.clone()) else { return };
+        if t.ma_phien.as_ref() == Some(&h.ma) || t.cho_tin() || dang_chay_thi_bao(t) {
+            return;
+        }
+        bo_cuoc(t);
+        t.ban_ghi.xoa();
+        let chon = if h.noi == NoiChay::ClaudeCode { 0 } else { 1 };
+        if t.chon != chon {
+            t.chon = chon;
+            t.mo_hinh_ep = None;
+        }
+        t.giu_muc();
+        for l in hoi_thoai::doc_lai(&h, &goc, &loi::he_thong::thu_muc_nha()) {
+            if l.nguoi {
+                t.ban_ghi.nguoi(&l.chu);
+            } else {
+                t.ban_ghi.tra_loi_cu(&l.chu);
+            }
+        }
+        if hoi_thoai::vua_dung(&h) && !t.ma_cua_toi.contains(&h.ma) {
+            t.ban_ghi.thong_bao(
+                tr("This conversation was active moments ago", "Hội thoại này vừa có hoạt động"),
+                tr("It may still be open in another window. Continue it in one place only.", "Có thể nó đang mở ở cửa sổ khác. Chỉ nên làm tiếp ở một nơi."),
+            );
+        }
+        t.ma_phien = Some(h.ma);
+        t.pha = t.pha_nghi();
+    });
+    ve_hoi_thoai();
+    hen_ve();
+    cap_nhat();
+}
+
+/// Attaches files and folders to the next prompt (drop on the pane, "+ n selected"). Nothing is copied.
+/// Đính kèm tệp, thư mục vào câu gửi tới (thả vào khung, "+ n mục đã chọn"). Không chép gì.
+pub fn dinh_kem(ds: Vec<PathBuf>) {
+    let bo = voi(|t| {
+        for p in ds {
+            if !t.dinh_kem.contains(&p) {
+                t.dinh_kem.push(p);
+            }
+        }
+        let bo = t.dinh_kem.len().saturating_sub(TOI_DA_DINH_KEM);
+        t.dinh_kem.truncate(TOI_DA_DINH_KEM);
+        bo
+    });
+    if bo > 0 {
+        if let Some(b) = bo_hien_tai() {
+            b.bao(&loi::trf!("Only {TOI_DA_DINH_KEM} items can be attached; {bo} left out. Attach their folder instead.", "Chỉ đính kèm được {TOI_DA_DINH_KEM} mục; bỏ lại {bo}. Hãy đính kèm cả thư mục."));
+        }
+    }
+    ve_dinh_kem();
+}
+
+fn ve_dinh_kem() {
+    let Some(ui) = ui() else { return };
+    let ds: Vec<TepGD> = voi(|t| {
+        t.dinh_kem.iter().map(|p| TepGD { ten: ten_muc(p).into(), duong_dan: hien_duong(p).into(), thu_muc: p.is_dir() }).collect()
+    });
+    ui.global::<AG>().set_dinh_kem(ModelRc::new(VecModel::from(ds)));
+}
+
+fn ten_muc(p: &Path) -> String {
+    p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
 }
 
 // ---------------------------------------------------------------- sending, local commands
@@ -657,6 +1049,25 @@ pub fn gui_cau(cau: &str) {
     let cau = cau.trim().to_string();
     if cau.is_empty() {
         return;
+    }
+    if doc_lenh(&cau).is_none() {
+        let dang_xem = thu_muc_dang_xem();
+        // Not answered yet, or a turn is running: the prompt waits in the box.
+        // Chưa trả lời, hoặc đang chạy lượt: câu lệnh chờ trong ô nhập.
+        let cho = voi(|t| {
+            t.dat_xem(dang_xem);
+            t.cho_tin() || (t.noi().is_some() && t.pha == DANG_CHAY && !t.dinh_kem.is_empty())
+        });
+        if cho {
+            if let Some(ui) = ui() {
+                ui.global::<AG>().set_nhap(cau.into());
+            }
+            if let (true, Some(b)) = (ban(), bo_hien_tai()) {
+                b.bao(tr("The previous turn hasn't finished", "Lượt trước chưa xong"));
+            }
+            cap_nhat();
+            return;
+        }
     }
     voi(|t| {
         if t.lich_su.last() != Some(&cau) {
@@ -680,36 +1091,36 @@ pub fn gui_cau(cau: &str) {
 }
 
 fn gui_cli(cau: String) {
-    let dang_xem = thu_muc_dang_xem();
     voi(|t| {
-        t.dang_xem = dang_xem.clone();
         if t.pha == DANG_CHAY {
             t.ban_ghi.thong_bao(tr("The previous turn hasn't finished", "Lượt trước chưa xong"), tr("Wait for the turn to finish, or press Stop (Esc) and send again.", "Chờ lượt xong, hoặc bấm Dừng (Esc) rồi gửi lại."));
             return;
         }
-        t.ban_ghi.nguoi(&cau);
+        let kem = t.dinh_kem.clone();
+        let hien = match kem.len() {
+            0 => cau.clone(),
+            _ => format!("{cau}\n[{}]", kem.iter().map(|p| ten_muc(p)).collect::<Vec<_>>().join(", ")),
+        };
+        t.ban_ghi.nguoi(&hien);
         if t.noi().is_none() {
             t.ban_ghi.thong_bao(tr("Agent is off", "Agent đang tắt"), tr("Type `/claude` or `/anti` to turn it on, or choose in Settings › Agent.", "Gõ `/claude` hoặc `/anti` để bật, hoặc chọn trong Cài đặt › Agent."));
             return;
         }
-        // No conversation yet: the session follows the folder being viewed (a pre-opened process in
-        // another folder is dropped).
-        // Chưa có cuộc trò chuyện: phiên theo thư mục đang xem (tiến trình mở sẵn ở thư mục khác
-        // thì bỏ).
-        if !t.co_cuoc() {
-            if let Some(x) = &dang_xem {
-                if t.thu_muc_phien.as_ref() != Some(x) {
-                    dong_phien(t);
-                    t.thu_muc_phien = Some(x.clone());
-                }
-            }
-        }
-        let Some(thu_muc) = t.thu_muc_phien.clone().or(dang_xem) else {
+        let Some(thu_muc) = t.thu_muc_phien() else {
             t.ban_ghi.thong_bao(tr("No working folder yet", "Chưa có thư mục làm việc"), tr("Open a real folder (not Home or This PC), then send again.", "Mở một thư mục thật (không phải Trang chủ hay Máy này) rồi gửi lại."));
             return;
         };
         if t.phien.as_ref().is_some_and(|p| !p.con_song()) {
             t.phien = None;
+        }
+        // Files outside the working folder: Claude Code gets to read exactly these, set when it opens.
+        // Tệp ngoài thư mục làm việc: Claude Code được đọc đúng các tệp này, đặt lúc mở.
+        let moi: Vec<PathBuf> = kem.iter().filter(|p| !p.starts_with(&thu_muc) && !t.tep_them.contains(p)).cloned().collect();
+        if !moi.is_empty() {
+            t.tep_them.extend(moi);
+            if t.noi() == Some(NoiChay::ClaudeCode) {
+                dong_phien(t);
+            }
         }
         let hien_lenh = !t.co_cuoc();
         if t.phien.is_none() && !mo_phien(t, &thu_muc, hien_lenh) {
@@ -719,22 +1130,37 @@ fn gui_cli(cau: String) {
         if std::mem::take(&mut t.can_ghi_chu) {
             noi_dung.push_str(t.quyen.ghi_chu(NoiChay::Antigravity));
             noi_dung.push_str("\n\n");
+            // agy reads the rules itself at the project root; the index and the write state come from here.
+            // agy tự đọc quy tắc ở gốc dự án; mục lục và trạng thái ghi thì đưa từ đây.
+            if let Some(d) = t.phien_o.as_ref().filter(|d| d.tin == Some(true)) {
+                if let Some(n) = &d.nao {
+                    noi_dung.push_str(&ngu_canh(n, false, t.cho_ghi_nao));
+                    noi_dung.push_str("\n\n");
+                }
+            }
         }
-        let doi_thu_muc = t.ghi_chu_thu_muc.take();
-        if let Some(g) = &doi_thu_muc {
-            noi_dung.push_str(g);
-            noi_dung.push_str("\n\n");
+        // Viewing a subfolder of the project: "here" means that folder.
+        // Đang xem thư mục con của dự án: "ở đây" là thư mục đó.
+        let xem = t.dang_xem.clone().filter(|x| x.starts_with(&thu_muc)).unwrap_or_else(|| thu_muc.clone());
+        let doi_thu_muc = t.xem_da_bao.as_ref().unwrap_or(&thu_muc) != &xem;
+        if doi_thu_muc {
+            noi_dung.push_str(&format!("Người dùng đang mở thư mục: {}\n\n", xem.display()));
+        }
+        t.xem_da_bao = Some(xem.clone());
+        if !kem.is_empty() {
+            let ds: Vec<String> = kem.iter().map(|p| format!("{}{}", p.display(), if p.is_dir() { " (thư mục)" } else { "" })).collect();
+            noi_dung.push_str(&format!("Người dùng đính kèm (làm trên tệp gốc, không tự tạo bản sao):\n{}\n\n", ds.join("\n")));
         }
         // agy cannot list folders when commands are forbidden: send the listing along on the first turn.
         // agy không liệt kê được thư mục khi cấm lệnh: gửi kèm danh sách ở lượt đầu.
-        if t.noi() == Some(NoiChay::Antigravity) && t.quyen != MucQuyen::ToanQuyen && (t.so_luot == 0 || doi_thu_muc.is_some()) {
-            let ds = liet_ke(&thu_muc);
+        if t.noi() == Some(NoiChay::Antigravity) && t.quyen != MucQuyen::ToanQuyen && (t.so_luot == 0 || doi_thu_muc) {
+            let ds = liet_ke(&xem);
             if !ds.is_empty() {
-                noi_dung.push_str(&format!("Các mục trong thư mục làm việc (trình quản lý tệp liệt kê sẵn):\n{ds}\n\n"));
+                noi_dung.push_str(&format!("Các mục trong thư mục đang mở (trình quản lý tệp liệt kê sẵn):\n{ds}\n\n"));
             }
         }
         if !noi_dung.is_empty() {
-            noi_dung.push_str("Yêu cầu của người dùng:\n");
+            noi_dung.push_str(DAU_YEU_CAU);
         }
         noi_dung.push_str(&cau);
         let gui = t.phien.as_ref().map(|p| p.gui(&noi_dung)).unwrap_or(Err(LoiAgent::DungGiuaChung(String::new())));
@@ -745,6 +1171,7 @@ fn gui_cli(cau: String) {
                 t.so_luot += 1;
                 t.co_doi_tep = false;
                 t.cau_cuoi = Some(cau);
+                t.dinh_kem.clear();
             }
             Err(e) => {
                 t.ban_ghi.loi(tr("Couldn't send to the CLI", "Không gửi được cho CLI"), &e.to_string());
@@ -753,6 +1180,7 @@ fn gui_cli(cau: String) {
             }
         }
     });
+    ve_dinh_kem();
 }
 
 fn dang_chay_thi_bao(t: &mut TT) -> bool {
@@ -775,9 +1203,10 @@ fn lenh_cuc(l: LenhCuc, cau: &str) {
                 return;
             }
             bo_cuoc(t);
-            t.thu_muc_phien = t.dang_xem.clone().or(t.thu_muc_phien.take());
+            t.ban_ghi.xoa();
+            t.theo_xem();
             t.pha = t.pha_nghi();
-            t.ban_ghi.thong_bao(tr("New session", "Phiên mới"), tr("The next prompt starts a new conversation in the current folder.", "Câu gửi tiếp theo mở một cuộc trò chuyện mới trong thư mục đang xem."));
+            t.ban_ghi.thong_bao(tr("New conversation", "Hội thoại mới"), tr("The previous one is in Conversations.", "Cuộc trước nằm trong mục Hội thoại."));
         }),
         LenhCuc::Dung => {
             if !dung_luot() {
@@ -863,9 +1292,12 @@ fn doi_noi_trong(chon: i32) {
         if !cung {
             bo_cuoc(t);
             t.mo_hinh_ep = None;
-            t.thu_muc_phien = t.dang_xem.clone().or(t.thu_muc_phien.take());
         }
         t.chon = chon;
+        if !cung {
+            t.theo_xem();
+            t.giu_muc();
+        }
         t.pha = t.pha_nghi();
         match t.noi() {
             None => t.ban_ghi.thong_bao(tr("Agent turned off", "Đã tắt agent"), tr("Type `/claude` or `/anti` to turn it back on.", "Gõ `/claude` hoặc `/anti` để bật lại.")),
@@ -924,6 +1356,7 @@ fn xac_nhan_toan_quyen(dong_y: bool) {
     voi(|t| {
         t.hoi_toan_quyen = false;
         if dong_y {
+            t.toan_quyen_nao = t.chon == 1 && t.nao().is_some();
             doi_quyen(t, MucQuyen::ToanQuyen);
         }
     });
@@ -931,65 +1364,68 @@ fn xac_nhan_toan_quyen(dong_y: bool) {
     cap_nhat();
 }
 
-/// `/cd`, "Switch": moves the session to the folder being viewed.
-/// `/cd`, "Chuyển": phiên sang thư mục đang xem.
+/// `/cd`, "Switch": moves the session to the folder being viewed. The current conversation is put
+/// aside; the one put aside for that folder, if any, comes back.
+/// `/cd`, "Chuyển": phiên sang thư mục đang xem. Cuộc đang dở được cất; cuộc đã cất của thư mục đó,
+/// nếu có, hiện lại.
 fn chuyen_thu_muc() {
     let dang_xem = thu_muc_dang_xem();
     voi(|t| {
-        t.dang_xem = dang_xem.clone();
-        let Some(x) = dang_xem else {
+        t.xem_o = dang_xem.as_deref().map(Dich::cua);
+        t.dang_xem = dang_xem;
+        let Some(x) = t.xem_o.clone() else {
             t.ban_ghi.thong_bao(
                 tr("Couldn't switch", "Không chuyển được"),
                 tr("The active pane isn't a real folder (Home, This PC...).", "Ngăn đang hoạt động không phải thư mục thật (Trang chủ, Máy này...)."),
             );
             return;
         };
-        if t.thu_muc_phien.as_ref() == Some(&x) {
-            t.ban_ghi.thong_bao(tr("The session is already in this folder", "Phiên đã ở thư mục này"), &format!("`{}`", hien_duong(&x)));
+        let cu = t.thu_muc_phien();
+        if cu.as_ref() == Some(&x.thu_muc) {
+            t.ban_ghi.thong_bao(tr("The session is already in this folder", "Phiên đã ở thư mục này"), &format!("`{}`", hien_duong(&x.thu_muc)));
             return;
         }
         if dang_chay_thi_bao(t) {
             return;
         }
-        let hien = hien_duong(&x);
-        if !t.co_cuoc() {
-            dong_phien(t);
-            t.thu_muc_phien = Some(x);
-            t.pha = t.pha_nghi();
-            t.ban_ghi.thong_bao(tr("Working folder", "Thư mục làm việc"), &format!("`{hien}`"));
-            return;
+        if let (true, Some(cu)) = (t.co_cuoc(), cu) {
+            let cuoc = Cuoc {
+                chon: t.chon,
+                ma_phien: t.ma_phien.clone(),
+                so_luot: t.so_luot,
+                ban_ghi: std::mem::take(&mut t.ban_ghi),
+                tep_them: t.tep_them.clone(),
+                cau_cuoi: t.cau_cuoi.take(),
+            };
+            t.cat.retain(|(g, _)| *g != cu);
+            t.cat.push((cu, cuoc));
         }
-        match t.noi() {
-            Some(NoiChay::Antigravity) => {
-                dong_phien(t);
-                t.ghi_chu_thu_muc = Some(format!(
-                    "Ghi chú của trình quản lý tệp: thư mục làm việc đã đổi sang {}. Đường dẫn tương đối tính từ thư mục này.",
-                    x.display()
-                ));
-                t.thu_muc_phien = Some(x);
-                t.pha = t.pha_nghi();
-                t.ban_ghi.thong_bao(
-                    tr("Folder changed (continued)", "Chuyển thư mục (nối tiếp)"),
-                    &loi::trf!(
-                        "`{hien}`\n\nAntigravity reopens in this folder and continues the conversation.",
-                        "`{hien}`\n\nAntigravity mở lại trong thư mục này và nối tiếp cuộc trò chuyện."
-                    ),
-                );
+        bo_cuoc(t);
+        t.ban_ghi.xoa();
+        let hien = hien_duong(&x.thu_muc);
+        t.theo_xem();
+        if let Some(i) = t.cat.iter().position(|(g, _)| *g == x.thu_muc) {
+            let (_, c) = t.cat.remove(i);
+            t.ban_ghi = c.ban_ghi;
+            t.ban_ghi.ve_lai();
+            // The CLI put aside with it (not when the agent was turned off meanwhile).
+            // CLI cất cùng nó (trừ khi agent đã bị tắt trong lúc đó).
+            if t.chon != 2 {
+                if t.chon != c.chon {
+                    t.mo_hinh_ep = None;
+                }
+                t.chon = c.chon;
             }
-            _ => {
-                bo_cuoc(t);
-                t.thu_muc_phien = Some(x);
-                t.pha = t.pha_nghi();
-                t.ban_ghi.thong_bao(
-                    tr("Folder changed (new session)", "Chuyển thư mục (phiên mới)"),
-                    &loi::trf!(
-                        "`{hien}`\n\nClaude Code keeps sessions per folder, so this is a new conversation. The old one can still be reopened with `claude --resume` in the old folder.",
-                        "`{hien}`\n\nClaude Code lưu phiên theo thư mục nên đây là cuộc trò chuyện mới. Cuộc cũ vẫn mở lại được bằng `claude --resume` trong thư mục cũ."
-                    ),
-                );
-            }
+            t.ma_phien = c.ma_phien;
+            t.so_luot = c.so_luot;
+            t.tep_them = c.tep_them;
+            t.cau_cuoi = c.cau_cuoi;
+            t.giu_muc();
         }
+        t.pha = t.pha_nghi();
+        t.ban_ghi.thong_bao(tr("Working folder", "Thư mục làm việc"), &format!("`{hien}`"));
     });
+    ve_hoi_thoai();
     hen_ve();
     cap_nhat();
 }
@@ -1003,6 +1439,7 @@ fn dung_luot() -> bool {
         }
         let giay = t.bat_dau.map(|b| b.elapsed().as_secs_f64()).unwrap_or(0.0);
         dong_phien(t);
+        t.cho_ghi_nao = false;
         let k = KetThuc { thanh_cong: true, bi_ngat: true, ..KetThuc::default() };
         t.ban_ghi.xong_luot(&k, &gio_bay_gio(), giay, None);
         t.bat_dau = None;
@@ -1089,7 +1526,7 @@ pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
         t.quyen = MucQuyen::tu_so(cd.agent_quyen.clamp(0, 1));
         t.chuong_trinh_ep = kt.chuong_trinh.clone();
         t.tu_dong = kt.tu_dong;
-        t.dang_xem = thu_muc_dang_xem();
+        t.dat_xem(thu_muc_dang_xem());
     });
     ag.set_muc(voi(|t| t.muc));
 
@@ -1119,6 +1556,19 @@ pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
     ag.on_dat_quyen(dat_quyen);
     ag.on_xac_nhan_toan_quyen(xac_nhan_toan_quyen);
     ag.on_chuyen_thu_muc(chuyen_thu_muc);
+    ag.on_tra_loi_tin(tra_loi_tin);
+    ag.on_dat_nao(dat_nao);
+    ag.on_xac_nhan_ghi_nao(xac_nhan_ghi_nao);
+    ag.on_tai_hoi_thoai(|| tai_hoi_thoai(true));
+    ag.on_mo_hoi_thoai(mo_hoi_thoai);
+    ag.on_bo_dinh_kem(|i| {
+        voi(|t| {
+            if let Some(i) = usize::try_from(i).ok().filter(|i| *i < t.dinh_kem.len()) {
+                t.dinh_kem.remove(i);
+            }
+        });
+        ve_dinh_kem();
+    });
     ag.on_mo_san_phien(mo_san);
 
     let ep = kt.ep_noi.clone();
@@ -1183,21 +1633,11 @@ fn theo_doi_thu_muc() {
         if t.dang_xem == dang_xem {
             return false;
         }
-        t.dang_xem = dang_xem.clone();
-        // No conversation yet: the session follows the new folder (a pre-opened process is dropped).
-        // Chưa có cuộc trò chuyện: phiên theo thư mục mới (tiến trình mở sẵn thì bỏ).
-        if !t.co_cuoc() && t.pha != DANG_CHAY {
-            if let Some(x) = &dang_xem {
-                if t.thu_muc_phien.as_ref() != Some(x) {
-                    dong_phien(t);
-                    t.thu_muc_phien = Some(x.clone());
-                    t.pha = t.pha_nghi();
-                }
-            }
-        }
+        t.dat_xem(dang_xem);
         true
     });
     if doi {
+        hen_ve();
         cap_nhat();
     }
 }
@@ -1214,12 +1654,11 @@ pub fn mo_san() {
         if t.chuong_trinh(noi).is_none() {
             return false;
         }
-        if !t.co_cuoc() {
-            if let Some(x) = &dang_xem {
-                t.thu_muc_phien = Some(x.clone());
-            }
+        t.dat_xem(dang_xem);
+        if t.cho_tin() {
+            return true;
         }
-        let Some(thu_muc) = t.thu_muc_phien.clone().or(dang_xem) else { return false };
+        let Some(thu_muc) = t.thu_muc_phien() else { return false };
         mo_phien(t, &thu_muc, false);
         true
     });
@@ -1335,7 +1774,7 @@ fn mot_dong(s: &str, n: usize) -> String {
 /// Một dòng tóm tắt cho chế độ tự chạy (đường dẫn đã rút gọn).
 pub fn dong_in(_ui: &CuaSo) -> String {
     voi(|t| {
-        let goc = t.thu_muc_phien.clone().unwrap_or_default();
+        let goc = t.thu_muc_phien().unwrap_or_default();
         let rg = |s: &str| crate::quy_tac_gd::rut_gon(s, &goc);
         let luot: Vec<String> = t.so_do.giay_luot.iter().map(|g| format!("{g:.2}")).collect();
         let khoi: Vec<String> = t
@@ -1354,7 +1793,7 @@ pub fn dong_in(_ui: &CuaSo) -> String {
             })
             .collect();
         format!(
-            "pha={} noi=«{}» quyen={} so_luot={} so_lan_mo={} giay_luot=[{}] ram_dinh_mb={:.1} co_phien={}\n{}",
+            "pha={} noi=«{}» quyen={} so_luot={} so_lan_mo={} giay_luot=[{}] ram_dinh_mb={:.1} co_phien={} o=«{}» nao=«{}» tin={:?} cho_tin={} ghi_nao={} hoi_thoai={} dinh_kem={}\n{}",
             t.pha,
             t.noi().map(|n| n.ten()).unwrap_or(""),
             t.quyen.khoa(),
@@ -1363,6 +1802,13 @@ pub fn dong_in(_ui: &CuaSo) -> String {
             luot.join(","),
             t.so_do.ram_dinh as f64 / 1_048_576.0,
             t.ma_phien.is_some(),
+            ten_muc(&goc),
+            t.nao().map(|n| ten_muc(n)).unwrap_or_default(),
+            t.phien_o.as_ref().and_then(|d| d.tin),
+            t.cho_tin(),
+            t.cho_ghi_nao,
+            t.hoi_thoai.len(),
+            t.dinh_kem.len(),
             khoi.join("\n"),
         )
     })

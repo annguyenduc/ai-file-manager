@@ -222,8 +222,20 @@ pub struct CauHinh {
     pub mo_hinh: Option<String>,
     /// Mã phiên để nối tiếp (Claude: `--resume`; agy: `--conversation`).
     pub tiep_tuc: Option<String>,
-    /// Thư mục thêm (`--add-dir`).
-    pub them_thu_muc: Vec<PathBuf>,
+    /// Files and folders the user attached that lie outside `thu_muc`: Claude Code may read
+    /// exactly these (agy reads outside files anyway).
+    /// Tệp, thư mục người dùng đính kèm nằm ngoài `thu_muc`: Claude Code được đọc đúng
+    /// các mục này (agy vốn tự đọc được tệp ở ngoài).
+    pub tep_them: Vec<PathBuf>,
+    /// Brain of the project (`.agents`...), protected from writing.
+    /// Bộ não của dự án (`.agents`...), được giữ không cho ghi.
+    pub nao: Option<PathBuf>,
+    /// The user allowed writing to the brain in this session (agy; Claude Code asks every time).
+    /// Người dùng đã cho ghi vào bộ não trong phiên này (agy; Claude Code thì lần nào cũng hỏi).
+    pub cho_ghi_nao: bool,
+    /// Give the brain's rules and index to the CLI (the user trusts the folder).
+    /// Đưa quy tắc và mục lục của bộ não cho CLI (người dùng đã tin thư mục).
+    pub kem_nao: bool,
     /// Phiên bản Claude Code (đọc lúc tạo cấu hình; None là không biết, coi như bản mới).
     pub ban: Option<Ban>,
 }
@@ -245,7 +257,7 @@ pub fn doc_ban(s: &str) -> Option<Ban> {
 impl CauHinh {
     pub fn moi(noi: NoiChay, chuong_trinh: ChuongTrinh, thu_muc: PathBuf) -> CauHinh {
         let ban = if noi == NoiChay::ClaudeCode { chuong_trinh.phien_ban() } else { None };
-        CauHinh { noi, chuong_trinh, thu_muc, quyen: MucQuyen::ChiDoc, mo_hinh: None, tiep_tuc: None, them_thu_muc: Vec::new(), ban }
+        CauHinh { noi, chuong_trinh, thu_muc, quyen: MucQuyen::ChiDoc, mo_hinh: None, tiep_tuc: None, tep_them: Vec::new(), nao: None, cho_ghi_nao: false, kem_nao: false, ban }
     }
 
     /// Cờ quyền của một nơi chạy ở một mức (không gồm cờ khác). Tách riêng để kiểm và để in
@@ -281,6 +293,51 @@ impl CauHinh {
         }
     }
 
+    /// `--settings` of the session: permission level, brain protection and attachments. Tried for
+    /// real (2026-12-07): Claude Code asks before every write into the brain, even with
+    /// `--dangerously-skip-permissions` and through shell commands naming the folder; agy refuses
+    /// `write_file` there (the rule must be the plain folder path with "/"), but no rule
+    /// filters its shell commands by folder.
+    /// `--settings` của phiên: mức quyền, giữ bộ não và mục đính kèm. Đã thử thật (2026-12-07): Claude
+    /// Code hỏi trước mọi lần ghi vào bộ não, kể cả với `--dangerously-skip-permissions` và qua lệnh
+    /// shell có tên thư mục đó; agy từ chối `write_file` ở đó (luật phải là đường dẫn thư mục trần, dấu "/"),
+    /// nhưng không luật nào lọc được lệnh shell của nó theo thư mục.
+    pub fn cai_dat_phien(&self) -> Option<String> {
+        use serde_json::json;
+        let xuoi = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        match self.noi {
+            NoiChay::ClaudeCode => {
+                // "//c/…": absolute path in Claude Code's rules.
+                // "//c/…": đường dẫn tuyệt đối trong luật của Claude Code.
+                let luat = |p: &Path| {
+                    let s = xuoi(p);
+                    match s.split_once(":/") {
+                        Some((o, sau)) => format!("//{}/{sau}", o.to_lowercase()),
+                        None => format!("/{s}"),
+                    }
+                };
+                let hoi: Vec<String> = self.nao.iter().flat_map(|n| {
+                    let ten = n.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
+                    [format!("Edit({}/**)", luat(n)), format!("Bash(*{ten}*)"), format!("PowerShell(*{ten}*)")]
+                }).collect();
+                let cho: Vec<String> = self.tep_them.iter().map(|p| format!("Read({}{})", luat(p), if p.is_dir() { "/**" } else { "" })).collect();
+                (!hoi.is_empty() || !cho.is_empty()).then(|| json!({"permissions": {"ask": hoi, "allow": cho}}).to_string())
+            }
+            NoiChay::Antigravity => {
+                let mut v = match self.quyen {
+                    MucQuyen::ChiDoc => serde_json::from_str(SETTINGS_AGY_CHI_DOC).unwrap_or_default(),
+                    MucQuyen::SuaTep => serde_json::from_str(SETTINGS_AGY_SUA_TEP).unwrap_or_default(),
+                    MucQuyen::ToanQuyen => json!({"permissions": {"deny": []}}),
+                };
+                if let (Some(n), false, Some(cam)) = (&self.nao, self.cho_ghi_nao, v["permissions"]["deny"].as_array_mut()) {
+                    cam.push(json!(format!("write_file({})", xuoi(n))));
+                }
+                let trong = self.quyen == MucQuyen::ToanQuyen && v["permissions"]["deny"].as_array().is_none_or(Vec::is_empty);
+                (!trong).then(|| v.to_string())
+            }
+        }
+    }
+
     /// Mọi đối số dòng lệnh (gồm cả phần `dau` của chương trình).
     pub fn doi_so(&self) -> Vec<OsString> {
         let mut a: Vec<OsString> = self.chuong_trinh.dau.clone();
@@ -301,7 +358,21 @@ impl CauHinh {
                 }
             }
         }
-        for s in CauHinh::co_quyen_ban(self.noi, self.quyen, self.ban) {
+        let cai_dat = self.cai_dat_phien();
+        let mut co = CauHinh::co_quyen_ban(self.noi, self.quyen, self.ban);
+        if let Some(i) = co.iter().position(|s| s == "--settings") {
+            co.drain(i..(i + 2).min(co.len()));
+        }
+        // The question about the brain must reach the Agent pane at every level.
+        // Câu hỏi về bộ não phải tới được khung Agent ở mọi mức.
+        if self.noi == NoiChay::ClaudeCode && self.nao.is_some() && !co.iter().any(|s| s == "--permission-prompt-tool") {
+            co.extend(["--permission-prompt-tool".to_string(), "stdio".to_string()]);
+        }
+        for s in co {
+            them(&s);
+        }
+        if let Some(s) = cai_dat {
+            them("--settings");
             them(&s);
         }
         if let Some(m) = self.mo_hinh.as_deref().filter(|m| !m.trim().is_empty()) {
@@ -317,11 +388,10 @@ impl CauHinh {
         }
         if self.noi == NoiChay::ClaudeCode {
             them("--append-system-prompt");
-            them(self.quyen.ghi_chu(self.noi));
-        }
-        for d in &self.them_thu_muc {
-            a.push(OsString::from("--add-dir"));
-            a.push(d.clone().into_os_string());
+            match self.nao.as_ref().filter(|_| self.kem_nao) {
+                Some(n) => them(&format!("{}\n\n{}", self.quyen.ghi_chu(self.noi), crate::du_an::ngu_canh(n, true, false))),
+                None => them(self.quyen.ghi_chu(self.noi)),
+            }
         }
         a
     }
@@ -357,7 +427,7 @@ impl CauHinh {
         let mut i = self.chuong_trinh.dau.len();
         while i < ds.len() {
             let s = ds[i].to_string_lossy().into_owned();
-            if s == "--append-system-prompt" {
+            if s == "--append-system-prompt" || (s == "--settings" && self.nao.is_some()) {
                 ra.push(s);
                 ra.push("\"…\"".into());
                 i += 2;
@@ -544,13 +614,22 @@ mod kiem_thu {
         let mut ch = cau_hinh(NoiChay::ClaudeCode, MucQuyen::ToanQuyen);
         ch.mo_hinh = Some("opus".into());
         ch.tiep_tuc = Some("abc-123".into());
-        ch.them_thu_muc = vec![PathBuf::from("D2")];
+        ch.nao = Some(PathBuf::from(r"D:\A b\.agents"));
+        ch.kem_nao = true;
+        ch.tep_them = vec![PathBuf::from(r"E:\x.txt")];
         let a = ch.doi_so();
         assert!(co(&a, "--dangerously-skip-permissions") && !co(&a, "--permission-mode"));
-        assert!(!co(&a, "--tools") && !co(&a, "--strict-mcp-config") && !co(&a, "--permission-prompt-tool"));
+        assert!(!co(&a, "--tools") && !co(&a, "--strict-mcp-config") && co(&a, "--permission-prompt-tool"));
         assert_eq!(sau(&a, "--model").as_deref(), Some("opus"));
         assert_eq!(sau(&a, "--resume").as_deref(), Some("abc-123"));
-        assert_eq!(sau(&a, "--add-dir").as_deref(), Some("D2"));
+        let v: serde_json::Value = serde_json::from_str(&sau(&a, "--settings").unwrap()).unwrap();
+        assert_eq!(v["permissions"]["ask"][0], "Edit(//d/A b/.agents/**)");
+        assert_eq!(v["permissions"]["ask"][2], "PowerShell(*.agents*)");
+        assert_eq!(v["permissions"]["allow"][0], "Read(//e/x.txt)");
+        assert!(sau(&a, "--append-system-prompt").unwrap().contains("chỉ đọc"));
+        ch.nao = None;
+        ch.tep_them.clear();
+        assert!(!co(&ch.doi_so(), "--settings") && !co(&ch.doi_so(), "--permission-prompt-tool"));
         assert!(ch.dong_lenh_hien().contains("claude -p --input-format stream-json"));
     }
 
@@ -559,16 +638,24 @@ mod kiem_thu {
         let a = cau_hinh(NoiChay::Antigravity, MucQuyen::ChiDoc).doi_so();
         assert!(!co(&a, "-p"), "agy không được có -p");
         assert_eq!(sau(&a, "--output-format").as_deref(), Some("stream-json"));
-        assert_eq!(sau(&a, "--settings").as_deref(), Some(SETTINGS_AGY_CHI_DOC));
+        let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        assert_eq!(v(&sau(&a, "--settings").unwrap()), v(SETTINGS_AGY_CHI_DOC));
         assert!(co(&a, "--sandbox") && !co(&a, "--append-system-prompt"));
         let a = cau_hinh(NoiChay::Antigravity, MucQuyen::SuaTep).doi_so();
         assert_eq!(sau(&a, "--mode").as_deref(), Some("accept-edits"));
-        assert_eq!(sau(&a, "--settings").as_deref(), Some(SETTINGS_AGY_SUA_TEP));
+        assert_eq!(v(&sau(&a, "--settings").unwrap()), v(SETTINGS_AGY_SUA_TEP));
         let mut ch = cau_hinh(NoiChay::Antigravity, MucQuyen::ToanQuyen);
         ch.tiep_tuc = Some("c0nv".into());
         let a = ch.doi_so();
         assert!(co(&a, "--dangerously-skip-permissions") && !co(&a, "--settings"));
         assert_eq!(sau(&a, "--conversation").as_deref(), Some("c0nv"));
+        ch.nao = Some(PathBuf::from(r"D:\A b\.agents"));
+        let st = |ch: &CauHinh| -> serde_json::Value { serde_json::from_str(&sau(&ch.doi_so(), "--settings").unwrap()).unwrap() };
+        assert_eq!(st(&ch)["permissions"]["deny"], serde_json::json!(["write_file(D:/A b/.agents)"]));
+        ch.cho_ghi_nao = true;
+        assert!(!co(&ch.doi_so(), "--settings"));
+        ch.quyen = MucQuyen::SuaTep;
+        assert_eq!(st(&ch)["permissions"]["deny"], serde_json::json!(["command(*)"]));
         // Cài đặt là JSON hợp lệ, đúng luật cấm.
         for s in [SETTINGS_AGY_CHI_DOC, SETTINGS_AGY_SUA_TEP] {
             let v: serde_json::Value = serde_json::from_str(s).unwrap();

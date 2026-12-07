@@ -250,6 +250,22 @@ impl BanGhi {
         self.dau_luot = self.them(k);
     }
 
+    /// The whole transcript must be drawn again (it was put aside).
+    /// Cả bản ghi phải vẽ lại (nó vừa được cất đi).
+    pub fn ve_lai(&mut self) {
+        self.doi.clear();
+        self.cau_truc = true;
+    }
+
+    /// A past reply, when reopening a conversation.
+    /// Một câu trả lời cũ, khi mở lại hội thoại.
+    pub fn tra_loi_cu(&mut self, md: &str) {
+        let mut k = Khoi::moi(KieuKhoi::TraLoi);
+        k.noi_dung = md.to_string();
+        k.cat_bot = cat(&mut k.noi_dung, TRAN_CHU);
+        self.them(k);
+    }
+
     /// Thông báo của ứng dụng (markdown).
     pub fn thong_bao(&mut self, tieu_de: &str, noi_dung: &str) {
         let mut k = Khoi::moi(KieuKhoi::ThongBao);
@@ -339,8 +355,10 @@ impl BanGhi {
                 k.tieu_de = if ten.is_empty() { ::loi::ngon_ngu::tr("Tool", "Công cụ").into() } else { ten.clone() };
                 k.ten_goc = ten_goc.clone();
                 k.tom_tat = tom_tat.clone();
-                k.noi_dung = ly_do.clone();
-                cat(&mut k.noi_dung, 2000);
+                k.noi_dung = [ly_do.clone(), crate::su_kien::phan_se_doi(dau_vao)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+                if cat(&mut k.noi_dung, 4000) {
+                    k.noi_dung.push('…');
+                }
                 // Có luật gợi ý thì mới có nút "Cho phép cả phiên".
                 k.mo_rong = goi_y.is_some();
                 k.dang_chay = true;

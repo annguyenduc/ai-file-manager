@@ -455,11 +455,11 @@ impl Ngan {
         }
     }
     /// A virtual page that keeps Windows' order (Home, This PC, Settings): no sorting or grouping.
-    /// The Recycle Bin and the Gallery are sorted and grouped like a folder.
+    /// The Recycle Bin is sorted and grouped like a folder.
     /// Trang ảo giữ thứ tự của Windows (Trang chủ, Máy này, Cài đặt): không sắp xếp, không nhóm.
-    /// Thùng rác và Thư viện ảnh sắp xếp, nhóm như một thư mục.
+    /// Thùng rác sắp xếp, nhóm như một thư mục.
     pub fn thu_tu_co_dinh(&self) -> bool {
-        !matches!(self.vi_tri_ao(), None | Some(ViTriAo::ThungRac) | Some(ViTriAo::ThuVienAnh) | Some(ViTriAo::Mang) | Some(ViTriAo::ThuVien))
+        !matches!(self.vi_tri_ao(), None | Some(ViTriAo::ThungRac) | Some(ViTriAo::Mang) | Some(ViTriAo::ThuVien))
     }
 
     /// The displayed list is the real list of the open directory (not
@@ -898,10 +898,10 @@ impl Ngan {
     }
 
     /// Selection key of the entry meant by `c`, a key, a full path or a plain name. Pages that gather
-    /// several folders (Gallery, a library) key their entries by path, a folder by name; commands
+    /// several folders (a library) key their entries by path, a folder by name; commands
     /// may know only the other form.
     /// Khoá chọn của mục mà `c` chỉ tới: một khoá, đường dẫn đủ hay chỉ tên. Trang gom nhiều thư mục
-    /// (Thư viện ảnh, một thư viện) lấy đường dẫn làm khoá, thư mục lấy tên; lệnh có khi chỉ biết dạng kia.
+    /// (một thư viện) lấy đường dẫn làm khoá, thư mục lấy tên; lệnh có khi chỉ biết dạng kia.
     fn khoa_tu(&self, c: String) -> String {
         if self.muc.iter().any(|m| m.khoa_chon() == c) {
             return c;

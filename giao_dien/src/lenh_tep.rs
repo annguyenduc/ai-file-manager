@@ -194,9 +194,7 @@ fn ngan_dung_duoc(bo: &BoDieuKhien) -> Result<(usize, u64, PathBuf), String> {
     if ngan.loi().is_some() {
         return Err(loi::ngon_ngu::tr("This folder couldn't be opened, so this command can't run.", "Thư mục này không mở được nên không làm được lệnh này.").into());
     }
-    // Gallery items are real files with their own path: commands on them work like in a folder.
-    // Mục của Thư viện ảnh là tệp thật có đường dẫn riêng: lệnh trên chúng chạy như trong thư mục.
-    if let Some(vt) = ngan.vi_tri_ao().filter(|v| *v != loi::ViTriAo::ThuVienAnh) {
+    if let Some(vt) = ngan.vi_tri_ao() {
         return Err(loi::trf!("File commands don't work in {} yet: open the folder that contains the item first.", "Lệnh tệp chưa dùng được ở {}: mở thư mục chứa mục trước.", vt.ten()));
     }
     Ok((tab.hoat_dong, ngan.ma(), ngan.duong_dan().to_path_buf()))
@@ -209,8 +207,8 @@ fn thu_muc_that(bo: &BoDieuKhien) -> Result<(usize, u64, PathBuf), String> {
     if bo.trang_thai.borrow().ngan_hd().dang_o_tim() {
         return Err(loi::ngon_ngu::tr("You're viewing search results: clear the search box (Esc) to return to the folder, then try again.", "Đang xem kết quả tìm: xoá ô tìm (Esc) để về thư mục rồi làm lại.").into());
     }
-    // Gallery, a library, a network computer: several places at once, nowhere to paste or create.
-    // Thư viện ảnh, một thư viện, một máy trong mạng: nhiều nơi cùng lúc, không có chỗ để dán hay tạo.
+    // A library, a network computer: several places at once, nowhere to paste or create.
+    // Một thư viện, một máy trong mạng: nhiều nơi cùng lúc, không có chỗ để dán hay tạo.
     let t = bo.trang_thai.borrow();
     if !t.ngan_hd().la_thu_muc_that() {
         let noi = t.ngan_hd().tieu_de();
@@ -251,9 +249,9 @@ fn cac_muc_chon(bo: &BoDieuKhien) -> Result<CacChon, String> {
         .or_else(|| (0..dau).rev().find(|h| !ngan.dang_chon(*h)))
         .and_then(|h| ngan.muc_hien(h))
         .map(|m| m.khoa_chon().into_owned());
-    // Gallery and libraries are not a folder: new files (ZIP) go next to the first selected item.
-    // Thư viện ảnh và thư viện không phải thư mục: tệp mới (ZIP) nằm cạnh mục chọn đầu tiên.
-    let gom = ngan.vi_tri_ao().is_some() || loi::vi_tri_ao::la_thu_vien(ngan.duong_dan());
+    // A library is not a folder: new files (ZIP) go next to the first selected item.
+    // Thư viện không phải thư mục: tệp mới (ZIP) nằm cạnh mục chọn đầu tiên.
+    let gom = loi::vi_tri_ao::la_thu_vien(ngan.duong_dan());
     let thu_muc = muc.first().filter(|_| gom).and_then(|(d, _, _)| d.parent()).map(Path::to_path_buf).unwrap_or(thu_muc);
     Ok(CacChon { ma, thu_muc, muc, ke_ben })
 }
@@ -558,25 +556,14 @@ fn sao_chep_duong_dan(bo: &BoDieuKhien) {
     }
 }
 
-/// Agent pane chip "N selected": appends the full paths of the selected items to the prompt
-/// (quoted, space-separated) and puts the caret back in the box.
-/// Chip "N mục đã chọn" của khung Agent: nối đường dẫn đầy đủ của các mục đang chọn vào câu lệnh
-/// (trong ngoặc kép, cách nhau dấu cách) rồi trả con trỏ về ô nhập.
+/// Agent pane chip "N selected": attaches the selected items, like dropping them on the pane.
+/// Chip "N mục đã chọn" của khung Agent: đính kèm các mục đang chọn, như thả chúng vào khung.
 fn chen_vao_agent(bo: &BoDieuKhien) {
     let c = match cac_muc_chon(bo) {
         Ok(c) => c,
         Err(e) => return bo.bao(&e),
     };
-    let Some(ui) = bo.ui() else { return };
-    let ag = ui.global::<crate::AG>();
-    let mut cau = ag.get_nhap().to_string();
-    if !cau.is_empty() && !cau.ends_with(char::is_whitespace) {
-        cau.push(' ');
-    }
-    let ds: Vec<String> = c.duong().iter().map(|d| format!("\"{}\"", d.to_string_lossy())).collect();
-    cau.push_str(&ds.join(" "));
-    cau.push(' ');
-    ag.set_nhap(cau.into());
+    crate::agent_gd::dinh_kem(c.duong());
 }
 
 /// New: 0 folder, 1 .txt file, 2 .md file, 3 .csv file. Once created, select it and start renaming right away.

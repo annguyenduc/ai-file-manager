@@ -182,6 +182,8 @@ Bản zip:
 6. DÙNG HẰNG NGÀY
 -----------------
 a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô địa chỉ)
+- Ngăn trái: kéo một mục trong cụm Truy cập nhanh để đổi thứ tự; chuột phải >
+  Về thứ tự mặc định.
 - Trang chủ: khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục
   đã ghim và thư mục hay dùng) rồi khối "Gần đây" (tệp mở gần đây). Ghim /
   bỏ ghim bằng chuột phải, đồng bộ với File Explorer.
@@ -283,6 +285,7 @@ Ctrl+Z / Ctrl+Y   Hoàn tác / Làm lại
 Ctrl+A         Chọn hết; Ctrl+bấm, Shift+bấm chọn thêm / chọn một đoạn
 Ctrl+Shift+C   Sao chép đường dẫn    Alt+Enter   Thuộc tính
 Alt+Trái / Phải / Lên   Lùi / Tới / Lên thư mục cha;  Backspace   Lùi
+Nháy đúp vào chỗ trống trong danh sách   Lùi
 Tab            Đổi ngăn khi chia đôi F5   Tải lại     F11   Toàn màn hình
 Ctrl+N         Cửa sổ mới
 
@@ -294,8 +297,14 @@ Claude Code (lệnh claude) hoặc Antigravity (lệnh agy). Ứng dụng không
 không đăng nhập hộ: cài và đăng nhập riêng (chạy claude hoặc agy một lần trong
 cửa sổ dòng lệnh). Lượt dùng tính vào tài khoản của bạn.
 
-- CLI chạy trong thư mục của ngăn đang dùng lúc mở phiên (ghi ở đầu khung).
-  Đi sang thư mục khác thì phiên vẫn ở thư mục cũ; bấm "Chuyển (/cd)" để đổi.
+- CLI chạy trong thư mục đang xem, hoặc ở gốc dự án nếu thư mục đó thuộc một
+  dự án có bộ não (xem dưới). Đi sang nơi khác thì phiên vẫn ở chỗ cũ; bấm
+  "Chuyển (/cd)" để đổi: cuộc đang dở được cất, chuyển về thì hiện lại.
+- "Hội thoại (n)" liệt kê các cuộc Claude Code và Antigravity CLI đã làm ở thư
+  mục đó; chọn một cuộc để xem lại và làm tiếp. "+ Mới" mở cuộc mới. Cuộc làm
+  trong Antigravity IDE không có trong danh sách.
+- Kéo tệp hay thư mục (từ ứng dụng hoặc File Explorer) thả vào khung để đính
+  kèm, rồi gõ việc cần làm. Agent làm trên tệp gốc, không tạo bản sao.
 - Enter gửi, Shift+Enter xuống dòng, ↑ / ↓ gọi lại câu cũ. Esc, Ctrl+C (khi
   không bôi chữ) hoặc nút Dừng dừng lượt đang chạy.
 - Chọn CLI, mô hình, mức quyền khi mở: Cài đặt > Agent.
@@ -308,13 +317,22 @@ không ghi vào cài đặt của Claude Code), Từ chối. Phiên Claude Code 
 bật sẵn công cụ PowerShell (CLAUDE_CODE_USE_POWERSHELL_TOOL=1) để lệnh Windows
 chạy thẳng; bạn đã tự đặt biến này thì giữ theo bạn.
 
+Bộ não của dự án: thư mục gần nhất có .agents, .agent, _agents hoặc _agent là
+gốc dự án, thư mục đó là bộ não. Lần đầu gặp, khung hỏi "Tin thư mục này?".
+Bộ não chỉ đọc theo mặc định:
+- Claude Code hỏi trước mỗi lần ghi vào đó và cho thấy nội dung sẽ ghi.
+- Antigravity bị chặn ghi; bấm dòng "Bộ não" > Cho ghi một lượt để mở. Ở mức
+  Toàn quyền, lệnh của Antigravity vẫn có thể ghi vào bộ não, ứng dụng không
+  chặn được; thẻ xác nhận có nói rõ điều này.
+
 Ba mức quyền (viên màu ở đầu khung, hoặc /quyen) là chế độ quyền của CLI:
 - Chỉ đọc (mặc định): không sửa tệp. Việc khác Claude Code sẽ hỏi;
   Antigravity thì chặn.
 - Cho sửa tệp: Claude Code chạy chế độ auto, tự làm việc an toàn (đọc, liệt
   kê, sửa tệp, lệnh xem) và chỉ hỏi hoặc chặn việc rủi ro. Cần Claude Code
   bản 2.1.336 trở lên; bản cũ hơn thì tự sửa tệp, chạy lệnh vẫn hỏi (khung sẽ
-  nhắc cập nhật). Antigravity: tự sửa tệp, chạy lệnh bị chặn.
+  nhắc cập nhật). Antigravity: tự sửa tệp, kể cả tệp
+  ngoài thư mục làm việc; chạy lệnh bị chặn.
 - Toàn quyền: mọi công cụ, kể cả chạy lệnh. Ứng dụng chạy CLI với cờ
   --dangerously-skip-permissions: CLI làm mọi việc mà không hỏi lại, kể cả
   ngoài thư mục đang xem, và KHÔNG có hoàn tác. Mỗi lần bật đều phải xác nhận;
@@ -332,10 +350,6 @@ Lệnh gõ tại chỗ (ứng dụng tự làm):
   /xoa                    xoá màn hình
   /giup                   trợ giúp
 Câu khác bắt đầu bằng "/" được gửi nguyên văn cho CLI.
-
-Ba nút "Chuẩn hoá tên", "Đồng bộ tên", "Dọn rác" phía trên ô nhập là việc
-ứng dụng tự làm trong máy (không qua CLI): có thẻ "Xem trước việc sẽ làm",
-bạn bỏ bớt bước rồi mới bấm Làm, và hoàn tác được.
 
 CLI đọc được tệp trong thư mục làm việc theo mức quyền, và gửi những gì nó đọc
 cho máy chủ của nó (Anthropic hoặc Google) dưới tài khoản của bạn. Đừng mở

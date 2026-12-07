@@ -176,6 +176,15 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         }
         b.doi_vung_chon(so_ngan.max(0) as usize, |n| n.bam_chon(hang, ctrl, shift));
     });
+    // Double-click on empty space: back, like the Back button.
+    // Nháy đúp vào chỗ trống: lùi lại, như nút Lùi.
+    noi!(gd, bo, on_bam_nen, |b, so_ngan, co_phim| {
+        if la_bam_dup(so_ngan, -1, co_phim) {
+            if let Some(ui) = b.ui() {
+                ui.global::<GD>().invoke_lui();
+            }
+        }
+    });
     noi!(gd, bo, on_chon_het, |b| {
         if dang_o_ket_qua_tim(&b) {
             return;
@@ -223,6 +232,8 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
 
     // ----- Rule set (Agent pane) -----
     // ----- Bộ quy tắc (khung Agent) -----
+    noi!(gd, bo, on_xep_loi_tat, |b, tu, den| { b.xep_loi_tat(tu, den) });
+    gd.on_dat_o_xem(crate::hinh_xem::dat_o_xem);
     noi!(gd, bo, on_chay_quy_tac, |b, viec| { quy_tac_gd::chay(&b, viec) });
     noi!(gd, bo, on_gui_agent, |b, cau| { quy_tac_gd::gui_agent(&b, cau.as_str()) });
     // ----- Big agent -----

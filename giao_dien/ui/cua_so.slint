@@ -54,9 +54,13 @@ export component CuaSo inherits Window {
     init => {
         Palette.color-scheme = self.toi ? ColorScheme.dark : ColorScheme.light;
         GD.rong_cua_so = self.width;
+        GD.cao_cua_so = self.height;
     }
     // Breakpoints of the adaptive layout read the window width from GD (ui/trang_thai.slint).
     // Các điểm gãy của bố cục thích ứng đọc bề ngang cửa sổ từ GD (ui/trang_thai.slint).
+    changed height => {
+        GD.cao_cua_so = self.height;
+    }
     changed width => {
         GD.rong_cua_so = self.width;
     }

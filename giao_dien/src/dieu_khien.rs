@@ -163,7 +163,7 @@ fn xem_truoc(ngan: &Ngan) -> XemTruocGD {
     match ngan.muc_chon() {
         Some(muc) => {
             let thu_muc = ngan.thu_muc_cua(muc);
-            let (hinh, co_hinh, chu_hinh) = hinh_xem::hinh_lon(&thu_muc, muc);
+            let (hinh, co_hinh, chu_hinh, dang_tao) = hinh_xem::hinh_lon(&thu_muc, muc);
             let chi_tiet: Vec<DongChiTietGD> = crate::chi_tiet::cua(&thu_muc, muc, true)
                 .into_iter()
                 .map(|(nhan, gia_tri)| DongChiTietGD { nhan: nhan.into(), gia_tri: gia_tri.into() })
@@ -178,6 +178,7 @@ fn xem_truoc(ngan: &Ngan) -> XemTruocGD {
                 hinh,
                 co_hinh,
                 chu_hinh: chu_hinh.into(),
+                dang_tao,
                 so_chon: 1,
                 chi_tiet: ModelRc::new(VecModel::from(chi_tiet)),
                 ..Default::default()
@@ -219,8 +220,8 @@ fn xem_nhieu(ngan: &Ngan) -> XemTruocGD {
     }
 }
 
-/// Page number used by the UI (`NganGD.ao`, `TabGD.ao`): 0 folder, 1 Home, 2 This PC, 3 Settings, 4 Recycle Bin, 5 Gallery, 6 Network.
-/// Số trang dùng ở giao diện (`NganGD.ao`, `TabGD.ao`): 0 thư mục, 1 Trang chủ, 2 Máy này, 3 Cài đặt, 4 Thùng rác, 5 Thư viện ảnh, 6 Mạng, 7 Thư viện.
+/// Page number used by the UI (`NganGD.ao`, `TabGD.ao`): 0 folder, 1 Home, 2 This PC, 3 Settings, 4 Recycle Bin, 6 Network, 7 Libraries.
+/// Số trang dùng ở giao diện (`NganGD.ao`, `TabGD.ao`): 0 thư mục, 1 Trang chủ, 2 Máy này, 3 Cài đặt, 4 Thùng rác, 6 Mạng, 7 Thư viện.
 fn so_ao(ao: Option<ViTriAo>) -> i32 {
     match ao {
         None => 0,
@@ -228,7 +229,6 @@ fn so_ao(ao: Option<ViTriAo>) -> i32 {
         Some(ViTriAo::MayNay) => 2,
         Some(ViTriAo::CaiDat) => 3,
         Some(ViTriAo::ThungRac) => 4,
-        Some(ViTriAo::ThuVienAnh) => 5,
         Some(ViTriAo::Mang) => 6,
         Some(ViTriAo::ThuVien) => 7,
     }
@@ -265,6 +265,9 @@ fn ngan_gd(ngan: &Ngan, so_cot: usize) -> NganGD {
     }
 }
 
+const NHOM_GHIM: i32 = he_thong::NhomLoiTat::Ghim as i32;
+const NHOM_QUEN: i32 = he_thong::NhomLoiTat::QuenThuoc as i32;
+
 /// Navigation pane items: Home, pinned folders (Quick access), six common
 /// folders, This PC, then the drives (indented under This PC). `doc_nhan` is off in
 /// self-capture mode (drive labels are not read).
@@ -272,12 +275,14 @@ fn ngan_gd(ngan: &Ngan, so_cot: usize) -> NganGD {
 /// mục quen, Máy này, rồi các ổ đĩa (thụt vào dưới Máy này). `doc_nhan` tắt ở
 /// chế độ tự chụp (không đọc nhãn ổ).
 fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
-    let co_dinh = he_thong::loi_tat();
-    let (dau, sau) = co_dinh.split_at(1.min(co_dinh.len()));
-    dau.iter()
-        .chain(ghim.iter())
-        .chain(sau.iter())
-        .cloned()
+    let (dau, sau): (Vec<LoiTat>, Vec<LoiTat>) = he_thong::loi_tat().into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::Dau);
+    let (quen, may_nay): (Vec<LoiTat>, Vec<LoiTat>) = sau.into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::QuenThuoc);
+    // Quick access group (pinned, known folders, Recycle Bin) in the order the user dragged.
+    // Cụm Truy cập nhanh (đã ghim, thư mục quen, Thùng rác) theo thứ tự người dùng đã kéo.
+    let nhanh = he_thong::xep_loi_tat(ghim.iter().cloned().chain(quen).collect(), &crate::cai_dat::thu_tu_loi_tat());
+    dau.into_iter()
+        .chain(nhanh)
+        .chain(may_nay)
         .chain(he_thong::o_dia(doc_nhan))
         .chain(he_thong::loi_tat_cuoi(crate::cai_dat::hien_thu_vien()))
         .map(|l| {
@@ -510,7 +515,34 @@ impl BoDieuKhien {
             return;
         }
         crate::cay_thu_muc::dat_goc(&ds);
+        if let Some(ui) = self.ui() {
+            let nhanh = |l: &LoiTatGD| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN;
+            let hang = |i: Option<usize>| i.map_or(-1, |i| i as i32);
+            let gd = ui.global::<GD>();
+            gd.set_loi_tat_dau(hang(ds.iter().position(nhanh)));
+            gd.set_loi_tat_cuoi(hang(ds.iter().rposition(nhanh)));
+        }
         self.loi_tat_gd.set_vec(ds);
+    }
+
+    /// Moves row `tu` of the Quick access group to row `den` and remembers the order.
+    /// Dời hàng `tu` của cụm Truy cập nhanh tới hàng `den` và nhớ thứ tự.
+    pub fn xep_loi_tat(&self, tu: i32, den: i32) {
+        let ds: Vec<LoiTatGD> = self.loi_tat_gd.iter().collect();
+        let Some(dau) = ds.iter().position(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN) else { return };
+        let mut khoa: Vec<String> =
+            ds.iter().filter(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN).map(|l| he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str()))).collect();
+        let (Ok(tu), Ok(den)) = (usize::try_from(tu - dau as i32), usize::try_from(den - dau as i32)) else { return };
+        if tu == den || tu >= khoa.len() || den >= khoa.len() {
+            return;
+        }
+        let k = khoa.remove(tu);
+        khoa.insert(den, k);
+        // Saved items not shown right now (pins not read yet) keep their place.
+        // Mục đã lưu mà lúc này chưa hiện (chưa đọc xong phần ghim) giữ nguyên chỗ.
+        he_thong::chen_thieu(&mut khoa, &crate::cai_dat::thu_tu_loi_tat());
+        crate::cai_dat::luu_thu_tu_loi_tat(&khoa);
+        self.dung_lai_loi_tat();
     }
 
     /// Sets the navigation pane's pinned folders (rebuilds only on change).
@@ -773,7 +805,7 @@ impl BoDieuKhien {
         // Lệnh Cắt, Chép, Đổi tên, Xoá cần một mục đang chọn ở thư mục thường (không phải
         // kết quả tìm cả máy) đã liệt kê xong.
         let o_ket_qua_tim = tim_ca_may::dang_hien() && tab.hoat_dong == 0;
-        gd.set_co_chon(!o_ket_qua_tim && !ngan.dang_tai() && ngan.so_chon() > 0 && matches!(ngan.vi_tri_ao(), None | Some(ViTriAo::ThuVienAnh)));
+        gd.set_co_chon(!o_ket_qua_tim && !ngan.dang_tai() && ngan.so_chon() > 0 && ngan.vi_tri_ao().is_none());
         // Pin / unpin (one real folder selected) and "Open file location" (item located elsewhere).
         // Ghim / bỏ ghim (một thư mục thật đang chọn) và "Mở vị trí tệp" (mục ở nơi khác).
         let ghim = if o_ket_qua_tim { None } else { self.thu_muc_chon_da_ghim_cua(ngan) };

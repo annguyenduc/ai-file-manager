@@ -70,6 +70,9 @@ pub enum KieuTha {
     Chep,
     Chuyen,
     LoiTat,
+    /// Attach to the agent chat: the files stay where they are.
+    /// Đính kèm vào khung chat: tệp vẫn ở nguyên chỗ.
+    DinhKem,
     KhongDuoc,
 }
 
@@ -92,7 +95,7 @@ pub fn chon_kieu_tha(cung_o: bool, ctrl: bool, shift: bool, alt: bool, cho_phep:
         Chep => cho_phep & CHO_CHEP != 0,
         Chuyen => cho_phep & CHO_CHUYEN != 0,
         LoiTat => cho_phep & CHO_LOI_TAT != 0,
-        KhongDuoc => true,
+        DinhKem | KhongDuoc => true,
     };
     let muon = if alt || (ctrl && shift) {
         LoiTat
@@ -147,6 +150,7 @@ pub fn cau_tha(kieu: KieuTha) -> &'static str {
         KieuTha::Chep => loi::ngon_ngu::tr("Copy to %1", "Sao chép tới %1"),
         KieuTha::Chuyen => loi::ngon_ngu::tr("Move to %1", "Di chuyển tới %1"),
         KieuTha::LoiTat => loi::ngon_ngu::tr("Create link in %1", "Tạo lối tắt ở %1"),
+        KieuTha::DinhKem => loi::ngon_ngu::tr("Attach to %1", "Đính kèm vào %1"),
         KieuTha::KhongDuoc => "",
     }
 }
@@ -179,6 +183,9 @@ pub enum Vung {
     Ngan(usize),
     LoiTat(PathBuf),
     Tab(usize),
+    /// Agent pane.
+    /// Khung Agent.
+    Chat,
 }
 
 /// Target folder of a drop.
@@ -207,14 +214,15 @@ thread_local! {
     static PHIEN: RefCell<Option<PhienKeo>> = const { RefCell::new(None) };
 }
 
-/// `GD.keo_qua`: a hit area reports back (0 row, 1 shortcut, 2 tab, 3 whole pane).
-/// `GD.keo_qua`: vùng dò báo về (0 hàng, 1 lối tắt, 2 tab, 3 cả ngăn).
+/// `GD.keo_qua`: a hit area reports back (0 row, 1 shortcut, 2 tab, 3 whole pane, 4 agent chat).
+/// `GD.keo_qua`: vùng dò báo về (0 hàng, 1 lối tắt, 2 tab, 3 cả ngăn, 4 khung chat).
 pub fn bao_qua(loai: i32, a: i32, b: i32, duong: SharedString) {
     let v = match loai {
         0 if a >= 0 && b >= 0 => Some(Vung::Hang { ngan: a as usize, hang: b as usize }),
         0 | 3 if a >= 0 => Some(Vung::Ngan(a as usize)),
         1 if !duong.is_empty() => Some(Vung::LoiTat(PathBuf::from(duong.as_str()))),
         2 if a >= 0 => Some(Vung::Tab(a as usize)),
+        4 => Some(Vung::Chat),
         _ => None,
     };
     QUA.with(|q| *q.borrow_mut() = v);
@@ -231,6 +239,31 @@ pub fn bao_qua(loai: i32, a: i32, b: i32, duong: SharedString) {
 pub fn thu_do_vung(ui: &CuaSo, x: f32, y: f32) -> Option<Vung> {
     let ty_le = ui.window().scale_factor().max(0.1);
     do_vung(ui, (x * ty_le) as i32, (y * ty_le) as i32)
+}
+
+/// Files dragged to a logical point through the app's own drop target, for scenario runs; `tha` drops them.
+/// Kéo tệp tới một điểm logic qua chính bộ nhận thả của ứng dụng, cho kịch bản thử; `tha` là thả ra.
+pub fn thu_tha(ui: &CuaSo, x: f32, y: f32, cac_muc: &[PathBuf], tha: bool) -> Result<u32, String> {
+    use windows::Win32::Foundation::POINTL;
+    use windows::Win32::System::Ole::{IDropTarget, DROPEFFECT};
+    use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+    let hwnd = che_do::hwnd(ui).ok_or("chưa có cửa sổ")?;
+    let ty_le = ui.window().scale_factor();
+    let mut p = windows_sys::Win32::Foundation::POINT { x: (x * ty_le) as i32, y: (y * ty_le) as i32 };
+    let dl = ole::tao_du_lieu(cac_muc)?;
+    let dich: IDropTarget = dich_ole::DichOle { hwnd, tro_giup: None }.into();
+    let mut hu = DROPEFFECT(7);
+    // SAFETY: UI thread; the window, data and effect outlive the calls.
+    // SAFETY: luồng giao diện; cửa sổ, dữ liệu và hiệu ứng sống lâu hơn các lời gọi.
+    unsafe {
+        windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd as _, &mut p);
+        let pt = POINTL { x: p.x, y: p.y };
+        dich.DragEnter(&dl, MODIFIERKEYS_FLAGS(1), pt, &mut hu).map_err(|e| e.to_string())?;
+        if tha {
+            dich.Drop(&dl, MODIFIERKEYS_FLAGS(0), pt, &mut hu).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(hu.0)
 }
 
 fn do_vung(ui: &CuaSo, x: i32, y: i32) -> Option<Vung> {
@@ -281,7 +314,7 @@ fn giai_vung(bo: &BoDieuKhien, v: &Vung) -> Option<DichTha> {
         }
         Vung::Ngan(i) => cua_ngan(*i),
         Vung::LoiTat(p) => p.is_dir().then(|| DichTha { thu_muc: p.clone(), ma: 0 }),
-        Vung::Tab(_) => None,
+        Vung::Tab(_) | Vung::Chat => None,
     }
 }
 
@@ -310,7 +343,7 @@ pub fn thuc_hien(bo: &BoDieuKhien, cac_muc: Vec<PathBuf>, dich: PathBuf, ma: u64
             let noi = ten(&dich);
             super::chay(bo, kh, loi::trf!("Create {goi} in “{noi}”", "Tạo {goi} ở «{noi}»"), loi::trf!("Created {goi} in “{noi}”.", "Đã tạo {goi} ở «{noi}»."), dich, None);
         }
-        KieuTha::KhongDuoc => {}
+        KieuTha::DinhKem | KieuTha::KhongDuoc => {}
     }
 }
 
@@ -433,6 +466,7 @@ mod ole {
                     KieuTha::Chep => 1i32,
                     KieuTha::Chuyen => 2,
                     KieuTha::LoiTat => 4,
+                    KieuTha::DinhKem => 1,
                     KieuTha::KhongDuoc => 0,
                 },
                 cau_tha(k),
@@ -626,7 +660,7 @@ mod dich_ole {
 
     fn hieu_ung(k: KieuTha) -> DROPEFFECT {
         match k {
-            KieuTha::Chep => DROPEFFECT_COPY,
+            KieuTha::Chep | KieuTha::DinhKem => DROPEFFECT_COPY,
             KieuTha::Chuyen => DROPEFFECT_MOVE,
             KieuTha::LoiTat => DROPEFFECT_LINK,
             KieuTha::KhongDuoc => DROPEFFECT_NONE,
@@ -679,10 +713,12 @@ mod dich_ole {
                 }
             }
             let dich = vung.as_ref().and_then(|v| giai_vung(&bo, v));
+            let vao_chat = vung == Some(Vung::Chat);
             PHIEN.with(|p| {
                 let mut p = p.borrow_mut();
                 let Some(p) = p.as_mut() else { return DROPEFFECT_NONE };
                 let kieu = match &dich {
+                    None if vao_chat && !p.cac_muc.is_empty() && p.cho_phep & CHO_CHEP != 0 => KieuTha::DinhKem,
                     None => KieuTha::KhongDuoc,
                     Some(d) if !p.cac_muc.is_empty() => xet_tha(&p.cac_muc, &d.thu_muc, phim & 8 != 0, phim & 4 != 0, phim & 0x20 != 0, p.cho_phep),
                     Some(_) if !p.tep_ao.is_empty() && p.cho_phep & CHO_CHEP != 0 => KieuTha::Chep,
@@ -690,7 +726,11 @@ mod dich_ole {
                 };
                 p.dich = dich.clone();
                 p.kieu = kieu;
-                let mo_ta = dich.as_ref().filter(|_| kieu != KieuTha::KhongDuoc).map(|d| (kieu, ten(&d.thu_muc)));
+                ui.global::<GD>().set_keo_vao_chat(kieu == KieuTha::DinhKem);
+                let mo_ta = match &dich {
+                    _ if kieu == KieuTha::DinhKem => Some((kieu, loi::ngon_ngu::tr("the conversation", "cuộc trò chuyện").to_string())),
+                    d => d.as_ref().filter(|_| kieu != KieuTha::KhongDuoc).map(|d| (kieu, ten(&d.thu_muc))),
+                };
                 if mo_ta != p.mo_ta {
                     ole::dat_mo_ta(&p.du_lieu, mo_ta.as_ref().map(|(k, s)| (*k, s.as_str())));
                     p.mo_ta = mo_ta;
@@ -708,6 +748,7 @@ mod dich_ole {
                 }
             });
             if let Some(ui) = bo_hien_tai().and_then(|b| b.ui()) {
+                ui.global::<GD>().set_keo_vao_chat(false);
                 ui.window().dispatch_event(slint::platform::WindowEvent::PointerExited);
             }
         }
@@ -790,6 +831,11 @@ mod dich_ole {
                 if p.mo_ta.is_some() {
                     ole::dat_mo_ta(&p.du_lieu, None);
                 }
+                if p.kieu == KieuTha::DinhKem {
+                    let cac_muc = p.cac_muc.clone();
+                    sau(move |_| crate::agent_gd::dinh_kem(cac_muc));
+                    tra = DROPEFFECT_COPY;
+                }
                 if let Some(dich) = p.dich.clone() {
                     let mut kieu = p.kieu;
                     if p.nut_phai && !p.cac_muc.is_empty() {
@@ -826,6 +872,7 @@ mod dich_ole {
                 }
             }
             if let Some(ui) = bo_hien_tai().and_then(|b| b.ui()) {
+                ui.global::<GD>().set_keo_vao_chat(false);
                 ui.window().dispatch_event(slint::platform::WindowEvent::PointerExited);
             }
             // SAFETY: OLE passes a valid effect pointer.
@@ -888,7 +935,7 @@ fn menu_tha(hwnd: isize, cac_muc: &[PathBuf], dich: &Path, mac_dinh: KieuTha, ch
             KieuTha::Chep => 1,
             KieuTha::Chuyen => 2,
             KieuTha::LoiTat => 3,
-            KieuTha::KhongDuoc => 4,
+            KieuTha::DinhKem | KieuTha::KhongDuoc => 4,
         };
         SetMenuDefaultItem(m, id_mac_dinh, 0);
         let mut p = POINT { x: 0, y: 0 };

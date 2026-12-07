@@ -36,6 +36,22 @@ impl Hinh {
         let i = ((y * self.rong + x) * 4) as usize;
         [self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3]]
     }
+
+    /// Scaled to fit a `rong` × `cao` box, keeping the aspect ratio (Lanczos3).
+    /// Co giãn vừa ô `rong` × `cao`, giữ tỉ lệ (Lanczos3).
+    pub fn vua_o(self, rong: u32, cao: u32) -> Result<Hinh, String> {
+        let canh = canh_vua_o((self.rong, self.cao), (rong, cao));
+        let a = crate::anh::Anh { rong: self.rong, cao: self.cao, rgba: self.rgba, nhan_san: false };
+        a.thu_ve(canh).map(crate::anh::Anh::vao_hinh)
+    }
+}
+
+/// Long side of a `hinh` (width, height) image once it fits the box `o`.
+/// Cạnh dài của hình `hinh` (rộng, cao) khi đã vừa ô `o`.
+pub fn canh_vua_o(hinh: (u32, u32), o: (u32, u32)) -> u32 {
+    let (r, c) = (hinh.0.max(1) as f64, hinh.1.max(1) as f64);
+    let ti_le = (o.0 as f64 / r).min(o.1 as f64 / c);
+    ((r.max(c) * ti_le).floor() as u32).max(1)
 }
 
 /// Result for one file at one size.

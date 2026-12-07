@@ -185,8 +185,8 @@ export component NganDanhSach inherits Rectangle {
     // Bố cục thật sự vẽ: kết quả tìm cả máy luôn là Chi tiết; Trang chủ, Máy này có trang riêng.
     // The list itself is shown (a folder, or the Recycle Bin which is drawn as a Details list).
     // Hiện chính danh sách (thư mục, hoặc Thùng rác được vẽ thành danh sách Chi tiết).
-    property <bool> la_ds: ngan.ao == 0 || ngan.ao == 4 || ngan.ao == 5 || ngan.ao == 6 || ngan.ao == 7;
-    property <int> kieu: ngan.la_tim || (ngan.ao != 0 && ngan.ao != 5 && ngan.ao != 6 && ngan.ao != 7) ? 0 : ngan.kieu;
+    property <bool> la_ds: ngan.ao == 0 || ngan.ao == 4 || ngan.ao == 6 || ngan.ao == 7;
+    property <int> kieu: ngan.la_tim || (ngan.ao != 0 && ngan.ao != 6 && ngan.ao != 7) ? 0 : ngan.kieu;
     property <bool> kieu_hang: root.kieu == 0 || root.kieu == 1;
     property <bool> co_nhom: ngan.co_nhom && !ngan.la_tim && root.la_ds;
     // List layout (ungrouped): flows in columns, horizontal scroll. When grouped, drawn like small icons.
@@ -341,19 +341,27 @@ export component NganDanhSach inherits Rectangle {
     border-width: !co_dau ? 0px : nhan_vien ? Token.vien_chon : Token.net;
     border-color: nhan_vien ? Token.nhan : so == 1 ? Token.vien_ngan_phai : Token.vien;
 
-    // Clicking empty space in the pane also activates it.
-    // Bấm vào chỗ trống của ngăn cũng làm ngăn hoạt động.
+    // Clicking empty space in the pane also activates it; a double-click below the header goes back
+    // (not on the Settings page).
+    // Bấm vào chỗ trống của ngăn cũng làm ngăn hoạt động; nháy đúp dưới phần đầu ngăn thì lùi lại
+    // (trừ trang Cài đặt).
+    function chuot_nen(su_kien: PointerEvent, trong_ds: bool) {
+        if (su_kien.kind == PointerEventKind.down) {
+            GD.kich_hoat_ngan(root.so);
+            root.duoc_bam();
+            if (su_kien.button == PointerEventButton.left && trong_ds && root.ngan.ao != 3) {
+                GD.bam_nen(root.so, su_kien.modifiers.control || su_kien.modifiers.shift);
+            }
+        }
+        // Right-click on empty space: the folder's background context menu.
+        // Chuột phải vào chỗ trống: bảng chọn nền của thư mục.
+        if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
+            GD.menu_phai(root.so, -1);
+        }
+    }
     TouchArea {
         pointer-event(su_kien) => {
-            if (su_kien.kind == PointerEventKind.down) {
-                GD.kich_hoat_ngan(root.so);
-                root.duoc_bam();
-            }
-            // Right-click on empty space: the folder's background context menu.
-            // Chuột phải vào chỗ trống: bảng chọn nền của thư mục.
-            if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
-                GD.menu_phai(root.so, -1);
-            }
+            root.chuot_nen(su_kien, self.absolute-position.y + self.mouse-y > tieu_de.absolute-position.y + tieu_de.height);
         }
     }
 
@@ -654,6 +662,9 @@ export component NganDanhSach inherits Rectangle {
                     y: 0;
                     width: Token.rong_cot_ds;
                     height: khung_ds.height;
+                    pointer-event(su_kien) => {
+                        root.chuot_nen(su_kien, true);
+                    }
                     scroll-event(su_kien) => {
                         if (su_kien.modifiers.control) {
                             return reject;

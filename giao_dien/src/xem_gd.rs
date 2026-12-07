@@ -454,10 +454,7 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
             if ngan.hien_an() != hien_an {
                 doi[so] = true;
             }
-            // The Gallery remembers its view like a folder (default: large thumbnails, newest first, by date).
-            // Thư viện ảnh nhớ kiểu xem như một thư mục (mặc định: hình lớn, mới nhất trước, theo ngày).
-            let thu_vien = ngan.vi_tri_ao() == Some(loi::ViTriAo::ThuVienAnh);
-            if (ngan.vi_tri_ao().is_some() && !thu_vien) || ngan.dang_o_tim() || ngan.duong_dan().as_os_str().is_empty() {
+            if ngan.vi_tri_ao().is_some() || ngan.dang_o_tim() || ngan.duong_dan().as_os_str().is_empty() {
                 continue;
             }
             let khoa = xem::khoa_thu_muc(ngan.duong_dan());
@@ -474,11 +471,7 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
                     }
                 }
                 _ => {
-                    let mac_dinh = if thu_vien {
-                        XemThuMuc { kieu: kieu::LON, sap_xep: loi::SapXep { cot: loi::Cot::NgaySua, giam: true }, nhom: NhomTheo::NgaySua }
-                    } else {
-                        XemThuMuc::mac_dinh(kieu_md)
-                    };
+                    let mac_dinh = XemThuMuc::mac_dinh(kieu_md);
                     let x = voi(|tt| tt.kho.lay(ngan.duong_dan())).flatten().unwrap_or(mac_dinh);
                     ap.push((so, ngan.duong_dan().to_path_buf(), khoa, x, ngan.ma()));
                 }
@@ -625,7 +618,7 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
             let ngan = &tab.ngan[so];
             let thay = so == 0 || tab.chia_doi;
             let tim = so == 0 && hien_tim;
-            if thay && !tim && matches!(ngan.vi_tri_ao(), None | Some(loi::ViTriAo::ThuVienAnh)) && !ngan.dang_o_tim() && !crate::hinh_xem::chi_bieu_tuong() && loi::xem::co_hinh(ngan.kieu_xem()) {
+            if thay && !tim && ngan.vi_tri_ao().is_none() && !ngan.dang_o_tim() && !crate::hinh_xem::chi_bieu_tuong() && loi::xem::co_hinh(ngan.kieu_xem()) {
                 can_hinh = true;
                 rat_lon |= ngan.kieu_xem() == kieu::RAT_LON;
             }

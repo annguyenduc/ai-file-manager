@@ -230,9 +230,6 @@ msgstr "Quản lý tệp {}"
 msgid "Author: {}"
 msgstr "Tác giả: {}"
 
-msgid "Version {}"
-msgstr "Phiên bản {}"
-
 msgid "Undo"
 msgstr "Hoàn tác"
 
@@ -502,9 +499,6 @@ msgstr "Ẩn khung bên phải"
 msgid "Show side panel (preview, agent)"
 msgstr "Hiện khung bên phải (xem trước, agent)"
 
-msgid "Applies to the selected items, or to the whole open folder if nothing is selected. With preview and undo."
-msgstr "Áp lên mục đang chọn; chưa chọn thì cả thư mục đang mở. Có xem trước và hoàn tác."
-
 msgid "Conflict: {}"
 msgstr "Xung đột: {}"
 
@@ -592,9 +586,6 @@ msgstr "Chưa tìm thấy trên máy"
 msgid "Read and search. No edits, no commands."
 msgstr "Đọc, tìm. Không sửa, không chạy lệnh."
 
-msgid "Edit files in the working folder; no commands."
-msgstr "Sửa tệp trong thư mục làm việc, không chạy lệnh."
-
 msgid "All tools, including running commands. Asks for confirmation."
 msgstr "Mọi công cụ, kể cả chạy lệnh. Hỏi xác nhận."
 
@@ -606,15 +597,6 @@ msgstr "Đang xem: {}. Phiên vẫn ở thư mục trên."
 
 msgid "Switch (/cd)"
 msgstr "Chuyển (/cd)"
-
-msgid "Normalize names"
-msgstr "Chuẩn hoá tên"
-
-msgid "Sync names"
-msgstr "Đồng bộ tên"
-
-msgid "Clean up"
-msgstr "Dọn rác"
 
 msgid "Undo: {}"
 msgstr "Hoàn tác: {}"
@@ -909,9 +891,6 @@ msgstr "Gỡ khỏi Truy cập nhanh"
 msgid "+ {} selected"
 msgstr "+ {} mục đã chọn"
 
-msgid "Insert the full paths of the selected items into the prompt"
-msgstr "Chèn đường dẫn đầy đủ của các mục đang chọn vào câu lệnh"
-
 msgid "Tree"
 msgstr "Cây"
 
@@ -1046,3 +1025,93 @@ msgstr "Hiện Thư viện"
 
 msgid "Libraries (Documents, Music, Pictures, Videos) in the navigation pane; a library shows the items of all its folders together."
 msgstr "Thư viện (Tài liệu, Nhạc, Ảnh, Video) ở ngăn điều hướng; mở một thư viện là thấy các mục của mọi thư mục của nó cùng lúc."
+
+msgid "Remove from the prompt (the file is not touched)"
+msgstr "Bỏ khỏi câu lệnh (không đụng tới tệp)"
+
+msgid "Drop to attach to the conversation"
+msgstr "Thả để đính kèm vào cuộc trò chuyện"
+
+msgid "Close list"
+msgstr "Đóng danh sách"
+
+msgid "Conversations ({})"
+msgstr "Hội thoại ({})"
+
+msgid "+ New"
+msgstr "+ Mới"
+
+msgid "Brain {}: not used"
+msgstr "Bộ não {}: không dùng"
+
+msgid "Brain {}: writable next turn"
+msgstr "Bộ não {}: được ghi ở lượt tới"
+
+msgid "Brain {}: read-only"
+msgstr "Bộ não {}: chỉ đọc"
+
+msgid "Rules and knowledge of this project"
+msgstr "Quy tắc và kiến thức của dự án này"
+
+msgid "Use, read-only"
+msgstr "Dùng, chỉ đọc"
+
+msgid "Antigravity is blocked from writing to it."
+msgstr "Antigravity bị chặn ghi vào đó."
+
+msgid "Claude Code asks before every write to it."
+msgstr "Claude Code hỏi trước mỗi lần ghi vào đó."
+
+msgid "Allow writing for one turn"
+msgstr "Cho ghi một lượt"
+
+msgid "Asks for confirmation."
+msgstr "Có hỏi xác nhận."
+
+msgid "Don't use"
+msgstr "Không dùng"
+
+msgid "Starts a new conversation in the folder being viewed."
+msgstr "Mở hội thoại mới ở thư mục đang xem."
+
+msgid "No conversations in this folder yet."
+msgstr "Thư mục này chưa có hội thoại nào."
+
+msgid "Trust this folder?"
+msgstr "Tin thư mục này?"
+
+msgid "{} has a brain ({}): the agent will follow the rules written there. Only agree if you know where this folder came from."
+msgstr "{} có bộ não ({}): agent sẽ làm theo quy tắc ghi trong đó. Chỉ đồng ý khi bạn biết thư mục này từ đâu ra."
+
+msgid "Don't use it"
+msgstr "Không dùng"
+
+msgid "Trust and use"
+msgstr "Tin và dùng"
+
+msgid "Let Antigravity write to {} for one turn?"
+msgstr "Cho Antigravity ghi vào {} trong một lượt?"
+
+msgid "Antigravity can't ask before each change. Have it tell you what it will change first, then allow it. After the next turn the brain is read-only again."
+msgstr "Antigravity không hỏi được trước từng thay đổi. Hãy bảo nó nói rõ sẽ đổi gì, rồi mới cho ghi. Xong lượt tới, bộ não lại về chỉ đọc."
+
+msgid "Allow one turn"
+msgstr "Cho ghi một lượt"
+
+msgid "Antigravity's commands at this level can also write to the brain ({}); the app can't block them."
+msgstr "Lệnh của Antigravity ở mức này có thể ghi cả vào bộ não ({}); ứng dụng không chặn được."
+
+msgid "Attach the selected items to the prompt"
+msgstr "Đính kèm các mục đang chọn vào câu lệnh"
+
+msgid "What should be done with the attached items?"
+msgstr "Bạn muốn làm gì với các mục đính kèm?"
+
+msgid "Edit files without asking, outside the working folder too; no commands."
+msgstr "Sửa tệp không hỏi, cả ngoài thư mục làm việc; không chạy lệnh."
+
+msgid "Edit files; asks before risky actions."
+msgstr "Sửa tệp; hỏi trước việc rủi ro."
+
+msgid "The project's brain is read-only."
+msgstr "Bộ não của dự án đang ở chế độ chỉ đọc."

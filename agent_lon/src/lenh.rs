@@ -97,8 +97,14 @@ pub fn tro_giup(noi: Option<NoiChay>) -> String {
         }
     }
     s.push_str(::loi::ngon_ngu::tr(
-        "\nRenaming and cleanup with preview and undo: use the \"Normalize names\", \"Sync names\", \"Clean up\" buttons above the input box.",
-        "\nViệc đổi tên, dọn rác có xem trước và hoàn tác: dùng các nút \"Chuẩn hoá tên\", \"Đồng bộ tên\", \"Dọn rác\" phía trên ô nhập.",
+        "\n**Project and conversations**\n\
+         - The nearest folder holding `.agents`, `.agent`, `_agents` or `_agent` is the project root; that folder is the project's brain, read-only until you allow a write.\n\
+         - Conversations lists what both CLIs did in this folder; pick one to continue it.\n\
+         - Drop files or folders on this pane to attach them; they stay where they are.",
+        "\n**Dự án và hội thoại**\n\
+         - Thư mục gần nhất có `.agents`, `.agent`, `_agents` hoặc `_agent` là gốc dự án; thư mục đó là bộ não của dự án, chỉ đọc cho tới khi bạn cho ghi.\n\
+         - Mục Hội thoại liệt kê việc cả hai CLI đã làm ở thư mục này; chọn một cuộc để làm tiếp.\n\
+         - Thả tệp hoặc thư mục vào khung này để đính kèm; chúng vẫn ở nguyên chỗ.",
     ));
     s
 }

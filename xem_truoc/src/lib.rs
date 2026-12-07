@@ -45,7 +45,7 @@ mod wic;
 mod kiem_thu;
 
 pub use cau_hinh::CauHinh;
-pub use hinh::{Hinh, HinhXong, KetQuaHinh, MaLo, Nguon, UuTien};
+pub use hinh::{canh_vua_o, Hinh, HinhXong, KetQuaHinh, MaLo, Nguon, UuTien};
 pub use kho_xem_truoc::{KhoXemTruoc, LoiKho, ThongKeKho};
 pub use loai::{cach_tao, khoa_muc, nen_xin_hinh, CachTao};
 

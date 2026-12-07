@@ -27,7 +27,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use xem_truoc::{CauHinh, HinhXong, KetQuaHinh, KhoXemTruoc, Nguon, UuTien, CO_LON, CO_NHO};
 
@@ -40,6 +40,22 @@ const SO_UU_TIEN_CAO: usize = 64;
 /// At most this many 256 images loaded for the extra large icons grid.
 /// Lưới biểu tượng rất lớn nạp tối đa chừng này hình 256.
 const TOI_DA_256: usize = 400;
+/// Store sizes the sharp preview image is made from (the smallest one covering the box).
+/// Các cỡ kho để làm hình xem trước nét (cỡ nhỏ nhất phủ đủ ô).
+const CO_NET: [u32; 3] = [512, 1024, 2048];
+/// Number of sharp preview images kept in memory.
+/// Số hình xem trước nét giữ trong bộ nhớ.
+const GIU_NET: usize = 6;
+/// Pane being resized: make the sharp image once the width settles.
+/// Đang kéo rộng hẹp khung: chờ đứng yên mới làm hình nét.
+const CHO_O_XEM: Duration = Duration::from_millis(150);
+/// Preview box in physical pixels (read by the store's threads).
+/// Ô xem trước theo điểm thật (luồng của kho đọc).
+static O_XEM: Mutex<(u32, u32)> = Mutex::new((0, 0));
+
+fn o_xem() -> (u32, u32) {
+    O_XEM.lock().map(|o| *o).unwrap_or_default()
+}
 /// Merges results arriving close together into one redraw.
 /// Gộp các kết quả về gần nhau thành một lần vẽ lại.
 const GOP_VE: Duration = Duration::from_millis(40);
@@ -50,6 +66,9 @@ struct Ve {
     lo: u64,
     khoa: String,
     co: u32,
+    /// Box the image was fitted to (sharp preview only).
+    /// Ô mà hình được thu vừa (chỉ hình xem trước nét).
+    o: (u32, u32),
     bo_dem: Option<SharedPixelBuffer<Rgba8Pixel>>,
     /// The file type really has no image (remembered in the store).
     /// Loại tệp thật sự không có hình (đã ghi nhớ trong kho).
@@ -85,6 +104,9 @@ struct TrangThaiHinh {
     nho: HashMap<String, Image>,
     lon: HashMap<String, Image>,
     thu_tu_lon: VecDeque<String>,
+    /// Sharp preview images: (file, box they fit, image), newest last.
+    /// Hình xem trước nét: (tệp, ô nó vừa, hình), mới nhất ở cuối.
+    net: VecDeque<(String, (u32, u32), Image)>,
     /// Known to have no image (per size).
     /// Đã biết là không có hình (theo cỡ).
     khong: HashSet<(String, u32)>,
@@ -112,6 +134,7 @@ thread_local! {
     static TT: RefCell<TrangThaiHinh> = RefCell::new(TrangThaiHinh::default());
     static HEN_VE: Timer = Timer::default();
     static HEN_MO: Timer = Timer::default();
+    static HEN_O_XEM: Timer = Timer::default();
     static LUOI: Cell<bool> = const { Cell::new(false) };
     static CHI_BIEU_TUONG: Cell<bool> = const { Cell::new(false) };
     static CO_LUOI: Cell<u32> = const { Cell::new(CO_NHO) };
@@ -182,12 +205,19 @@ pub fn dong() {
 
 /// The store's callback, runs on the store's background thread: must be fast.
 /// Hàm gọi lại của kho, chạy trên luồng nền của kho: phải nhanh.
-fn tra_ve(h: HinhXong) {
+fn tra_ve(mut h: HinhXong) {
+    let mut o = (0, 0);
+    if CO_NET.contains(&h.co) {
+        o = o_xem();
+        if let KetQuaHinh::Co(hinh) = h.ket_qua {
+            h.ket_qua = hinh.vua_o(o.0, o.1).map_or(KetQuaHinh::KhongCoHinh, KetQuaHinh::Co);
+        }
+    }
     let (bo_dem, khong_co) = match &h.ket_qua {
         KetQuaHinh::Co(hinh) => (Some(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&hinh.rgba, hinh.rong, hinh.cao)), false),
         KetQuaHinh::KhongCoHinh => (None, !matches!(h.nguon, Nguon::TamLoi | Nguon::KhongTao)),
     };
-    let ve = Ve { lo: h.lo.0, khoa: khoa(&h.duong_dan), co: h.co, bo_dem, khong_co, tam_loi: h.nguon == Nguon::TamLoi };
+    let ve = Ve { lo: h.lo.0, khoa: khoa(&h.duong_dan), co: h.co, o, bo_dem, khong_co, tam_loi: h.nguon == Nguon::TamLoi };
     let _ = slint::invoke_from_event_loop(move || nhan(ve));
 }
 
@@ -209,7 +239,13 @@ fn nhan(ve: Ve) {
                     t.nho.insert(ve.khoa.clone(), anh.clone());
                     t.so_do.luoi_tao += 1;
                 }
-                if ve.co == CO_LON {
+                if CO_NET.contains(&ve.co) {
+                    t.net.retain(|(k, _, _)| *k != ve.khoa);
+                    t.net.push_back((ve.khoa.clone(), ve.o, anh));
+                    while t.net.len() > GIU_NET {
+                        t.net.pop_front();
+                    }
+                } else if ve.co == CO_LON {
                     them_lon(&mut t, ve.khoa.clone(), anh);
                 }
             }
@@ -439,9 +475,9 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
     kho.huy_truoc(lo);
     // Pending 256 images are cancelled too: request them again in the new batch.
     // Hình 256 đang chờ cũng bị huỷ theo: xin lại ở lô mới.
-    let lon_cho: Vec<String> = TT.with(|t| t.borrow().dang_xin.iter().filter(|(_, c)| *c == CO_LON).map(|(k, _)| k.clone()).collect());
-    if !lon_cho.is_empty() {
-        kho.yeu_cau(lon_cho.iter().map(PathBuf::from), CO_LON, UuTien::Cao);
+    let lon_cho: Vec<(String, u32)> = TT.with(|t| t.borrow().dang_xin.iter().filter(|(_, c)| *c == CO_LON || CO_NET.contains(c)).cloned().collect());
+    for (k, c) in lon_cho.into_iter().filter(|(_, c)| *c != co) {
+        kho.yeu_cau([PathBuf::from(k)], c, UuTien::Cao);
     }
 
     TT.with(|t| {
@@ -473,9 +509,71 @@ pub fn nap_lai_luoi() {
     goi_ve(false);
 }
 
-/// 256 image for the preview pane: (image, whether there is an image, caption).
-/// Hình 256 cho khung xem trước: (hình, có hình không, dòng chú).
-pub fn hinh_lon(thu_muc: &Path, muc: &MucTep) -> (Image, bool, String) {
+/// `GD.dat_o_xem`: the preview box changed (physical pixels).
+/// `GD.dat_o_xem`: ô xem trước đổi cỡ (điểm thật).
+pub fn dat_o_xem(rong: i32, cao: i32) {
+    let o = (rong.clamp(0, 4096) as u32, cao.clamp(0, 4096) as u32);
+    let dat = move || {
+        if o.0 < 16 || o.1 < 16 || o_xem() == o {
+            return;
+        }
+        if let Ok(mut x) = O_XEM.lock() {
+            *x = o;
+        }
+        goi_ve(false);
+    };
+    if o_xem() == (0, 0) {
+        dat();
+    } else {
+        HEN_O_XEM.with(|h| h.start(TimerMode::SingleShot, CHO_O_XEM, dat));
+    }
+}
+
+/// Image for the preview pane: (image, whether there is an image, caption, being generated). The
+/// 256 image comes first, then one made for exactly the size of the box.
+/// Hình cho khung xem trước: (hình, có hình không, dòng chú, đang tạo). Hình 256 trước, rồi tới
+/// hình làm đúng cỡ ô.
+pub fn hinh_lon(thu_muc: &Path, muc: &MucTep) -> (Image, bool, String, bool) {
+    let (hinh, co_hinh, chu) = hinh_256(thu_muc, muc);
+    if !co_hinh {
+        let dang_tao = xem_truoc::khoa_muc(thu_muc, muc).is_some_and(|(d, _, _)| TT.with(|t| t.borrow().dang_xin.contains(&(khoa(&d), CO_LON))));
+        return (hinh, false, chu, dang_tao);
+    }
+    let net = xem_truoc::khoa_muc(thu_muc, muc).and_then(|(d, _, _)| hinh_net(&d, &hinh));
+    (net.unwrap_or(hinh), true, chu, false)
+}
+
+/// The sharp image of a file; asks for it when the one at hand was made for another box.
+/// Hình nét của một tệp; hình đang có làm cho ô cỡ khác thì xin lại.
+fn hinh_net(duong: &Path, nho: &Image) -> Option<Image> {
+    let o = o_xem();
+    if o.0 == 0 {
+        return None;
+    }
+    let k = khoa(duong);
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        let co_san = t.net.iter().find(|(x, _, _)| *x == k).map(|(_, o, h)| (*o, h.clone()));
+        if co_san.as_ref().is_some_and(|(x, _)| *x == o) {
+            return co_san.map(|(_, h)| h);
+        }
+        let s = nho.size();
+        let canh = xem_truoc::canh_vua_o((s.width, s.height), o);
+        let co = CO_NET.into_iter().find(|c| *c >= canh).unwrap_or(CO_NET[CO_NET.len() - 1]);
+        let khoa_co = (k, co);
+        if !t.khong.contains(&khoa_co) && !t.tam_loi.contains(&khoa_co) && !t.dang_xin.contains(&khoa_co) {
+            if let Some(kho) = t.kho.clone() {
+                kho.yeu_cau([duong], co, UuTien::Cao);
+                t.dang_xin.insert(khoa_co);
+            }
+        }
+        co_san.map(|(_, h)| h)
+    })
+}
+
+/// 256 image of a file: (image, whether there is an image, caption).
+/// Hình 256 của một tệp: (hình, có hình không, dòng chú).
+fn hinh_256(thu_muc: &Path, muc: &MucTep) -> (Image, bool, String) {
     if muc.la_thu_muc {
         return (Image::default(), false, loi::ngon_ngu::tr("Folder", "Thư mục").into());
     }

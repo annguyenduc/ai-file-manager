@@ -54,6 +54,25 @@ export struct KhoiGD {
     // Permission request: the chosen answer; empty means still waiting.
     // Xin phép: câu trả lời đã chọn; trống là còn chờ.
     tra_loi: string,
+    // Denied: a write to the brain (the level is not the reason).
+    // Từ chối: lần ghi vào bộ não (không phải do mức quyền).
+    nao: bool,
+}
+
+// One past conversation; `phu`: time and CLI.
+// Một hội thoại cũ; `phu`: thời điểm và CLI.
+export struct HoiThoaiGD {
+    ten: string,
+    phu: string,
+    dang_mo: bool,
+}
+
+// One attached file or folder.
+// Một tệp hay thư mục đính kèm.
+export struct TepGD {
+    ten: string,
+    duong_dan: string,
+    thu_muc: bool,
 }
 
 export global AG {
@@ -85,6 +104,25 @@ export global AG {
     // Waiting for confirmation to enable Full access.
     // Đang chờ xác nhận bật Toàn quyền.
     in property <bool> hoi_toan_quyen;
+    // Brain of the session folder (".agents"...; empty: none). kieu_nao: 0 not used, 1 read-only,
+    // 2 may be written in the next turn, 3 not asked yet.
+    // Bộ não của thư mục phiên (".agents"...; trống: không có). kieu_nao: 0 không dùng, 1 chỉ đọc,
+    // 2 được ghi ở lượt tới, 3 chưa hỏi.
+    in property <string> nao;
+    in property <int> kieu_nao;
+    // Cards waiting for an answer: trust this folder; let Antigravity write to the brain. nhac_nao:
+    // the Full access card also says Antigravity's commands can reach the brain.
+    // Thẻ chờ trả lời: tin thư mục này; cho Antigravity ghi vào bộ não. nhac_nao: thẻ Toàn quyền nói
+    // thêm rằng lệnh của Antigravity có thể chạm vào bộ não.
+    in property <bool> hoi_tin;
+    in property <bool> hoi_ghi_nao;
+    in property <bool> nhac_nao;
+    // Past conversations of the session folder; the list replaces the transcript while open.
+    // Hội thoại cũ của thư mục phiên; danh sách thay chỗ bản ghi khi đang mở.
+    in property <[HoiThoaiGD]> hoi_thoai;
+    in property <int> so_hoi_thoai;
+    in-out property <bool> mo_ds_hoi_thoai;
+    in property <[TepGD]> dinh_kem;
     // Incremented on every new block / new text (to auto-scroll to the bottom).
     // Tăng mỗi khi có khối mới / chữ mới (để tự cuộn xuống cuối).
     in property <int> nhip;
@@ -136,6 +174,14 @@ export global AG {
     // Moves the session to the folder being viewed.
     // Chuyển phiên sang thư mục đang xem.
     callback chuyen_thu_muc();
+    callback tra_loi_tin(bool);
+    // 0 don't use the brain, 1 use it read-only, 2 let Antigravity write in the next turn (asks first).
+    // 0 không dùng bộ não, 1 dùng chỉ đọc, 2 cho Antigravity ghi ở lượt tới (hỏi lại).
+    callback dat_nao(int);
+    callback xac_nhan_ghi_nao(bool);
+    callback tai_hoi_thoai();
+    callback mo_hoi_thoai(int);
+    callback bo_dinh_kem(int);
     // Pre-opens the process (on clicking the input box) so the first turn is faster.
     // Mở sẵn tiến trình (bấm vào ô nhập) để lượt đầu nhanh hơn.
     callback mo_san_phien();

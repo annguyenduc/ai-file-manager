@@ -48,9 +48,6 @@ pub enum BieuTuongLoiTat {
     /// The OneDrive folder.
     /// Thư mục OneDrive.
     OneDrive = 12,
-    /// Gallery.
-    /// Thư viện ảnh.
-    ThuVienAnh = 13,
     /// Network.
     /// Mạng.
     Mang = 14,
@@ -72,14 +69,14 @@ pub enum NhomLoiTat {
     /// Drives, indented under "This PC".
     /// Các ổ đĩa, thụt vào dưới "Máy này".
     ODia = 2,
-    /// The six Windows known folders.
-    /// Sáu thư mục quen của Windows.
+    /// The six Windows known folders and the Recycle Bin.
+    /// Sáu thư mục quen của Windows và Thùng rác.
     QuenThuoc = 3,
     /// The "This PC" item.
     /// Mục "Máy này".
     MayNay = 4,
-    /// Last group, after the drives (Recycle Bin), with a separator before it.
-    /// Nhóm cuối, sau các ổ đĩa (Thùng rác), có vạch ngăn phía trước.
+    /// Last group, after the drives (Libraries, Network), with a separator before it.
+    /// Nhóm cuối, sau các ổ đĩa (Thư viện, Mạng), có vạch ngăn phía trước.
     Cuoi = 5,
 }
 
@@ -159,9 +156,39 @@ pub fn thu_muc_quen_thuoc() -> Vec<LoiTat> {
         .collect()
 }
 
-/// The fixed shortcuts of the navigation pane: Home, the six known folders, This
+/// Key of a shortcut in the saved order.
+/// Khoá của một lối tắt trong thứ tự đã lưu.
+pub fn khoa_loi_tat(duong: &Path) -> String {
+    duong.to_string_lossy().trim_end_matches('\\').to_lowercase()
+}
+
+/// Inserts into `ra` every element of `goc` it lacks, each right after the one preceding it in `goc`.
+/// Chèn vào `ra` mọi phần tử của `goc` còn thiếu, mỗi phần tử đứng ngay sau phần tử liền trước nó trong `goc`.
+pub fn chen_thieu<T: PartialEq + Clone>(ra: &mut Vec<T>, goc: &[T]) {
+    for (i, x) in goc.iter().enumerate() {
+        if !ra.contains(x) {
+            let cho = if i == 0 { 0 } else { ra.iter().position(|y| *y == goc[i - 1]).map_or(0, |p| p + 1) };
+            ra.insert(cho, x.clone());
+        }
+    }
+}
+
+/// Applies the order the user dragged (`thu_tu`, keys of [`khoa_loi_tat`]). An item missing from it
+/// (just pinned) goes right after the item that precedes it by default.
+/// Áp thứ tự người dùng đã kéo (`thu_tu`, khoá của [`khoa_loi_tat`]). Mục chưa có trong đó (vừa
+/// ghim) đứng ngay sau mục liền trước nó theo mặc định.
+pub fn xep_loi_tat(ds: Vec<LoiTat>, thu_tu: &[String]) -> Vec<LoiTat> {
+    let khoa: Vec<String> = ds.iter().map(|l| khoa_loi_tat(&l.duong_dan)).collect();
+    let mut ra: Vec<String> = thu_tu.iter().filter(|k| khoa.contains(k)).cloned().collect();
+    chen_thieu(&mut ra, &khoa);
+    let mut ds: Vec<(String, LoiTat)> = khoa.into_iter().zip(ds).collect();
+    ds.sort_by_key(|(k, _)| ra.iter().position(|x| x == k));
+    ds.into_iter().map(|(_, l)| l).collect()
+}
+
+/// The fixed shortcuts of the navigation pane: Home, the six known folders, the Recycle Bin, This
 /// PC. Pinned folders (Quick access) and drives are inserted by the UI.
-/// Các lối tắt cố định của ngăn điều hướng: Trang chủ, sáu thư mục quen, Máy
+/// Các lối tắt cố định của ngăn điều hướng: Trang chủ, sáu thư mục quen, Thùng rác, Máy
 /// này. Thư mục ghim (Truy cập nhanh) và ổ đĩa do giao diện chèn thêm.
 pub fn loi_tat() -> Vec<LoiTat> {
     let mut ds = vec![LoiTat {
@@ -170,13 +197,13 @@ pub fn loi_tat() -> Vec<LoiTat> {
         bieu_tuong: BieuTuongLoiTat::Nha,
         nhom: NhomLoiTat::Dau,
     }];
-    ds.push(LoiTat { ten: ViTriAo::ThuVienAnh.ten().to_string(), duong_dan: ViTriAo::ThuVienAnh.duong(), bieu_tuong: BieuTuongLoiTat::ThuVienAnh, nhom: NhomLoiTat::Dau });
     // OneDrive right under Home, like File Explorer 11 (only when signed in: the folder exists).
     // OneDrive ngay dưới Trang chủ, như File Explorer 11 (chỉ khi đã đăng nhập: thư mục có thật).
     if let Some(od) = thu_muc_onedrive() {
         ds.push(LoiTat { ten: "OneDrive".to_string(), duong_dan: od, bieu_tuong: BieuTuongLoiTat::OneDrive, nhom: NhomLoiTat::Dau });
     }
     ds.extend(thu_muc_quen_thuoc());
+    ds.push(LoiTat { ten: ViTriAo::ThungRac.ten().to_string(), duong_dan: ViTriAo::ThungRac.duong(), bieu_tuong: BieuTuongLoiTat::ThungRac, nhom: NhomLoiTat::QuenThuoc });
     ds.push(LoiTat {
         ten: ViTriAo::MayNay.ten().to_string(),
         duong_dan: ViTriAo::MayNay.duong(),
@@ -186,15 +213,13 @@ pub fn loi_tat() -> Vec<LoiTat> {
     ds
 }
 
-/// Shortcuts after the drives: Libraries (when shown, like File Explorer's "Show libraries"),
-/// Network, then the Recycle Bin.
-/// Lối tắt sau các ổ đĩa: Thư viện (khi bật, như "Show libraries" của File Explorer), Mạng, rồi
-/// Thùng rác.
+/// Shortcuts after the drives: Libraries (when shown, like File Explorer's "Show libraries"), then
+/// Network.
+/// Lối tắt sau các ổ đĩa: Thư viện (khi bật, như "Show libraries" của File Explorer), rồi Mạng.
 pub fn loi_tat_cuoi(hien_thu_vien: bool) -> Vec<LoiTat> {
     let thu_vien = LoiTat { ten: ViTriAo::ThuVien.ten().to_string(), duong_dan: ViTriAo::ThuVien.duong(), bieu_tuong: BieuTuongLoiTat::ThuVien, nhom: NhomLoiTat::Cuoi };
     hien_thu_vien.then_some(thu_vien).into_iter().chain([
         LoiTat { ten: ViTriAo::Mang.ten().to_string(), duong_dan: ViTriAo::Mang.duong(), bieu_tuong: BieuTuongLoiTat::Mang, nhom: NhomLoiTat::Cuoi },
-        LoiTat { ten: ViTriAo::ThungRac.ten().to_string(), duong_dan: ViTriAo::ThungRac.duong(), bieu_tuong: BieuTuongLoiTat::ThungRac, nhom: NhomLoiTat::Cuoi },
     ])
     .collect()
 }
@@ -340,11 +365,29 @@ mod kiem_thu {
         assert_eq!(crate::vi_tri_ao::cua(&lt[0].duong_dan), Some(ViTriAo::TrangChu));
         let cuoi = lt.last().unwrap();
         assert_eq!(crate::vi_tri_ao::cua(&cuoi.duong_dan), Some(ViTriAo::MayNay));
-        // Gallery, then OneDrive when signed in (first group), then the known folders.
-        // Thư viện ảnh, rồi OneDrive khi đã đăng nhập (nhóm đầu), rồi các thư mục quen thuộc.
-        assert_eq!(crate::vi_tri_ao::cua(&lt[1].duong_dan), Some(ViTriAo::ThuVienAnh));
+        // OneDrive when signed in (first group), then the known folders and the Recycle Bin.
+        // OneDrive khi đã đăng nhập (nhóm đầu), rồi các thư mục quen thuộc và Thùng rác.
         let dau = lt.iter().take_while(|l| l.nhom == NhomLoiTat::Dau).count();
-        assert!(dau == 2 || (dau == 3 && thu_muc_onedrive().is_some()));
-        assert!(lt[dau..lt.len() - 1].iter().all(|l| l.duong_dan.is_dir() && l.nhom == NhomLoiTat::QuenThuoc));
+        assert!(dau == 1 || (dau == 2 && thu_muc_onedrive().is_some()));
+        let quen = &lt[dau..lt.len() - 1];
+        assert!(quen.iter().all(|l| l.nhom == NhomLoiTat::QuenThuoc));
+        let (rac, thu_muc) = quen.split_last().unwrap();
+        assert!(thu_muc.iter().all(|l| l.duong_dan.is_dir()));
+        assert_eq!(crate::vi_tri_ao::cua(&rac.duong_dan), Some(ViTriAo::ThungRac));
+        assert!(loi_tat_cuoi(true).iter().all(|l| crate::vi_tri_ao::cua(&l.duong_dan) != Some(ViTriAo::ThungRac)));
+    }
+
+    #[test]
+    fn thu_tu_tu_xep() {
+        let muc = |t: &str| LoiTat { ten: t.into(), duong_dan: PathBuf::from(format!(r"X:\{t}")), bieu_tuong: BieuTuongLoiTat::ThuMuc, nhom: NhomLoiTat::QuenThuoc };
+        let ds = || ["a", "b", "c", "d"].map(muc).to_vec();
+        let ten = |v: Vec<LoiTat>| v.into_iter().map(|l| l.ten).collect::<String>();
+        let tt = |s: &str| s.chars().map(|c| format!(r"x:\{c}")).collect::<Vec<_>>();
+        assert_eq!(ten(xep_loi_tat(ds(), &[])), "abcd");
+        assert_eq!(ten(xep_loi_tat(ds(), &tt("dcba"))), "dcba");
+        // "b" is new (just pinned): right after its default neighbour "a". "z" is gone.
+        // "b" là mục mới (vừa ghim): đứng ngay sau mục liền trước mặc định "a". "z" không còn.
+        assert_eq!(ten(xep_loi_tat(ds(), &tt("dzac"))), "dabc");
+        assert_eq!(ten(xep_loi_tat(ds(), &tt("cdb"))), "acdb");
     }
 }

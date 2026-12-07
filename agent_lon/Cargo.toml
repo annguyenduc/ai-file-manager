@@ -15,6 +15,9 @@ serde_json = "1"
 # UI language of Agent panel texts (English / Vietnamese).
 # Ngôn ngữ giao diện cho chữ của khung Agent (tiếng Anh / tiếng Việt).
 loi = { path = "../loi" }
+# Reads Antigravity's conversation list (SQLite, read-only); same version as `xem_truoc`.
+# Đọc danh sách hội thoại của Antigravity (SQLite, chỉ đọc); cùng phiên bản với `xem_truoc`.
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [dependencies.windows-sys]
 workspace = true

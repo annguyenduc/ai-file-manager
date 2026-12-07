@@ -87,10 +87,11 @@ pub enum LenhApp {
     SaoChepDiaChiChu,
     SuaDiaChi,
     XoaLichSuDiaChi,
+    ThuTuMacDinh,
 }
 
 impl LenhApp {
-    const TAT_CA: [LenhApp; 14] = [
+    const TAT_CA: [LenhApp; 15] = [
         LenhApp::MoTabMoi,
         LenhApp::MoNganKia,
         LenhApp::MoViTri,
@@ -105,6 +106,7 @@ impl LenhApp {
         LenhApp::SaoChepDiaChiChu,
         LenhApp::SuaDiaChi,
         LenhApp::XoaLichSuDiaChi,
+        LenhApp::ThuTuMacDinh,
     ];
 
     pub fn id(self) -> u32 {
@@ -139,6 +141,7 @@ impl LenhApp {
             LenhApp::SaoChepDiaChiChu => loi::ngon_ngu::tr("Copy address as &text", "Sao chép địa chỉ dạng &chữ"),
             LenhApp::SuaDiaChi => loi::ngon_ngu::tr("&Edit address", "Sử&a địa chỉ"),
             LenhApp::XoaLichSuDiaChi => loi::ngon_ngu::tr("&Delete history", "&Xoá lịch sử"),
+            LenhApp::ThuTuMacDinh => loi::ngon_ngu::tr("Reset Quick access &order", "Đưa Truy cập nhanh về thứ tự &mặc định"),
         }
     }
 
@@ -159,6 +162,7 @@ impl LenhApp {
             LenhApp::SaoChepDiaChiChu => "\u{E71B}", // Link (lien_ket)
             LenhApp::SuaDiaChi => "\u{E70F}",        // Edit (doi_ten)
             LenhApp::XoaLichSuDiaChi => "\u{E74D}",  // Delete (xoa)
+            LenhApp::ThuTuMacDinh => "\u{E7A7}",     // Undo (hoan_tac)
         }
     }
 }
@@ -400,6 +404,9 @@ pub fn cac_lenh_app(kieu: &KieuMenu) -> Vec<LenhApp> {
             }
             if !m.cac.is_empty() {
                 ds.push(LenhApp::SaoChepDuongDan);
+            }
+            if m.noi == NoiBam::DieuHuong && !crate::cai_dat::thu_tu_loi_tat().is_empty() {
+                ds.push(LenhApp::ThuTuMacDinh);
             }
             ds
         }
@@ -1329,6 +1336,10 @@ pub(crate) fn lam_app(bo: &BoDieuKhien, lenh: LenhApp, kieu: &KieuMenu) {
                 let dh = ui.global::<crate::DH>();
                 dh.set_dem_dia_chi(dh.get_dem_dia_chi().wrapping_add(1));
             }
+        }
+        (LenhApp::ThuTuMacDinh, _) => {
+            crate::cai_dat::luu_thu_tu_loi_tat(&[]);
+            bo.dung_lai_loi_tat();
         }
         (LenhApp::XoaLichSuDiaChi, KieuMenu::DiaChi { .. }) => {
             crate::dia_chi::xoa_da_go();

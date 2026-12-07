@@ -139,6 +139,67 @@ pub fn hien_thu_vien() -> bool {
     HIEN_THU_VIEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Order of the Quick access group in runs without a data folder (self-test).
+/// Thứ tự cụm Truy cập nhanh ở lần chạy không có thư mục dữ liệu (tự thử).
+static THU_TU_TAM: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Order the user dragged for the Quick access group (`he_thong::khoa_loi_tat` keys); empty: default.
+/// Thứ tự người dùng đã kéo cho cụm Truy cập nhanh (khoá `he_thong::khoa_loi_tat`); rỗng: mặc định.
+pub fn thu_tu_loi_tat() -> Vec<String> {
+    let chu = match du_lieu::thu_muc() {
+        Some(_) => du_lieu::doc_cai_dat("thu_tu_truy_cap_nhanh").unwrap_or_default(),
+        None => THU_TU_TAM.lock().map(|t| t.clone()).unwrap_or_default(),
+    };
+    // "|" cannot appear in a path.
+    // "|" không thể có trong đường dẫn.
+    chu.split('|').filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+pub fn luu_thu_tu_loi_tat(thu_tu: &[String]) {
+    let chu = thu_tu.join("|");
+    ghi("thu_tu_truy_cap_nhanh", &chu);
+    if let Ok(mut t) = THU_TU_TAM.lock() {
+        *t = chu;
+    }
+}
+
+/// Answers to "Trust this folder?" in runs without a data folder (self-test).
+/// Câu trả lời "Tin thư mục này?" ở lần chạy không có thư mục dữ liệu (tự thử).
+static TIN_TAM: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+
+fn ds_nao(tin: bool) -> Vec<String> {
+    let chu = du_lieu::doc_cai_dat(if tin { "nao_tin" } else { "nao_khong_dung" }).unwrap_or_default();
+    chu.split('|').filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+/// The user's answer for the brain of project `goc`; `None`: not asked yet.
+/// Câu trả lời của người dùng cho bộ não của dự án `goc`; `None`: chưa hỏi.
+pub fn tin_nao(goc: &std::path::Path) -> Option<bool> {
+    let k = goc.to_string_lossy().to_lowercase();
+    if du_lieu::thu_muc().is_none() {
+        return TIN_TAM.lock().ok()?.iter().rev().find(|(g, _)| *g == k).map(|(_, t)| *t);
+    }
+    [true, false].into_iter().find(|t| ds_nao(*t).contains(&k))
+}
+
+pub fn luu_tin_nao(goc: &std::path::Path, tin: bool) {
+    let k = goc.to_string_lossy().to_lowercase();
+    if du_lieu::thu_muc().is_none() {
+        if let Ok(mut t) = TIN_TAM.lock() {
+            t.push((k, tin));
+        }
+        return;
+    }
+    for t in [true, false] {
+        let mut ds = ds_nao(t);
+        ds.retain(|g| *g != k);
+        if t == tin {
+            ds.push(k.clone());
+        }
+        ghi(if t { "nao_tin" } else { "nao_khong_dung" }, &ds.join("|"));
+    }
+}
+
 impl Default for CaiDat {
     fn default() -> Self {
         CaiDat {

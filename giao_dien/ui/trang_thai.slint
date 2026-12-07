@@ -134,9 +134,9 @@ export struct OTimGD {
 export struct TabGD {
     tieu_de: string,
     // Page of the active pane, for the tab icon: 0 folder, 1 Home, 2 This PC, 3 Settings,
-    // 4 Recycle Bin, 5 Gallery, 6 Network, 7 Libraries.
+    // 4 Recycle Bin, 6 Network, 7 Libraries.
     // Trang của ngăn hoạt động, cho biểu tượng tab: 0 thư mục, 1 Trang chủ, 2 Máy này, 3 Cài đặt,
-    // 4 Thùng rác, 5 Thư viện ảnh, 6 Mạng, 7 Thư viện.
+    // 4 Thùng rác, 6 Mạng, 7 Thư viện.
     ao: int,
 }
 
@@ -242,8 +242,8 @@ export struct NganGD {
     // Showing search results within the folder and subfolders (has a Location column, renamable).
     // Đang hiện kết quả tìm trong thư mục và thư mục con (có cột Vị trí, đổi tên được).
     tim_tm: bool,
-    // Virtual page: 0 normal folder, 1 Home, 2 This PC, 3 Settings, 4 Recycle Bin, 5 Gallery, 6 Network, 7 Libraries.
-    // Trang ảo: 0 thư mục thường, 1 Trang chủ, 2 Máy này, 3 Cài đặt, 4 Thùng rác, 5 Thư viện ảnh, 6 Mạng, 7 Thư viện.
+    // Virtual page: 0 normal folder, 1 Home, 2 This PC, 3 Settings, 4 Recycle Bin, 6 Network, 7 Libraries.
+    // Trang ảo: 0 thư mục thường, 1 Trang chủ, 2 Máy này, 3 Cài đặt, 4 Thùng rác, 6 Mạng, 7 Thư viện.
     ao: int,
     // A network computer (`\\name`, its shared folders) or a library (its folders merged):
     // nothing can be created there.
@@ -295,6 +295,9 @@ export struct XemTruocGD {
     // Caption under the image: generating, no image...
     // Dòng chú dưới hình: đang tạo, không có hình...
     chu_hinh: string,
+    // The image is being generated: the box keeps the height of the previous image.
+    // Hình đang tạo: ô giữ chiều cao của hình trước.
+    dang_tao: bool,
     // When nothing is selected: name of the open folder and item count.
     // Khi chưa chọn: tên thư mục đang mở và số mục.
     thu_muc: string,
@@ -350,6 +353,7 @@ export global GD {
     // ----- Adaptive layout (ui/cua_so.slint keeps rong_cua_so up to date) -----
     // ----- Bố cục thích ứng (ui/cua_so.slint cập nhật rong_cua_so) -----
     in-out property <length> rong_cua_so: Token.rong_cua_so;
+    in-out property <length> cao_cua_so: Token.cao_cua_so;
     out property <bool> hep: rong_cua_so < Token.diem_hep;
     out property <bool> rat_hep: rong_cua_so < Token.diem_rat_hep;
     // Widths dragged by the user (saved to cai_dat.txt by luu_bo_cuc).
@@ -580,13 +584,16 @@ export global GD {
     in property <[MucMoiGD]> loai_moi;
     callback tao_moi_loai(int);
     // Drag and drop (src/keo_tha.rs): Rust sets 1 (row, shortcut, tab) or 2 (whole pane) while probing
-    // the pointer position; the probe area reports back via keo_qua(kind 0 row / 1 shortcut / 2 tab / 3 pane, pane or
+    // the pointer position; the probe area reports back via keo_qua(kind 0 row / 1 shortcut / 2 tab / 3 pane / 4 chat, pane or
     // tab position, row, path).
     // Kéo thả (src/keo_tha.rs): Rust đặt 1 (hàng, lối tắt, tab) hoặc 2 (cả ngăn) trong lúc dò
-    // chỗ con trỏ; vùng dò báo về bằng keo_qua(loại 0 hàng / 1 lối tắt / 2 tab / 3 ngăn, ngăn hay
+    // chỗ con trỏ; vùng dò báo về bằng keo_qua(loại 0 hàng / 1 lối tắt / 2 tab / 3 ngăn / 4 khung chat, ngăn hay
     // vị trí tab, hàng, đường dẫn).
     in property <int> keo_do;
     callback keo_qua(int, int, int, string);
+    // Files are being dragged over the agent chat (dropping attaches them).
+    // Đang kéo tệp trên khung chat (thả ra là đính kèm).
+    in property <bool> keo_vao_chat;
 
     // ----- Settings (gear button at the right end of the command bar) -----
     // ----- Cài đặt (nút bánh răng ở góc phải thanh lệnh) -----
@@ -702,6 +709,9 @@ export global GD {
     callback mo_chon();
     callback doi_chon(int);
     callback kich_hoat_ngan(int);
+    // Left press on empty space of a pane (with Ctrl / Shift?): a double-click goes back.
+    // Nhấn chuột trái vào chỗ trống của ngăn (có kèm Ctrl / Shift?): nháy đúp thì lùi lại.
+    callback bam_nen(int, bool);
     callback len_ngan(int);
     callback bat_tat_chia_doi();
     callback doi_cho_hai_ngan();
@@ -829,5 +839,15 @@ export global GD {
     // Right-click on a navigation pane shortcut (path), on a tab (position).
     // Chuột phải trên lối tắt của ngăn điều hướng (đường dẫn), trên tab (vị trí).
     callback menu_loi_tat(string);
+    // Quick access group in `loi_tat`: first and last row (-1: none); dragging a row inside it calls
+    // xep_loi_tat(row, new row).
+    // Cụm Truy cập nhanh trong `loi_tat`: hàng đầu và hàng cuối (-1: không có); kéo một hàng trong đó
+    // thì gọi xep_loi_tat(hàng, hàng mới).
+    in property <int> loi_tat_dau: -1;
+    in property <int> loi_tat_cuoi: -1;
+    callback xep_loi_tat(int, int);
+    // Largest preview image box, in physical pixels (width, height).
+    // Ô hình xem trước lớn nhất, theo điểm thật (rộng, cao).
+    callback dat_o_xem(int, int);
     callback menu_tab(int);
 }

@@ -1011,7 +1011,7 @@ pub fn xem_truoc() -> Option<XemTruocGD> {
         let kq = t.ket_qua.get(t.chon?)?;
         let muc = &kq.muc;
         let thu_muc = kq.duong_dan.parent().unwrap_or(&kq.duong_dan);
-        let (hinh, co_hinh, chu_hinh) = hinh_xem::hinh_lon(thu_muc, muc);
+        let (hinh, co_hinh, chu_hinh, dang_tao) = hinh_xem::hinh_lon(thu_muc, muc);
         Some(XemTruocGD {
             co_chon: true,
             ten: muc.ten.as_str().into(),
@@ -1022,6 +1022,7 @@ pub fn xem_truoc() -> Option<XemTruocGD> {
             hinh,
             co_hinh,
             chu_hinh: chu_hinh.into(),
+            dang_tao,
             ..Default::default()
         })
     })

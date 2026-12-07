@@ -382,6 +382,15 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
         // Answers the pending permission prompt: 0 deny, 1 allow, 2 allow for the whole session.
         // Trả lời câu hỏi xin phép đang chờ: 0 từ chối, 1 cho phép, 2 cho phép cả phiên.
         "agent-tra-loi" => crate::agent_gd::tra_loi_dang_cho(so),
+        // Agent pane: trust card, brain menu (0..2), brain write card, conversation list, attachments ("a|b").
+        // Khung Agent: thẻ tin thư mục, bảng chọn bộ não (0..2), thẻ cho ghi, danh sách hội thoại, đính kèm ("a|b").
+        "agent-tin" => ui.global::<crate::AG>().invoke_tra_loi_tin(so == 1),
+        "agent-nao" => ui.global::<crate::AG>().invoke_dat_nao(so),
+        "agent-ghi-nao" => ui.global::<crate::AG>().invoke_xac_nhan_ghi_nao(so == 1),
+        "agent-ds" => ui.global::<crate::AG>().set_mo_ds_hoi_thoai(so == 1),
+        "agent-hoi-thoai" => crate::agent_gd::mo_hoi_thoai(so),
+        "agent-dinh-kem" => crate::agent_gd::dinh_kem(gia_tri.split('|').map(Into::into).collect()),
+        "agent-bo-kem" => ui.global::<crate::AG>().invoke_bo_dinh_kem(so),
         "agent-dung" => gd.invoke_dung_agent(),
         "agent-thu-lai" => gd.invoke_thu_lai_agent(),
         "bo-buoc" => gd.invoke_bo_buoc(so),
@@ -563,6 +572,16 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
             [x, y] => eprintln!("do-vung {x},{y}: {:?}", crate::lenh_tep::keo_tha::thu_do_vung(ui, x, y)),
             _ => eprintln!("Toạ độ phải có dạng x,y"),
         },
+        // "re-tep:x,y|path|path" drags files over a point, "tha-tep:…" also drops them.
+        // "re-tep:x,y|đường dẫn|đường dẫn" rê tệp trên một điểm, "tha-tep:…" thì thả luôn.
+        "re-tep" | "tha-tep" => {
+            let (diem, ds) = gia_tri.split_once('|').unwrap_or((gia_tri, ""));
+            let ds: Vec<std::path::PathBuf> = ds.split('|').map(|s| s.replace('/', "\\").into()).collect();
+            match toa_do(diem)[..] {
+                [x, y] => println!("[{ten}] {:?}", crate::lenh_tep::keo_tha::thu_tha(ui, x, y, &ds, ten == "tha-tep")),
+                _ => eprintln!("Toạ độ phải có dạng x,y"),
+            }
+        }
         "dh" => in_dieu_huong(ui, bo, gia_tri),
         "nhay-dup" => bam_chuot(ui, gia_tri, 2),
         "go" => go_chu(ui, gia_tri),

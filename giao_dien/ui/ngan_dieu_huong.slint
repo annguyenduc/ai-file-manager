@@ -1,10 +1,10 @@
 // Left pane (default 220 wide, resizable, collapsible to icons), ordered like File Explorer: Home; separator; folders
-// pinned to Quick access and six known folders (Desktop, Downloads, Documents,
-// Pictures, Music, Videos); separator; This PC with the drives indented below it (with a thin
+// pinned to Quick access, six known folders (Desktop, Downloads, Documents,
+// Pictures, Music, Videos) and the Recycle Bin, reordered by dragging; separator; This PC with the drives indented below it (with a thin
 // capacity bar under the name). No group headers. Items 36 tall, radius 10.
 // Ngăn trái rộng 220, thứ tự như File Explorer: Trang chủ; vạch ngăn; thư mục
-// đã ghim ở Truy cập nhanh và sáu thư mục quen (Màn hình nền, Tải về, Tài liệu,
-// Ảnh, Nhạc, Video); vạch ngăn; Máy này và các ổ đĩa thụt vào dưới nó (kèm thanh
+// đã ghim ở Truy cập nhanh, sáu thư mục quen (Màn hình nền, Tải về, Tài liệu,
+// Ảnh, Nhạc, Video) và Thùng rác, kéo để đổi thứ tự; vạch ngăn; Máy này và các ổ đĩa thụt vào dưới nó (kèm thanh
 // dung lượng mảnh dưới tên). Không có tiêu đề nhóm. Mục cao 36, bo 10.
 
 import { Token } from "token.slint";
@@ -25,11 +25,19 @@ component MucDieuHuong inherits Rectangle {
     // Collapsed pane: icon only, the name goes into the tooltip.
     // Ngăn thu gọn: chỉ biểu tượng, tên chuyển vào tooltip.
     in property <bool> gon;
+    // Row of the Quick access group: can be dragged up / down (`keo` reports the offset, `tha` the release).
+    // Hàng của cụm Truy cập nhanh: kéo lên / xuống được (`keo` báo độ lệch, `tha` báo nhả chuột).
+    in property <bool> keo_duoc;
+    callback keo(length);
+    callback tha(bool);
+    property <bool> nhan_trai;
+    property <bool> da_keo;
+    property <length> goc_y;
     property <string> loi_goi_y: !gon ? muc.mo_ta : muc.mo_ta == "" ? muc.ten : muc.ten + " · " + muc.mo_ta;
     callback bam();
     height: Token.cao_o;
     border-radius: Token.bo_nut;
-    background: !dang_o && vung.has-hover ? Token.ro : Token.trong;
+    background: root.nhan_trai && root.da_keo ? Token.mat_2 : !dang_o && vung.has-hover ? Token.ro : Token.trong;
     accessible-role: button;
     accessible-label: muc.ten;
     if root.dang_o: NenChon { }
@@ -84,11 +92,33 @@ component MucDieuHuong inherits Rectangle {
 
     vung := TouchArea {
         clicked => {
-            root.bam();
+            if (!root.da_keo) {
+                root.bam();
+            }
+        }
+        moved => {
+            if (root.nhan_trai && root.keo_duoc) {
+                let lech = self.absolute-position.y + self.mouse-y - root.goc_y;
+                if (root.da_keo || abs(lech) > Token.k2) {
+                    root.da_keo = true;
+                    root.keo(lech);
+                }
+            }
         }
         // Right mouse release: Windows context menu for this folder / drive (src/menu_phai.rs).
         // Nhả chuột phải: bảng chọn của Windows cho thư mục / ổ đĩa này (src/menu_phai.rs).
         pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                root.nhan_trai = true;
+                root.da_keo = false;
+                root.goc_y = self.absolute-position.y + self.mouse-y;
+            }
+            if (root.nhan_trai && (su_kien.kind == PointerEventKind.cancel || (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.left))) {
+                root.nhan_trai = false;
+                if (root.da_keo) {
+                    root.tha(su_kien.kind == PointerEventKind.up);
+                }
+            }
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 GD.menu_loi_tat(root.muc.duong_dan);
             }
@@ -416,7 +446,16 @@ export component NganDieuHuong inherits Rectangle {
         y: root.cao_dau;
         height: parent.height - root.cao_dau;
     }
+    // Quick access row being dragged (-1: none), its offset and the row it would land on.
+    // Hàng Truy cập nhanh đang kéo (-1: không có), độ lệch của nó và hàng nó sẽ rơi vào.
+    property <int> keo_hang: -1;
+    property <length> keo_lech;
+    property <length> buoc_hang: Token.cao_o + Token.khe;
+    property <int> keo_den: clamp(root.keo_hang + round(root.keo_lech / root.buoc_hang), GD.loi_tat_dau, GD.loi_tat_cuoi);
     if !root.che_do_cay: Flickable {
+        // Wheel only: dragging a row reorders it.
+        // Chỉ con lăn: kéo một hàng là đổi thứ tự.
+        interactive: false;
         y: root.cao_dau;
         height: parent.height - root.cao_dau;
         content-height: noi_dung.preferred-height;
@@ -428,12 +467,32 @@ export component NganDieuHuong inherits Rectangle {
                 // Separator after Home and before This PC.
                 // Vạch ngăn sau Trang chủ và trước Máy này.
                 if i > 0 && (loi_tat.nhom == 4 || loi_tat.nhom == 5 || ((loi_tat.nhom == 1 || loi_tat.nhom == 3) && GD.loi_tat[i - 1].nhom == 0)): VachNgang { }
-                MucDieuHuong {
-                    gon: root.gon;
-                    muc: loi_tat;
-                    dang_o: loi_tat.duong_dan == root.dang_o;
-                    bam => {
-                        GD.mo_loi_tat(loi_tat.duong_dan);
+                Rectangle {
+                    height: Token.cao_o;
+                    MucDieuHuong {
+                        // The dragged row follows the mouse, the rows it passes make room.
+                        // Hàng đang kéo đi theo chuột, các hàng nó đi qua nhường chỗ.
+                        y: root.keo_hang < 0 ? 0px : i == root.keo_hang ? clamp(root.keo_lech, (GD.loi_tat_dau - i) * root.buoc_hang, (GD.loi_tat_cuoi - i) * root.buoc_hang) : i > root.keo_hang && i <= root.keo_den ? -root.buoc_hang : i < root.keo_hang && i >= root.keo_den ? root.buoc_hang : 0px;
+                        width: parent.width;
+                        gon: root.gon;
+                        muc: loi_tat;
+                        dang_o: loi_tat.duong_dan == root.dang_o;
+                        keo_duoc: i >= GD.loi_tat_dau && i <= GD.loi_tat_cuoi;
+                        bam => {
+                            GD.mo_loi_tat(loi_tat.duong_dan);
+                        }
+                        keo(lech) => {
+                            root.keo_hang = i;
+                            root.keo_lech = lech;
+                        }
+                        tha(xong) => {
+                            let den = root.keo_den;
+                            root.keo_hang = -1;
+                            root.keo_lech = 0px;
+                            if (xong) {
+                                GD.xep_loi_tat(i, den);
+                            }
+                        }
                     }
                 }
             }

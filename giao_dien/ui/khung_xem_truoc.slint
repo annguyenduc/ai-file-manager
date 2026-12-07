@@ -31,14 +31,38 @@ component DongThongTin inherits HorizontalLayout {
 }
 
 export component KhungXemTruoc inherits VerticalLayout {
+    // A tall image takes at most `ti_le_hinh_xem` of the window height, so the details stay in view.
+    // Ảnh dọc chiếm tối đa `ti_le_hinh_xem` chiều cao cửa sổ, để phần chi tiết vẫn còn thấy.
+    property <length> rong_hinh: max(Token.net, root.width - 2 * Token.k2);
+    property <length> cao_hinh_max: max(Token.cao_hinh_xem, GD.cao_cua_so * Token.ti_le_hinh_xem) - 2 * Token.k2;
+    property <length> cao_theo_hinh: GD.xem.co_hinh && GD.xem.hinh.width > 0 ? clamp(root.rong_hinh * GD.xem.hinh.height / GD.xem.hinh.width, Token.cao_hinh_xem / 2, root.cao_hinh_max) + 2 * Token.k2 : 0px;
+    property <length> cao_truoc: Token.cao_hinh_xem;
+    changed cao_theo_hinh => {
+        if (self.cao_theo_hinh > 0px) {
+            self.cao_truoc = self.cao_theo_hinh;
+        }
+    }
+    // Rust makes an image of exactly this size (the software renderer does not smooth when scaling).
+    // Rust làm hình đúng cỡ này (bộ vẽ phần mềm không làm mịn khi co giãn).
+    property <int> o_rong: round(root.rong_hinh / 1phx);
+    property <int> o_cao: round(root.cao_hinh_max / 1phx);
+    changed o_rong => {
+        GD.dat_o_xem(self.o_rong, self.o_cao);
+    }
+    changed o_cao => {
+        GD.dat_o_xem(self.o_rong, self.o_cao);
+    }
+    init => {
+        GD.dat_o_xem(self.o_rong, self.o_cao);
+    }
     spacing: Token.k4;
 
-    // 256 preview image of the selected file (store `xem_truoc`), scaled to fit the box,
-    // keeping aspect ratio. File types without an image keep the large Windows icon.
-    // Hình xem trước 256 của tệp đang chọn (kho `xem_truoc`), thu vừa ô và
-    // giữ tỉ lệ. Loại tệp không có hình thì giữ biểu tượng lớn của Windows.
+    // Preview image of the selected file (store `xem_truoc`): as wide as the pane, keeping the
+    // aspect ratio. File types without an image keep the large Windows icon.
+    // Hình xem trước của tệp đang chọn (kho `xem_truoc`): rộng theo khung, giữ tỉ lệ. Loại tệp
+    // không có hình thì giữ biểu tượng lớn của Windows.
     Rectangle {
-        height: Token.cao_hinh_xem;
+        height: root.cao_theo_hinh > 0px ? root.cao_theo_hinh : GD.xem.dang_tao ? root.cao_truoc : Token.cao_hinh_xem;
         border-radius: Token.bo_the;
         background: Token.mat_2;
         clip: true;

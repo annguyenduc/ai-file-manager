@@ -1,16 +1,16 @@
 // The "Agent" section of the right-hand pane: a formatted command-line window, wired straight to the real CLI
 // (Claude Code `claude` or Antigravity `agy`, src/agent_gd.rs, crate agent_lon).
 //
-// Top to bottom: pane header (CLI, permission level, model, working folder); on-machine actions
-// (rule sets: Normalize names, Sync names, Clean up junk; with preview and undo); scrolling transcript
+// Top to bottom: pane header (CLI, permission level, model, project folder and its brain); undo of the last
+// file job; scrolling transcript
 // (sent message "❯", reply text streaming with formatting, tool blocks "▶ Bash: command" with collapsed
 // results, denied, error, turn footer); a command-line style input (Enter sends, Shift+Enter new line,
 // ↑/↓ previous messages, Esc / Ctrl+C stops).
 // Mục "Agent" của khung bên phải: một cửa sổ dòng lệnh đã định dạng, nối thẳng với CLI thật
 // (Claude Code `claude` hoặc Antigravity `agy`, src/agent_gd.rs, crate agent_lon).
 //
-// Từ trên xuống: đầu khung (CLI, mức quyền, mô hình, thư mục làm việc); việc làm ngay trong máy
-// (bộ quy tắc: Chuẩn hoá tên, Đồng bộ tên, Dọn rác; có xem trước và hoàn tác); bản ghi cuộn
+// Từ trên xuống: đầu khung (CLI, mức quyền, mô hình, thư mục dự án và bộ não của nó); hoàn tác việc
+// tệp vừa làm; bản ghi cuộn
 // (lời gửi "❯", chữ trả lời chạy dần có định dạng, khối công cụ "▶ Bash: lệnh" với kết quả thu
 // gọn, bị từ chối, lỗi, chân lượt); ô nhập kiểu dòng lệnh (Enter gửi, Shift+Enter xuống dòng,
 // ↑/↓ câu cũ, Esc / Ctrl+C dừng).
@@ -22,14 +22,6 @@ import { Chip, NutBieuTuong, NutVien, VienBao } from "co_ban.slint";
 import { GoiY } from "goi_y.slint";
 import { BuocGD, GD } from "trang_thai.slint";
 import { AG, KhoiGD, DoanGD } from "agent_tt.slint";
-
-component ChipViec inherits Chip {
-    in property <int> viec;
-    goi_y: @tr("Applies to the selected items, or to the whole open folder if nothing is selected. With preview and undo.");
-    bam => {
-        GD.chay_quy_tac(self.viec);
-    }
-}
 
 // One plan step: old name, new name (or destination), reason. Uncertain steps
 // are tinted yellow, conflicting steps red; the x button drops the step.
@@ -393,7 +385,7 @@ component KhoiAgent inherits VerticalLayout {
 
                 Text {
                     horizontal-stretch: 1;
-                    text: @tr("Blocked: {}", root.k.tom_tat == "" ? root.k.tieu_de : root.k.tieu_de + ": " + root.k.tom_tat);
+                    text: @tr("Blocked: {}", root.k.tieu_de);
                     font-size: Token.co_nut;
                     font-weight: Token.dam;
                     color: Token.luu_y;
@@ -401,13 +393,26 @@ component KhoiAgent inherits VerticalLayout {
                 }
             }
 
+            if root.k.tom_tat != "": ChuMa {
+                text: root.k.tom_tat;
+                color: Token.chu;
+            }
             Text {
-                text: @tr("The current level doesn't allow this. Requires “{}”.", root.k.ten_muc_can);
+                text: root.k.nao ? @tr("The project's brain is read-only.") : @tr("The current level doesn't allow this. Requires “{}”.", root.k.ten_muc_can);
                 font-size: Token.co_nhan;
                 color: Token.chu_2;
                 wrap: word-wrap;
             }
-            if root.k.muc_can > AG.quyen: HorizontalLayout {
+            if root.k.nao && AG.kieu_nao == 1: HorizontalLayout {
+                alignment: start;
+                LienKetNho {
+                    chu: @tr("Allow writing for one turn");
+                    bam => {
+                        AG.dat_nao(2);
+                    }
+                }
+            }
+            if root.k.muc_can > AG.quyen && !root.k.nao: HorizontalLayout {
                 alignment: start;
                 LienKetNho {
                     chu: @tr("Switch to “{}” (then resend the prompt)", root.k.ten_muc_can);
@@ -672,7 +677,160 @@ component VienChon inherits Rectangle {
     }
 }
 
-export component KhungAgent inherits VerticalLayout {
+// Question card: title, explanation, two buttons.
+// Thẻ hỏi: tiêu đề, giải thích, hai nút.
+component TheHoi inherits Rectangle {
+    in property <string> tieu_de;
+    in property <string> giai_thich;
+    in property <string> khong;
+    in property <string> co;
+    callback tra_loi(bool);
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.luu_y;
+    vertical-stretch: 0;
+    VerticalLayout {
+        alignment: start;
+        padding: Token.k3;
+        spacing: Token.k2;
+        Text {
+            text: root.tieu_de;
+            font-size: Token.co_nut;
+            font-weight: Token.dam;
+            color: Token.chu;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: root.giai_thich;
+            font-size: Token.co_nhan;
+            color: Token.chu_2;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: Token.k2;
+            alignment: end;
+            NutVien {
+                chu: root.khong;
+                kieu: 1;
+                bam => {
+                    root.tra_loi(false);
+                }
+            }
+
+            NutVien {
+                chu: root.co;
+                kieu: 0;
+                bam => {
+                    root.tra_loi(true);
+                }
+            }
+        }
+    }
+}
+
+// One past conversation: title, time and CLI.
+// Một hội thoại cũ: tên, thời điểm và CLI.
+component DongHoiThoai inherits Rectangle {
+    in property <string> ten;
+    in property <string> phu;
+    in property <bool> dang_mo;
+    callback bam();
+    height: noi.preferred-height;
+    border-radius: Token.bo_28;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : dang_mo ? Token.nhan_nhat : transparent;
+    accessible-role: button;
+    accessible-label: ten;
+    noi := VerticalLayout {
+        padding: Token.k2;
+        Text {
+            text: root.ten;
+            font-size: Token.co_nut;
+            font-weight: root.dang_mo ? Token.dam : Token.thuong;
+            color: Token.chu;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.phu;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            overflow: elide;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.ten, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.ten);
+            }
+        }
+    }
+}
+
+// One attachment: icon, name, remove button; the tooltip is its path.
+// Một mục đính kèm: biểu tượng, tên, nút bỏ; gợi ý là đường dẫn.
+component DongDinhKem inherits Rectangle {
+    in property <string> ten;
+    in property <string> duong_dan;
+    in property <bool> thu_muc;
+    callback bo();
+    height: Token.cao_nho + Token.khe;
+    border-radius: Token.bo_28;
+    background: Token.mat_2;
+    vung := TouchArea {
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.duong_dan, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.duong_dan);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Token.k2;
+        spacing: Token.k2;
+        BieuTuong {
+            width: Token.k4;
+            ky_hieu: root.thu_muc ? KyHieu.thu_muc : KyHieu.tai_lieu;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_2;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.ten;
+            font-size: Token.co_nhan;
+            color: Token.chu;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            NutBieuTuong {
+                width: Token.cao_nho;
+                height: Token.cao_nho;
+                ky_hieu: KyHieu.huy;
+                co: Token.co_bt_nho;
+                goi_y: @tr("Remove from the prompt (the file is not touched)");
+                bam => {
+                    root.bo();
+                }
+            }
+        }
+    }
+}
+
+component NoiDungAgent inherits VerticalLayout {
     // Permission level color: read-only good, edit files caution, full access danger.
     // Màu của mức quyền: chỉ đọc tốt, sửa tệp lưu ý, toàn quyền nguy.
     property <color> mau_quyen: AG.quyen == 0 ? Token.tot : AG.quyen == 1 ? Token.luu_y : Token.nguy;
@@ -799,7 +957,7 @@ export component KhungAgent inherits VerticalLayout {
 
                     MucChon {
                         chu: @tr("Edit files");
-                        mo_ta: @tr("Edit files in the working folder; no commands.");
+                        mo_ta: AG.chon == 1 ? @tr("Edit files without asking, outside the working folder too; no commands.") : @tr("Edit files; asks before risky actions.");
                         chon: AG.quyen == 1;
                         mau: Token.luu_y;
                         bam => {
@@ -864,6 +1022,87 @@ export component KhungAgent inherits VerticalLayout {
                 }
             }
         }
+
+        LienKetNho {
+            chu: AG.mo_ds_hoi_thoai ? @tr("Close list") : @tr("Conversations ({})", AG.so_hoi_thoai);
+            bam => {
+                AG.mo_ds_hoi_thoai = !AG.mo_ds_hoi_thoai;
+                if (AG.mo_ds_hoi_thoai) {
+                    AG.tai_hoi_thoai();
+                }
+            }
+        }
+
+        Rectangle {
+            width: Token.k1;
+        }
+
+        LienKetNho {
+            chu: @tr("+ New");
+            bam => {
+                AG.mo_ds_hoi_thoai = false;
+                AG.gui("/moi");
+            }
+        }
+    }
+
+    // Brain of the project: which one, read-only or not; click to change.
+    // Bộ não của dự án: là thư mục nào, chỉ đọc hay không; bấm để đổi.
+    if AG.nao != "" && AG.kieu_nao != 3: HorizontalLayout {
+        alignment: start;
+        nut_nao := VienChon {
+            chu: AG.kieu_nao == 0 ? @tr("Brain {}: not used", AG.nao) : AG.kieu_nao == 2 ? @tr("Brain {}: writable next turn", AG.nao) : @tr("Brain {}: read-only", AG.nao);
+            mau_chu: AG.kieu_nao == 2 ? Token.luu_y : AG.kieu_nao == 1 ? Token.tot : Token.chu_3;
+            nen: AG.kieu_nao == 2 ? Token.luu_y_nhat : AG.kieu_nao == 1 ? Token.tot_nhat : Token.mat;
+            goi_y: @tr("Rules and knowledge of this project");
+            bam => {
+                bang_nao.show();
+            }
+        }
+
+        bang_nao := PopupWindow {
+            x: nut_nao.x;
+            y: nut_nao.y + nut_nao.height + Token.k1;
+            width: Token.rong_bang_chon;
+            Rectangle {
+                border-radius: Token.bo_the;
+                background: Token.mat;
+                border-width: Token.net;
+                border-color: Token.vien;
+                drop-shadow-color: Token.bong;
+                drop-shadow-offset-y: Token.bong_y;
+                drop-shadow-blur: Token.bong_mo;
+                VerticalLayout {
+                    padding: Token.k1;
+                    MucChon {
+                        chu: @tr("Use, read-only");
+                        mo_ta: AG.chon == 1 ? @tr("Antigravity is blocked from writing to it.") : @tr("Claude Code asks before every write to it.");
+                        chon: AG.kieu_nao == 1;
+                        bam => {
+                            AG.dat_nao(1);
+                        }
+                    }
+
+                    if AG.chon == 1 && AG.kieu_nao != 0: MucChon {
+                        chu: @tr("Allow writing for one turn");
+                        mo_ta: @tr("Asks for confirmation.");
+                        chon: AG.kieu_nao == 2;
+                        mau: Token.luu_y;
+                        bam => {
+                            AG.dat_nao(2);
+                        }
+                    }
+                    MucChon {
+                        chu: @tr("Don't use");
+                        mo_ta: @tr("Starts a new conversation in the folder being viewed.");
+                        chon: AG.kieu_nao == 0;
+                        bam => {
+                            AG.dat_nao(0);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Viewing a folder other than the session's folder.
@@ -894,28 +1133,13 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
-    // ----- On-machine actions (rule sets: preview, undo) -----
-    // ----- Việc làm ngay trong máy (bộ quy tắc: xem trước, hoàn tác) -----
+    // ----- File job: plan preview, undo -----
+    // ----- Việc tệp: xem trước kế hoạch, hoàn tác -----
     if GD.co_ke_hoach: TheKeHoach { }
-    if !GD.co_ke_hoach: HorizontalLayout {
+    if !GD.co_ke_hoach && GD.lan_lam_truoc != "": HorizontalLayout {
         spacing: Token.k2;
         alignment: start;
-        ChipViec {
-            chu: @tr("Normalize names");
-            viec: 0;
-        }
-
-        ChipViec {
-            chu: @tr("Sync names");
-            viec: 1;
-        }
-
-        ChipViec {
-            chu: @tr("Clean up");
-            viec: 2;
-        }
-
-        if GD.lan_lam_truoc != "": NutBieuTuong {
+        NutBieuTuong {
             width: Token.cao_chip;
             height: Token.cao_chip;
             ky_hieu: KyHieu.hoan_tac;
@@ -956,6 +1180,7 @@ export component KhungAgent inherits VerticalLayout {
             changed content-y => {
                 self.bam_day = self.content-y <= self.visible-height - self.content-height + Token.k6;
             }
+            visible: !AG.mo_ds_hoi_thoai;
             ban_ghi := VerticalLayout {
                 width: cuon.visible-width;
                 padding: Token.k2;
@@ -973,9 +1198,32 @@ export component KhungAgent inherits VerticalLayout {
             }
         }
 
+        if AG.mo_ds_hoi_thoai && AG.hoi_thoai.length == 0: Text {
+            x: Token.k2;
+            y: Token.k2;
+            width: parent.width - 2 * Token.k2;
+            text: @tr("No conversations in this folder yet.");
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            wrap: word-wrap;
+        }
+        if AG.mo_ds_hoi_thoai: ListView {
+            width: parent.width;
+            height: parent.height;
+            for h[i] in AG.hoi_thoai: DongHoiThoai {
+                ten: h.ten;
+                phu: h.phu;
+                dang_mo: h.dang_mo;
+                bam => {
+                    AG.mo_ds_hoi_thoai = false;
+                    AG.mo_hoi_thoai(i);
+                }
+            }
+        }
+
         // Scrolled up: jump-to-bottom button.
         // Đã cuộn lên: nút về cuối.
-        if !cuon.bam_day: Rectangle {
+        if !cuon.bam_day && !AG.mo_ds_hoi_thoai: Rectangle {
             x: parent.width - self.width - Token.k2;
             y: parent.height - self.height - Token.k2;
             width: Token.cao_nut;
@@ -994,6 +1242,27 @@ export component KhungAgent inherits VerticalLayout {
                     cuon.bam_day = true;
                 }
             }
+        }
+    }
+
+    // ----- Trust this folder? -----
+    // ----- Tin thư mục này? -----
+    if AG.hoi_tin: TheHoi {
+        tieu_de: @tr("Trust this folder?");
+        giai_thich: @tr("{} has a brain ({}): the agent will follow the rules written there. Only agree if you know where this folder came from.", AG.thu_muc_day_du, AG.nao);
+        khong: @tr("Don't use it");
+        co: @tr("Trust and use");
+        tra_loi(tin) => {
+            AG.tra_loi_tin(tin);
+        }
+    }
+    if AG.hoi_ghi_nao: TheHoi {
+        tieu_de: @tr("Let Antigravity write to {} for one turn?", AG.nao);
+        giai_thich: @tr("Antigravity can't ask before each change. Have it tell you what it will change first, then allow it. After the next turn the brain is read-only again.");
+        khong: @tr("Not now");
+        co: @tr("Allow one turn");
+        tra_loi(dong_y) => {
+            AG.xac_nhan_ghi_nao(dong_y);
         }
     }
 
@@ -1043,6 +1312,13 @@ export component KhungAgent inherits VerticalLayout {
                 wrap: word-wrap;
             }
 
+            if AG.nhac_nao: Text {
+                text: @tr("Antigravity's commands at this level can also write to the brain ({}); the app can't block them.", AG.nao);
+                font-size: Token.co_nhan;
+                font-weight: Token.dam;
+                color: Token.chu;
+                wrap: word-wrap;
+            }
             HorizontalLayout {
                 spacing: Token.k2;
                 alignment: end;
@@ -1065,14 +1341,34 @@ export component KhungAgent inherits VerticalLayout {
         }
     }
 
-    // Items selected in the file list: one click puts their full paths into the prompt.
-    // Mục đang chọn trong danh sách tệp: bấm một lần là chèn đường dẫn đầy đủ vào câu lệnh.
+    // Attachments (dropped on the pane, or picked with the chip below).
+    // Mục đính kèm (thả vào khung, hoặc lấy bằng chip dưới).
+    if AG.dinh_kem.length > 0: ListView {
+        vertical-stretch: 0;
+        preferred-height: min(4, AG.dinh_kem.length) * (Token.cao_nho + 2 * Token.khe);
+        min-height: self.preferred-height;
+        max-height: self.preferred-height;
+        for d[i] in AG.dinh_kem: VerticalLayout {
+            padding-bottom: Token.khe;
+            DongDinhKem {
+                ten: d.ten;
+                duong_dan: d.duong_dan;
+                thu_muc: d.thu_muc;
+                bo => {
+                    AG.bo_dinh_kem(i);
+                }
+            }
+        }
+    }
+
+    // Items selected in the file list: one click attaches them.
+    // Mục đang chọn trong danh sách tệp: bấm một lần là đính kèm.
     if GD.so_chon > 0 && !GD.mo_rong_nhap: HorizontalLayout {
         alignment: start;
         padding-top: Token.k1;
         Chip {
             chu: @tr("+ {} selected", GD.so_chon);
-            goi_y: @tr("Insert the full paths of the selected items into the prompt");
+            goi_y: @tr("Attach the selected items to the prompt");
             bam => {
                 GD.lenh("chen_agent");
                 nhap.focus();
@@ -1192,7 +1488,7 @@ export component KhungAgent inherits VerticalLayout {
                         x: 0;
                         y: Token.k1 + Token.khe;
                         width: parent.width;
-                        text: AG.pha == 0 ? @tr("The agent is off") : @tr("Type a prompt, or /giup");
+                        text: AG.pha == 0 ? @tr("The agent is off") : AG.dinh_kem.length > 0 ? @tr("What should be done with the attached items?") : @tr("Type a prompt, or /giup");
                         color: Token.chu_3;
                         font-size: Token.co_than;
                         overflow: elide;
@@ -1291,5 +1587,42 @@ export component KhungAgent inherits VerticalLayout {
         font-size: Token.co_nhan;
         color: Token.chu_3;
         overflow: elide;
+    }
+}
+
+export component KhungAgent inherits Rectangle {
+    VerticalLayout {
+        NoiDungAgent {
+            vertical-stretch: 1;
+        }
+    }
+
+    // Files dragged over the pane: dropping attaches them.
+    // Đang kéo tệp trên khung: thả ra là đính kèm.
+    if GD.keo_vao_chat: Rectangle {
+        border-radius: Token.bo_the;
+        border-width: Token.vien_chon;
+        border-color: Token.nhan;
+        background: Token.nhan_nhat.with-alpha(0.9);
+        Text {
+            width: parent.width - 2 * Token.k4;
+            text: @tr("Drop to attach to the conversation");
+            font-size: Token.co_than;
+            font-weight: Token.dam;
+            color: Token.chu;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    // Drag and drop (src/keo_tha.rs): only enabled while Rust is probing.
+    // Kéo thả (src/keo_tha.rs): chỉ bật trong lúc Rust dò.
+    TouchArea {
+        enabled: GD.keo_do == 1;
+        pointer-event(su_kien) => {
+            if (su_kien.kind == PointerEventKind.move) {
+                GD.keo_qua(4, -1, -1, "");
+            }
+        }
     }
 }

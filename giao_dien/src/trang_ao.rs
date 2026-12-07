@@ -574,7 +574,6 @@ pub fn liet_ke(vt: ViTriAo, rieng_tu: bool) -> KetQuaAo {
         // Trang Cài đặt tự vẽ (ui/trang_cai_dat.slint): không có mục nào.
         ViTriAo::CaiDat => KetQuaAo { muc: Vec::new(), ghim: Some(Vec::new()) },
         ViTriAo::ThungRac => KetQuaAo { muc: crate::thung_rac::muc_trang(rieng_tu), ghim: None },
-        ViTriAo::ThuVienAnh => KetQuaAo { muc: crate::thu_vien_anh::muc_trang(rieng_tu), ghim: None },
         ViTriAo::Mang => KetQuaAo { muc: crate::mang::muc_trang(rieng_tu), ghim: None },
         ViTriAo::ThuVien => KetQuaAo { muc: crate::thu_vien::muc_trang(rieng_tu), ghim: None },
     }

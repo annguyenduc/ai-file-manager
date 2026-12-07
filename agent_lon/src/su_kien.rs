@@ -509,6 +509,26 @@ impl BoDoc {
     }
 }
 
+/// What a file-writing tool is about to change (new content, or old text → new text), so the
+/// user sees it before allowing.
+/// Phần mà công cụ ghi tệp sắp đổi (nội dung mới, hoặc chữ cũ → chữ mới), để người dùng thấy trước
+/// khi cho phép.
+pub fn phan_se_doi(dau_vao: &Value) -> String {
+    let dong = |dau: &str, s: &str| s.lines().map(|d| format!("{dau} {d}")).collect::<Vec<_>>().join("\n");
+    let mot = |v: &Value| -> Option<String> {
+        let (cu, moi) = (v.get("old_string")?.as_str()?, v.get("new_string")?.as_str()?);
+        Some([dong("−", cu), dong("+", moi)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"))
+    };
+    if let Some(s) = mot(dau_vao) {
+        return s;
+    }
+    if let Some(ds) = dau_vao.get("edits").and_then(Value::as_array) {
+        return ds.iter().filter_map(mot).collect::<Vec<_>>().join("\n…\n");
+    }
+    let la_ghi = dau_vao.get("file_path").is_some();
+    dau_vao.get("content").and_then(Value::as_str).filter(|_| la_ghi).map(|s| dong("+", s)).unwrap_or_default()
+}
+
 /// Dòng trả lời một câu hỏi xin phép của Claude Code (chưa có ký tự xuống dòng ở cuối).
 /// `ca_phien`: kèm các luật CLI gợi ý nhưng chỉ giữ trong phiên này (không ghi vào tệp cài
 /// đặt của người dùng).
@@ -677,6 +697,9 @@ mod kiem_thu {
         let SuKien::XinPhep { ma, id, ten, tom_tat, ly_do, dau_vao, goi_y, .. } = &sk[0] else { panic!("{sk:?}") };
         assert_eq!((ma.as_str(), id.as_str(), ten.as_str()), ("r1", "toolu_9", "Bash"));
         assert!(tom_tat.contains("ls -la D:/") && ly_do.contains("D:\\"));
+        assert_eq!(phan_se_doi(&serde_json::json!({"file_path": "a", "content": "x\ny"})), "+ x\n+ y");
+        assert_eq!(phan_se_doi(&serde_json::json!({"old_string": "a", "new_string": "b"})), "− a\n+ b");
+        assert_eq!(phan_se_doi(dau_vao), "");
         // Đã hỏi thì kết quả bị từ chối của chính công cụ đó không thành khối "bị chặn" nữa.
         let sau = b.doc(r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_9","content":"Permission denied by user","is_error":true}]}}"#);
         assert!(!sau.iter().any(|s| matches!(s, SuKien::TuChoi { .. })));

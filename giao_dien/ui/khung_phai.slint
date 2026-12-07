@@ -51,11 +51,20 @@ export component KhungPhai inherits Rectangle {
         interactive: false;
         content-width: self.width;
         content-height: max(self.height, noi.min-height);
+        // The Agent section sticks to the bottom (input box); the preview stays where it is.
+        // Mục Agent bám đáy (ô nhập); mục Xem trước giữ nguyên chỗ.
+        function giu_cho() {
+            if (GD.muc_khung_phai == 1) {
+                self.ve_day();
+            } else {
+                self.content-y = max(self.content-y, min(0px, self.height - self.content-height));
+            }
+        }
         changed content-height => {
-            self.ve_day();
+            self.giu_cho();
         }
         changed height => {
-            self.ve_day();
+            self.giu_cho();
         }
         noi := VerticalLayout {
             width: cuon.width;

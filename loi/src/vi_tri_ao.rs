@@ -21,9 +21,9 @@ pub const CAI_DAT: &str = "::{7154ca1d-5e77-4e6b-9b1a-c0de5e771465}";
 /// Recycle Bin (items read from the `$I` / `$R` files of each drive, see giao_dien/src/thung_rac.rs).
 /// Thùng rác (mục đọc từ tệp `$I` / `$R` của từng ổ, xem giao_dien/src/thung_rac.rs).
 pub const THUNG_RAC: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
-/// Gallery of Windows 11 (pictures and videos of the Pictures folder, giao_dien/src/thu_vien_anh.rs).
-/// Thư viện ảnh (Gallery) của Windows 11 (ảnh và video của thư mục Ảnh, giao_dien/src/thu_vien_anh.rs).
-pub const THU_VIEN_ANH: &str = "::{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}";
+/// Gallery of Windows 11: the app has no such page, so a saved tab or a typed address opens Home.
+/// Thư viện ảnh (Gallery) của Windows 11: ứng dụng không có trang này, tab đã lưu hay địa chỉ gõ vào thì mở Trang chủ.
+const THU_VIEN_ANH: &str = "::{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}";
 /// Network: computers on the local network (giao_dien/src/mang.rs).
 /// Mạng: các máy trong mạng nội bộ (giao_dien/src/mang.rs).
 pub const MANG: &str = "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}";
@@ -40,7 +40,6 @@ pub enum ViTriAo {
     MayNay,
     CaiDat,
     ThungRac,
-    ThuVienAnh,
     Mang,
     ThuVien,
 }
@@ -54,7 +53,6 @@ impl ViTriAo {
             ViTriAo::MayNay => MAY_NAY,
             ViTriAo::CaiDat => CAI_DAT,
             ViTriAo::ThungRac => THUNG_RAC,
-            ViTriAo::ThuVienAnh => THU_VIEN_ANH,
             ViTriAo::Mang => MANG,
             ViTriAo::ThuVien => THU_VIEN,
         })
@@ -68,7 +66,6 @@ impl ViTriAo {
             ViTriAo::MayNay => crate::ngon_ngu::tr("This PC", "Máy này"),
             ViTriAo::CaiDat => crate::ngon_ngu::tr("Settings", "Cài đặt"),
             ViTriAo::ThungRac => crate::ngon_ngu::tr("Recycle Bin", "Thùng rác"),
-            ViTriAo::ThuVienAnh => crate::ngon_ngu::tr("Gallery", "Thư viện ảnh"),
             ViTriAo::Mang => crate::ngon_ngu::tr("Network", "Mạng"),
             ViTriAo::ThuVien => crate::ngon_ngu::tr("Libraries", "Thư viện"),
         }
@@ -86,7 +83,7 @@ pub fn nhan_dien(van_ban: &str) -> Option<ViTriAo> {
     let thuong = crate::bo_dau::gap(s);
     let thuong = thuong.strip_prefix("shell:").unwrap_or(&thuong);
     let la = |clsid: &str| thuong.eq_ignore_ascii_case(clsid);
-    if la(TRANG_CHU) || la(TRUY_CAP_NHANH) || matches!(thuong, "home" | "trang chu" | "quick access" | "truy cap nhanh") {
+    if la(TRANG_CHU) || la(TRUY_CAP_NHANH) || la(THU_VIEN_ANH) || matches!(thuong, "home" | "trang chu" | "quick access" | "truy cap nhanh") {
         return Some(ViTriAo::TrangChu);
     }
     if la(MAY_NAY) || matches!(thuong, "mycomputerfolder" | "this pc" | "may nay" | "thispcfolder") {
@@ -97,9 +94,6 @@ pub fn nhan_dien(van_ban: &str) -> Option<ViTriAo> {
     }
     if la(THUNG_RAC) || matches!(thuong, "recyclebinfolder" | "recycle bin" | "thung rac") {
         return Some(ViTriAo::ThungRac);
-    }
-    if la(THU_VIEN_ANH) || matches!(thuong, "gallery" | "thu vien anh") {
-        return Some(ViTriAo::ThuVienAnh);
     }
     if la(MANG) || matches!(thuong, "networkplacesfolder" | "network" | "mang") {
         return Some(ViTriAo::Mang);
@@ -187,7 +181,8 @@ mod kiem_thu {
         assert_eq!(nhan_dien("::{52205fd8-5dfb-447d-801a-d0b52f2e83e1}"), None);
         assert_eq!(nhan_dien("shell:RecycleBinFolder"), Some(ViTriAo::ThungRac));
         assert_eq!(nhan_dien("Thùng rác"), Some(ViTriAo::ThungRac));
-        assert_eq!(nhan_dien("Gallery"), Some(ViTriAo::ThuVienAnh));
+        assert_eq!(nhan_dien("Gallery"), None);
+        assert_eq!(nhan_dien("::{E88865EA-0E1C-4E20-9AA6-EDCD0212C87C}"), Some(ViTriAo::TrangChu));
         assert_eq!(nhan_dien("shell:NetworkPlacesFolder"), Some(ViTriAo::Mang));
         assert!(la_may_chu(Path::new(r"\\MAY-CHU")) && la_may_chu(Path::new(r"\\MAY-CHU\")));
         assert!(!la_may_chu(Path::new(r"\\MAY-CHU\chung")) && !la_may_chu(Path::new(r"\\?\")) && !la_may_chu(Path::new(r"C:\")));
@@ -198,7 +193,7 @@ mod kiem_thu {
         assert!(la_thu_vien(Path::new(r"C:\U\Libraries\Documents.library-ms")) && la_thu_vien(Path::new(r"X\A.LIBRARY-MS")));
         assert!(!la_thu_vien(Path::new(r"C:\U\Libraries")));
         assert_eq!(ten_thu_vien(Path::new(r"C:\L\Bản vẽ.library-ms")), "Bản vẽ");
-        for v in [ViTriAo::TrangChu, ViTriAo::MayNay, ViTriAo::CaiDat, ViTriAo::ThungRac, ViTriAo::ThuVienAnh, ViTriAo::Mang, ViTriAo::ThuVien] {
+        for v in [ViTriAo::TrangChu, ViTriAo::MayNay, ViTriAo::CaiDat, ViTriAo::ThungRac, ViTriAo::Mang, ViTriAo::ThuVien] {
             assert_eq!(cua(&v.duong()), Some(v));
         }
         assert_eq!(cua(Path::new("Trang chủ")), None, "tên thư mục thật không phải vị trí ảo");

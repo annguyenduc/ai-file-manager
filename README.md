@@ -158,6 +158,8 @@ Silent uninstall (administrator command prompt): `"C:\Program Files\QuanLyTep\go
 
 ## Everyday use
 
+**Navigation pane** — drag an item of the Quick access group to reorder it; right-click to go back to the default order.
+
 **Home and This PC** — Home shows Windows Quick access (pinned and frequent folders, synced with File Explorer; pin / unpin with right-click) and Recent files. This PC shows the known folders (Desktop, Documents, Downloads, Pictures, Music, Videos) and drives with free space. Choose the start page in Settings › Window › Open the app at.
 
 **Search** — Ctrl+F, Ctrl+E or F3. The pill on the left of the box switches between *Folder* (the current folder and all its subfolders) and *This PC* (by name on the selected drives — gear icon in the box). Esc clears the box and returns to the folder. The funnel button has three columns — Type, Date modified, Size; clicking one writes the condition into the box. You can also type conditions yourself, separated by spaces:
@@ -204,6 +206,7 @@ Press F1 (or "?" at the top of Settings) for the full list. Most used:
 | Ctrl+Shift+C | Copy path |
 | Alt+Enter | Properties |
 | Alt+Left / Right / Up, Backspace | Back / Forward / Up to parent; Backspace = Back |
+| Double-click empty space in the list | Back |
 | Tab | Switch pane in split view |
 | F5 / F11 | Refresh / Full screen |
 | Ctrl+N | New window |
@@ -212,16 +215,23 @@ Press F1 (or "?" at the top of Settings) for the full list. Most used:
 
 The *Agent* section of the right-hand pane is a terminal window connected straight to the real CLI: Claude Code (command `claude`) or Antigravity (command `agy`). The app does not install them or sign in for you — install and sign in once yourself (run `claude` or `agy` in a terminal). Usage counts against your own account.
 
-- The CLI runs in the folder of the active pane at the moment the session opens (shown at the top of the panel). Moving to another folder does not move the session; click "Switch (/cd)" to do that.
+- The CLI runs in the folder you are viewing, or at the project root when that folder belongs to a project with a brain (below). Moving elsewhere does not move the session; click "Switch (/cd)" to do that. The current conversation is put aside and comes back when you switch back.
+- *Conversations (n)* lists what Claude Code and Antigravity CLI did in that folder; pick one to review and continue it. *+ New* starts another. Antigravity IDE conversations are not listed.
+- Drop files or folders (from the app or File Explorer) on the panel to attach them, then say what to do. The agent works on the original files; nothing is copied.
 - Enter sends, Shift+Enter adds a new line, ↑ / ↓ recall earlier prompts. Esc, Ctrl+C (with no text selected) or the Stop button stops the running turn.
 - Choose the CLI, model and permission level at open: Settings › Agent.
 
 Choosing a CLI runs exactly that CLI, as if typed in a terminal: your settings, MCP servers and skills stay as they are. When Claude Code needs permission (run a command, look outside the working folder…), the panel shows "Allow …?" with three buttons: *Allow*, *Allow for this session* (no more asks for the same kind of action until the session closes; not written to Claude Code's settings) and *Deny*. Claude Code sessions in the panel have the PowerShell tool turned on (`CLAUDE_CODE_USE_POWERSHELL_TOOL=1`) so Windows commands run directly; if you have set that variable yourself, your value is kept.
 
+**Project brain.** The nearest folder holding `.agents`, `.agent`, `_agents` or `_agent` is the project root, and that folder is its brain: rules and knowledge the agent follows first. The panel asks "Trust this folder?" the first time. The brain is read-only by default:
+
+- Claude Code asks before every write to it and shows what will be written.
+- Antigravity is blocked from writing; click the *Brain* line › *Allow writing for one turn* to lift that. At Full access its shell commands can still reach the brain and the app cannot block them; the confirmation says so.
+
 Three permission levels (colored pill at the top of the panel, or `/quyen`) map to the CLI's permission modes:
 
 - **Read only** (default): no file edits. Claude Code asks for anything else; Antigravity blocks it.
-- **Edit files**: Claude Code runs in auto mode — safe actions (read, list, edit files, read-only commands) run on their own and only risky ones ask or are blocked. Needs Claude Code 2.1.336 or later; older versions edit files on their own but still ask before commands (the panel reminds you to update). Antigravity edits files on its own; commands are blocked.
+- **Edit files**: Claude Code runs in auto mode — safe actions (read, list, edit files, read-only commands) run on their own and only risky ones ask or are blocked. Needs Claude Code 2.1.336 or later; older versions edit files on their own but still ask before commands (the panel reminds you to update). Antigravity edits files on its own, outside the working folder too; commands are blocked.
 - **Full access**: every tool including commands. The app runs the CLI with `--dangerously-skip-permissions`: it does everything without asking, even outside the current folder, and there is **no undo**. You must confirm each time you turn it on; it is never remembered (restarting the app returns to the default level).
 
 Steps blocked for lack of permission (Antigravity, or editing at Read only) are shown on a yellow background with a link to change the level.
@@ -240,8 +250,6 @@ Local commands handled by the app:
 | `/giup` | help |
 
 Anything else starting with "/" is sent to the CLI as is.
-
-The three buttons above the input box — *Normalize names*, *Sync names*, *Clean up* — are done locally by the app (not through the CLI): they show a "Preview of what will be done" card, you can drop steps before clicking Do, and they can be undone.
 
 > The CLI can read files in its working folder (according to the permission level) and sends what it reads to its own servers (Anthropic or Google) under your account. Do not open a session in a folder whose data must not leave your PC.
 

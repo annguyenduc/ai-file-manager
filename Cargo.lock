@@ -29,6 +29,7 @@ name = "agent_lon"
 version = "1.0.0"
 dependencies = [
  "loi",
+ "rusqlite",
  "serde_json",
  "windows-sys 0.59.0",
 ]

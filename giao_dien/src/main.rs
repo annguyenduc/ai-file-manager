@@ -45,7 +45,6 @@ mod menu_moi;
 mod mang;
 mod thung_rac;
 mod thu_vien;
-mod thu_vien_anh;
 mod menu_phai;
 mod menu_ve;
 mod mo_hinh;

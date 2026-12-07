@@ -9,13 +9,17 @@
 //!   kết quả, bị từ chối, xong lượt).
 //! - [`ban_ghi`]: dãy khối của khung (có trần kích thước), giao diện chỉ vẽ lại khối đã đổi.
 //! - [`dinh_dang`]: tách khối mã, sửa markdown cho `StyledText` của Slint.
+//! - [`du_an`]: gốc dự án và bộ não (`.agents`...) của thư mục đang xem.
+//! - [`hoi_thoai`]: hội thoại cũ của một thư mục (kho của chính hai CLI, chỉ đọc).
 //! - [`lenh`]: lệnh tại chỗ (`/claude`, `/anti`, `/quyen`, `/model`, `/cd`...).
 //! - [`loi`]: lỗi nói bằng lời thường.
 //!
-//! Việc đổi tên / dọn rác có xem trước và hoàn tác vẫn ở crate `quy_tac` (nút trong khung).
+//! Việc tệp có hoàn tác ở crate `quy_tac`.
 
 pub mod ban_ghi;
 pub mod dinh_dang;
+pub mod du_an;
+pub mod hoi_thoai;
 pub mod lenh;
 pub mod loi;
 pub mod noi_chay;

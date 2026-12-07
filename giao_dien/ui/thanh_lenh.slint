@@ -190,8 +190,8 @@ export component ThanhLenh inherits HorizontalLayout {
     // The active pane shows the Recycle Bin: New does not apply; Empty / Restore buttons appear.
     // Ngăn hoạt động đang hiện Thùng rác: Mới không áp dụng; hiện nút Dọn sạch / Khôi phục.
     property <bool> o_thung_rac: (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao : GD.ngan_trai.ao) == 4;
-    // Gallery, Network or a network computer: "New" has nowhere to create.
-    // Thư viện ảnh, Mạng hay một máy trong mạng: "Mới" không có chỗ để tạo.
+    // Network, Libraries or a network computer: "New" has nowhere to create.
+    // Mạng, Thư viện hay một máy trong mạng: "Mới" không có chỗ để tạo.
     property <bool> o_thu_vien: (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao : GD.ngan_trai.ao) >= 5;
     property <bool> khong_tao: root.o_cai_dat || root.o_thung_rac || root.o_thu_vien || (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.may_chu : GD.ngan_trai.may_chu);
     property <bool> rac_co_chon: (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.chon : GD.ngan_trai.chon) >= 0;
