@@ -1,23 +1,23 @@
-// Left pane (default 220 wide, resizable, collapsible to icons), two modes that do not repeat
-// each other.
-// Quick access: the places and tools one jumps to. Home; separator; folders pinned to Quick
-// access, six known folders (Desktop, Downloads, Documents, Pictures, Music, Videos) and the
-// Recycle Bin, reordered by dragging; separator; This PC as one row (its drives are on the This PC
-// page and in the Tree); then two sections that open and close: "Performance" (processor, memory,
-// disks, network, graphics cards at a glance) and "System tools" (what right-clicking the Start
-// button or the desktop offers).
-// Tree: the whole hierarchy, drives included, for walking through folders.
-// Collapsed to icons the pane has no room for the Tree or the sections: it shows the places,
-// drives included.
-// Ngăn trái (mặc định rộng 220, kéo được, thu về biểu tượng được), hai chế độ không lặp lại nhau.
-// Truy cập nhanh: những nơi và công cụ để nhảy tới ngay. Trang chủ; vạch ngăn; thư mục đã ghim ở
-// Truy cập nhanh, sáu thư mục quen (Màn hình nền, Tải về, Tài liệu, Ảnh, Nhạc, Video) và Thùng
-// rác, kéo để đổi thứ tự; vạch ngăn; Máy này chỉ một hàng (các ổ đĩa nằm ở trang Máy này và trong
-// Cây); rồi hai khối mở ra đóng lại được: "Hiệu năng" (bộ xử lý, bộ nhớ, ổ đĩa, mạng, card đồ hoạ,
-// nhìn là biết) và "Công cụ hệ thống" (những thứ có khi bấm chuột phải vào nút Start hoặc màn
-// hình nền).
-// Cây: toàn bộ cấu trúc thư mục, gồm cả các ổ đĩa, để lần theo thư mục.
-// Khi thu về biểu tượng, ngăn không còn chỗ cho Cây hay các khối: nó hiện các nơi, gồm cả ổ đĩa.
+// Left pane (default 220 wide, resizable, collapsible to icons), two modes that share nothing.
+// Tree (the default): every place and folder. Home; folders pinned to Quick access, six known
+// folders (Desktop, Downloads, Documents, Pictures, Music, Videos) and the Recycle Bin, reordered
+// with "Move up" / "Move down" of the right-click menu; This PC with its drives; each real folder
+// opens down to its subfolders.
+// Quick access: no folders at all (the Tree has them), only two sections that open and close:
+// "Performance" (processor, memory, disks, network, graphics cards at a glance) and "System
+// tools" (what right-clicking the Start button or the desktop offers).
+// Collapsed to icons the pane has no room for the Tree or the sections: in either mode it shows
+// the places as icons, drives included, reordered by dragging.
+// Ngăn trái (mặc định rộng 220, kéo được, thu về biểu tượng được), hai chế độ không có gì chung.
+// Cây (mặc định): mọi nơi và mọi thư mục. Trang chủ; thư mục đã ghim ở Truy cập nhanh, sáu thư
+// mục quen (Màn hình nền, Tải về, Tài liệu, Ảnh, Nhạc, Video) và Thùng rác, đổi thứ tự bằng "Đưa
+// lên" / "Đưa xuống" ở bảng chọn chuột phải; Máy này cùng các ổ đĩa; mỗi thư mục thật mở xuống
+// tới thư mục con.
+// Truy cập nhanh: không có thư mục nào (Cây đã có), chỉ hai khối mở ra đóng lại được: "Hiệu
+// năng" (bộ xử lý, bộ nhớ, ổ đĩa, mạng, card đồ hoạ, nhìn là biết) và "Công cụ hệ thống" (những
+// thứ có khi bấm chuột phải vào nút Start hoặc màn hình nền).
+// Khi thu về biểu tượng, ngăn không còn chỗ cho Cây hay các khối: ở cả hai chế độ nó hiện các nơi
+// bằng biểu tượng, gồm cả ổ đĩa, kéo để đổi thứ tự.
 
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
@@ -641,8 +641,8 @@ export component NganDieuHuong inherits Rectangle {
     // pane doesn't force the window to grow taller.
     // Cuộn được khi máy có nhiều ổ đĩa hơn chiều cao cửa sổ; nhờ vậy ngăn
     // này không ép cửa sổ phải cao lên.
-    // Mode switch at the top: Quick access (flat list) / Tree (hidden when collapsed to icons).
-    // Phân đoạn chuyển chế độ ở đầu: Truy cập nhanh (danh sách phẳng) / Cây (ẩn khi thu về biểu tượng).
+    // Mode switch at the top: Quick access (performance and system tools) / Tree (hidden when collapsed to icons).
+    // Phân đoạn chuyển chế độ ở đầu: Truy cập nhanh (hiệu năng và công cụ hệ thống) / Cây (ẩn khi thu về biểu tượng).
     property <bool> che_do_cay: GD.che_do_ngan == 1 && !root.gon;
     property <length> cao_dau: root.gon ? 0px : Token.cao_chip + 2 * Token.k2;
     if !root.gon: PhanDoan {
@@ -667,8 +667,8 @@ export component NganDieuHuong inherits Rectangle {
         y: root.cao_dau;
         height: parent.height - root.cao_dau;
     }
-    // Quick access row being dragged (-1: none), its offset and the row it would land on.
-    // Hàng Truy cập nhanh đang kéo (-1: không có), độ lệch của nó và hàng nó sẽ rơi vào.
+    // Row of the icon strip being dragged (-1: none), its offset and the row it would land on.
+    // Hàng của dải biểu tượng đang kéo (-1: không có), độ lệch của nó và hàng nó sẽ rơi vào.
     property <int> keo_hang: -1;
     property <length> keo_lech;
     property <length> buoc_hang: Token.cao_o + Token.khe;
@@ -682,19 +682,19 @@ export component NganDieuHuong inherits Rectangle {
         content-height: noi_dung.preferred-height;
         noi_dung := VerticalLayout {
             padding: Token.k2;
-            // The gap between rows is part of each row: a row that is left out (a drive) leaves no gap behind.
-            // Khe giữa các hàng nằm trong chính từng hàng: hàng bị bỏ (ổ đĩa) không để lại khe nào.
+            // The gap between rows is part of each row: rows that are left out leave no gap behind.
+            // Khe giữa các hàng nằm trong chính từng hàng: hàng bị bỏ không để lại khe nào.
             spacing: 0px;
             alignment: start;
             for loi_tat[i] in GD.loi_tat: VerticalLayout {
                 // Separator after Home and before This PC.
                 // Vạch ngăn sau Trang chủ và trước Máy này.
-                if i > 0 && (loi_tat.nhom == 4 || loi_tat.nhom == 5 || ((loi_tat.nhom == 1 || loi_tat.nhom == 3) && GD.loi_tat[i - 1].nhom == 0)): VachNgang { }
-                // Drives (group 2) only in the icon strip: with room for text they are on the
-                // This PC page and in the Tree, not repeated here.
-                // Ổ đĩa (nhóm 2) chỉ hiện ở dải biểu tượng: khi có chỗ cho chữ thì chúng nằm ở
-                // trang Máy này và trong Cây, không lặp lại ở đây.
-                if root.gon || loi_tat.nhom != 2: Rectangle {
+                if root.gon && i > 0 && (loi_tat.nhom == 4 || loi_tat.nhom == 5 || ((loi_tat.nhom == 1 || loi_tat.nhom == 3) && GD.loi_tat[i - 1].nhom == 0)): VachNgang { }
+                // The places only as the icon strip: with room for text they are in the Tree,
+                // not repeated in Quick access.
+                // Các nơi chỉ hiện ở dải biểu tượng: khi có chỗ cho chữ thì chúng nằm trong Cây,
+                // không lặp lại ở Truy cập nhanh.
+                if root.gon: Rectangle {
                     height: root.buoc_hang;
                     MucDieuHuong {
                         // The dragged row follows the mouse, the rows it passes make room.
@@ -723,12 +723,10 @@ export component NganDieuHuong inherits Rectangle {
                     }
                 }
             }
-            // Below the places: the machine at a glance, then the Windows tools.
-            // Dưới các nơi: tình trạng máy nhìn nhanh, rồi tới các công cụ Windows.
+            // Quick access: the machine at a glance, then the Windows tools.
+            // Truy cập nhanh: tình trạng máy nhìn nhanh, rồi tới các công cụ Windows.
             if !root.gon: VerticalLayout {
                 spacing: Token.khe;
-                VachNgang { }
-
                 TieuDeKhoi {
                     ten: @tr("Performance");
                     mo: GD.mo_hieu_nang_ngan;

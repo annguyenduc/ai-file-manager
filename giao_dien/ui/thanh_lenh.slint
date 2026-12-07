@@ -748,10 +748,12 @@ export component ThanhLenh inherits HorizontalLayout {
         }
     }
 
-    // The one way into Settings: opens the Settings page in its tab (or switches to it), where every
-    // option of the app lives, the folder options included. Lit while that tab is the one shown.
-    // Lối duy nhất vào Cài đặt: mở trang Cài đặt trong tab của nó (hoặc chuyển sang tab đó), nơi có
-    // mọi tuỳ chọn của ứng dụng, kể cả tuỳ chọn thư mục. Sáng lên khi đang xem tab đó.
+    // The one way into Settings, and a switch: opens the Settings page in its tab (or switches to
+    // it), where every option of the app lives, the folder options included; lit while that tab is
+    // the one shown, and pressed again then it closes the tab and goes back to the tab before.
+    // Lối duy nhất vào Cài đặt, và là một công tắc: mở trang Cài đặt trong tab của nó (hoặc chuyển
+    // sang tab đó), nơi có mọi tuỳ chọn của ứng dụng, kể cả tuỳ chọn thư mục; sáng lên khi đang xem
+    // tab đó, và lúc ấy bấm lần nữa là đóng tab rồi quay về tab trước.
     VerticalLayout {
         alignment: center;
         horizontal-stretch: 0;
@@ -762,7 +764,7 @@ export component ThanhLenh inherits HorizontalLayout {
             bam => {
                 GD.hien_moi = false;
                 GD.hien_sap_xep = false;
-                GD.mo_trang_cai_dat();
+                GD.bat_tat_trang_cai_dat();
             }
         }
     }

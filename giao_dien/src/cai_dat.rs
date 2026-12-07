@@ -365,7 +365,9 @@ impl BoCuc {
             ngan_trai_gon: vi_tri(&CO_KHONG, doc("ngan_trai_gon")) == Some(1),
             thu_khoi_dau: vi_tri(&CO_KHONG, doc("thu_khoi_dau")) == Some(1),
             thu_khoi_sau: vi_tri(&CO_KHONG, doc("thu_khoi_sau")) == Some(1),
-            che_do_ngan: i32::from(doc("che_do_ngan").as_deref() == Some("cay")),
+            // The Tree is where the folders are, so it is the mode a new user starts in.
+            // Cây là nơi có các thư mục, nên người dùng mới bắt đầu ở chế độ đó.
+            che_do_ngan: i32::from(doc("che_do_ngan").as_deref() != Some("nhanh")),
             mo_cong_cu: vi_tri(&CO_KHONG, doc("ngan_cong_cu")) != Some(0),
             mo_hieu_nang: vi_tri(&CO_KHONG, doc("ngan_hieu_nang")) != Some(0),
         }
@@ -756,9 +758,10 @@ mod kiem_thu {
     #[test]
     fn bo_cuc_doc_va_bo_gia_tri_hong() {
         let bc = BoCuc::tu(|_| None);
-        // No file yet: the navigation pane is shown, its two Quick access sections are open.
-        // Chưa có tệp: ngăn điều hướng hiện, hai khối của chế độ Truy cập nhanh đang mở.
-        assert_eq!(bc, BoCuc { hien_ngan_trai: true, mo_cong_cu: true, mo_hieu_nang: true, ..BoCuc::default() });
+        // No file yet: the navigation pane is shown as the Tree, the two Quick access sections are open.
+        // Chưa có tệp: ngăn điều hướng hiện ở chế độ Cây, hai khối của chế độ Truy cập nhanh đang mở.
+        assert_eq!(bc, BoCuc { hien_ngan_trai: true, che_do_ngan: 1, mo_cong_cu: true, mo_hieu_nang: true, ..BoCuc::default() });
+        assert_eq!(BoCuc::tu(|k| (k == "che_do_ngan").then(|| "nhanh".to_string())).che_do_ngan, 0);
         let bc = BoCuc::tu(|k| match k {
             "rong_ngan_trai" => Some("300".into()),
             "rong_khung_phai" => Some("abc".into()),

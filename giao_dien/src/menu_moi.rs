@@ -477,7 +477,7 @@ fn dung_muc(bo: &BoDieuKhien, m: &MucMenu, dang: &DangMo) -> (Vec<MucMenuGD>, Ve
         than.push(con(tr("Open with", "Mở bằng"), kh::MO_BANG, "mo_bang"));
     }
     for l in menu_phai::cac_lenh_app(&dang.yc.kieu) {
-        if l != LenhApp::SaoChepDuongDan {
+        if l != LenhApp::SaoChepDuongDan && !l.la_thu_tu() {
             than.push(muc(&menu_phai::bo_dau_tat(l.nhan()), l.ky_hieu(), "", format!("app:{}", l as u32)));
         }
     }
@@ -495,6 +495,11 @@ fn dung_muc(bo: &BoDieuKhien, m: &MucMenu, dang: &DangMo) -> (Vec<MucMenuGD>, Ve
         let da_ghim = bo.da_ghim(&m.cac[0].0);
         let (ten, ky) = if da_ghim { (tr("Unpin from Quick access", "Bỏ ghim khỏi Truy cập nhanh"), kh::BO_GHIM) } else { (tr("Pin to Quick access", "Ghim vào Truy cập nhanh"), kh::GHIM) };
         nhom.push(muc(ten, ky, "", "ghim"));
+    }
+    // Navigation pane: the place of a pinned or known folder among them, next to pinning.
+    // Ngăn điều hướng: chỗ của một thư mục ghim hay thư mục quen trong cụm, đặt cạnh mục ghim.
+    for l in menu_phai::cac_lenh_app(&dang.yc.kieu).into_iter().filter(|l| l.la_thu_tu()) {
+        nhom.push(duoc(muc(&menu_phai::bo_dau_tat(l.nhan()), l.ky_hieu(), "", format!("app:{}", l as u32)), !menu_phai::lenh_bi_mo(l, &dang.yc.kieu)));
     }
     if giai_nen {
         nhom.push(muc(tr("Extract All…", "Giải nén tất cả…"), kh::NEN, "", "tep:giai_nen"));

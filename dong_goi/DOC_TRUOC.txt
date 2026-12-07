@@ -182,9 +182,12 @@ Bản zip:
 6. DÙNG HẰNG NGÀY
 -----------------
 a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô địa chỉ)
-- Ngăn trái có hai chế độ không lặp lại nhau (nút ở đầu ngăn). Truy cập nhanh:
-  Trang chủ, thư mục đã ghim và thư mục quen (kéo để đổi thứ tự; chuột phải >
-  Về thứ tự mặc định), Máy này, rồi hai khối mở ra đóng lại được:
+- Ngăn trái có hai chế độ không lặp lại nhau (nút ở đầu ngăn).
+  Cây (mặc định): toàn bộ thư mục. Trang chủ, thư mục đã ghim và thư mục quen
+  (chuột phải > Đưa lên / Đưa xuống để đổi thứ tự, hoặc về thứ tự mặc định),
+  Máy này cùng các ổ đĩa; mỗi thư mục mở dần xuống thư mục con.
+  Truy cập nhanh: không lặp lại thư mục nào, chỉ có hai khối mở ra đóng lại
+  được:
     Hiệu năng: bộ xử lý, bộ nhớ, từng ổ đĩa, mạng, từng card đồ hoạ, như thẻ
     Hiệu năng của Trình quản lý tác vụ. Chỉ đo khi khối đang hiện; bấm một
     hàng để mở Trình quản lý tác vụ.
@@ -192,7 +195,6 @@ a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô đ
     hình nền (Trình quản lý thiết bị, Quản lý đĩa, Terminal tại thư mục đang
     xem, Trình quản lý tác vụ, Cài đặt màn hình...). Terminal (quản trị) thì
     Windows hỏi trước.
-  Cây: toàn bộ cấu trúc thư mục, gồm cả các ổ đĩa.
 - Trang chủ: khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục
   đã ghim và thư mục hay dùng) rồi khối "Gần đây" (tệp mở gần đây). Ghim /
   bỏ ghim bằng chuột phải, đồng bộ với File Explorer.
@@ -284,6 +286,8 @@ i) Tab và mở lại phiên
   Ctrl+1…8 tới tab thứ mấy, Ctrl+9 tab cuối. Kéo tab để đổi chỗ.
 - Bấm chuột giữa vào một thư mục (ở mọi kiểu xem, ngăn trái, ô địa chỉ) thì
   mở nó trong tab nền; chuột giữa vào tab thì đóng tab.
+- Nút bánh răng ở góc phải thanh lệnh: bấm để mở trang Cài đặt trong một tab,
+  bấm lần nữa khi đang xem trang đó để đóng tab và quay về tab trước.
 - Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại.
   Đổi ở Cài đặt > Cửa sổ > Khi mở lại: Mở lại các tab lần trước / Trang chủ.
 

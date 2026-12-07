@@ -19,7 +19,7 @@ use loi::he_thong::LoiTat;
 use loi::vi_tri_ao::{self, ViTriAo};
 use loi::{KetQuaLietKe, LoTim, Ngan, TrangThai, YeuCauLietKe};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -80,6 +80,11 @@ pub struct BoDieuKhien {
     /// Extra callback invoked each time a listing result arrives (used by the auto-run mode).
     /// Việc gọi thêm mỗi khi một kết quả liệt kê đã về (dùng cho chế độ tự chạy).
     khi_tai_xong: RefCell<Option<Rc<dyn Fn()>>>,
+    /// Left pane id of the tab that was shown when the gear opened Settings: pressing the gear
+    /// again goes back to it.
+    /// Mã ngăn trái của tab đang xem lúc nút bánh răng mở Cài đặt: bấm bánh răng lần nữa là quay
+    /// về tab đó.
+    tab_truoc_cai_dat: Cell<Option<u64>>,
 }
 
 fn chuoi(duong: &Path) -> SharedString {
@@ -316,6 +321,10 @@ fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
 
 /// Controller of the UI thread (for modules receiving results from background threads).
 /// Bộ điều khiển của luồng giao diện (cho các mô-đun nhận kết quả từ luồng nền).
+fn la_tab_cai_dat(tab: &loi::tab::Tab) -> bool {
+    tab.ngan.iter().any(|n| n.vi_tri_ao() == Some(ViTriAo::CaiDat))
+}
+
 pub fn bo_hien_tai() -> Option<Rc<BoDieuKhien>> {
     BO.with(|o| o.borrow().clone())
 }
@@ -340,6 +349,7 @@ impl BoDieuKhien {
             ghim: RefCell::new(Vec::new()),
             cho_mo_tep,
             khi_tai_xong: RefCell::new(None),
+            tab_truoc_cai_dat: Cell::new(None),
         });
         BO.with(|o| *o.borrow_mut() = Some(bo.clone()));
         // File icons arriving from the background thread: redraw both lists and the preview pane.
@@ -550,6 +560,31 @@ impl BoDieuKhien {
             gd.set_loi_tat_cuoi(hang(ds.iter().rposition(nhanh)));
         }
         self.loi_tat_gd.set_vec(ds);
+    }
+
+    /// Place of `duong` in the Quick access group (pinned and known folders) and the size of the
+    /// group; `None` when it is not one of them.
+    /// Vị trí của `duong` trong cụm Truy cập nhanh (thư mục ghim và thư mục quen) và số mục của
+    /// cụm; `None` khi nó không thuộc cụm.
+    pub fn vi_tri_nhanh(&self, duong: &Path) -> Option<(usize, usize)> {
+        let khoa = he_thong::khoa_loi_tat(duong);
+        let cum: Vec<String> = self
+            .loi_tat_gd
+            .iter()
+            .filter(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN)
+            .map(|l| he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str())))
+            .collect();
+        cum.iter().position(|k| *k == khoa).map(|i| (i, cum.len()))
+    }
+
+    /// Moves `duong` one place up (`lech` -1) or down (+1) in the Quick access group.
+    /// Dời `duong` lên một chỗ (`lech` -1) hoặc xuống một chỗ (+1) trong cụm Truy cập nhanh.
+    pub fn doi_cho_nhanh(&self, duong: &Path, lech: i32) {
+        let dau = self.loi_tat_gd.iter().position(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN);
+        if let (Some((i, _)), Some(dau)) = (self.vi_tri_nhanh(duong), dau) {
+            let tu = (dau + i) as i32;
+            self.xep_loi_tat(tu, tu + lech);
+        }
     }
 
     /// Moves row `tu` of the Quick access group to row `den` and remembers the order.
@@ -940,7 +975,13 @@ impl BoDieuKhien {
     /// The gear button: switches to the Settings tab if one is open, otherwise opens it in a new tab.
     /// Nút bánh răng: chuyển sang tab Cài đặt nếu đã mở, không thì mở trong tab mới.
     pub fn mo_trang_cai_dat(&self) {
-        let co = self.trang_thai.borrow().cac_tab().iter().position(|tab| tab.ngan.iter().any(|n| n.vi_tri_ao() == Some(ViTriAo::CaiDat)));
+        let co = self.tab_cai_dat();
+        {
+            let t = self.trang_thai.borrow();
+            if !la_tab_cai_dat(t.tab_hien()) {
+                self.tab_truoc_cai_dat.set(Some(t.tab_hien().ngan[0].ma()));
+            }
+        }
         if let Some(ui) = self.ui() {
             crate::cai_dat::dat_cong_tac_trang_chu(&ui);
         }
@@ -952,6 +993,40 @@ impl BoDieuKhien {
             }
             None => self.mo_tab_moi(&ViTriAo::CaiDat.duong()),
         }
+    }
+
+    fn tab_cai_dat(&self) -> Option<usize> {
+        self.trang_thai.borrow().cac_tab().iter().position(la_tab_cai_dat)
+    }
+
+    /// The gear button is a switch: it opens Settings, and pressed again while Settings is the
+    /// tab shown it closes that tab and goes back to the tab the user came from.
+    /// Nút bánh răng là một công tắc: bấm thì mở Cài đặt, bấm lần nữa khi đang xem tab Cài đặt thì
+    /// đóng tab đó và quay về tab người dùng vừa rời.
+    pub fn bat_tat_trang_cai_dat(&self) {
+        let (hien, dang_xem, so_tab) = {
+            let t = self.trang_thai.borrow();
+            (t.vi_tri_tab(), la_tab_cai_dat(t.tab_hien()), t.so_tab())
+        };
+        if !dang_xem {
+            return self.mo_trang_cai_dat();
+        }
+        // Settings is the only tab: put the start page behind it first, so closing leaves a tab.
+        // Cài đặt là tab duy nhất: thêm trang mở đầu trước, để đóng xong vẫn còn một tab.
+        if so_tab == 1 {
+            let dau = self.thu_muc_tab_moi();
+            let yeu_cau = self.sua(|t| t.them_tab(dau));
+            self.chay(yeu_cau);
+        }
+        let truoc = self.tab_truoc_cai_dat.take();
+        self.sua(|t| {
+            t.dong_tab(hien);
+            if let Some(i) = truoc.and_then(|ma| t.cac_tab().iter().position(|tab| tab.ngan[0].ma() == ma)) {
+                t.chon_tab(i);
+            }
+        });
+        self.dat_lai_hang();
+        self.dong_bo();
     }
 
     /// Reloads both panes of the current tab (after a rule changed files on disk).

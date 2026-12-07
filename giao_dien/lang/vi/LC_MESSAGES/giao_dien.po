@@ -905,8 +905,8 @@ msgstr "Đặt lại"
 msgid "Navigation pane shows"
 msgstr "Ngăn điều hướng hiện"
 
-msgid "Quick access: pinned folders and drives. Tree: every folder, expandable. Also switchable at the top of the pane."
-msgstr "Truy cập nhanh: thư mục đã ghim và ổ đĩa. Cây: mọi thư mục, mở rộng được. Cũng đổi được ở đầu ngăn."
+msgid "Tree: Home, pinned folders, This PC and every folder under them. Quick access: the PC's performance and the Windows system tools. Also switchable at the top of the pane."
+msgstr "Cây: Trang chủ, thư mục đã ghim, Máy này và mọi thư mục bên dưới. Truy cập nhanh: hiệu năng của máy và các công cụ hệ thống của Windows. Cũng đổi được ở đầu ngăn."
 
 msgid "Expand to open folder"
 msgstr "Mở rộng tới thư mục đang mở"

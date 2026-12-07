@@ -58,10 +58,12 @@ pub enum LenhApp {
     SuaDiaChi,
     XoaLichSuDiaChi,
     ThuTuMacDinh,
+    DuaLen,
+    DuaXuong,
 }
 
 impl LenhApp {
-    const TAT_CA: [LenhApp; 15] = [
+    const TAT_CA: [LenhApp; 17] = [
         LenhApp::MoTabMoi,
         LenhApp::MoNganKia,
         LenhApp::MoViTri,
@@ -77,12 +79,20 @@ impl LenhApp {
         LenhApp::SuaDiaChi,
         LenhApp::XoaLichSuDiaChi,
         LenhApp::ThuTuMacDinh,
+        LenhApp::DuaLen,
+        LenhApp::DuaXuong,
     ];
 
     /// From its number (`LenhApp as u32`), as carried in the Windows 11-style menu's commands.
     /// Từ số của nó (`LenhApp as u32`), như lệnh của bảng chọn kiểu Windows 11 mang theo.
     pub fn tu_so(so: u32) -> Option<Self> {
         Self::TAT_CA.into_iter().find(|l| *l as u32 == so)
+    }
+
+    /// Commands that order the Quick access group of the navigation pane.
+    /// Các lệnh xếp thứ tự cụm Truy cập nhanh của ngăn điều hướng.
+    pub fn la_thu_tu(self) -> bool {
+        matches!(self, LenhApp::DuaLen | LenhApp::DuaXuong | LenhApp::ThuTuMacDinh)
     }
 
     /// Menu text (`&` marks the Alt access key).
@@ -104,6 +114,8 @@ impl LenhApp {
             LenhApp::SuaDiaChi => loi::ngon_ngu::tr("&Edit address", "Sử&a địa chỉ"),
             LenhApp::XoaLichSuDiaChi => loi::ngon_ngu::tr("&Delete history", "&Xoá lịch sử"),
             LenhApp::ThuTuMacDinh => loi::ngon_ngu::tr("Reset Quick access &order", "Đưa Truy cập nhanh về thứ tự &mặc định"),
+            LenhApp::DuaLen => loi::ngon_ngu::tr("Move &up", "Đưa &lên"),
+            LenhApp::DuaXuong => loi::ngon_ngu::tr("Move do&wn", "Đưa &xuống"),
         }
     }
 
@@ -125,6 +137,8 @@ impl LenhApp {
             LenhApp::SuaDiaChi => "\u{E70F}",        // Edit (doi_ten)
             LenhApp::XoaLichSuDiaChi => "\u{E74D}",  // Delete (xoa)
             LenhApp::ThuTuMacDinh => "\u{E7A7}",     // Undo (hoan_tac)
+            LenhApp::DuaLen => "\u{E74A}",           // Up
+            LenhApp::DuaXuong => "\u{E74B}",         // Down
         }
     }
 }
@@ -322,6 +336,14 @@ pub fn cac_lenh_app(kieu: &KieuMenu) -> Vec<LenhApp> {
             if !m.cac.is_empty() {
                 ds.push(LenhApp::SaoChepDuongDan);
             }
+            // A pinned or known folder of the navigation pane: its place among them (the Tree
+            // has no dragging to reorder).
+            // Thư mục ghim hoặc thư mục quen của ngăn điều hướng: chỗ của nó trong cụm (Cây không
+            // kéo để đổi thứ tự được).
+            if m.noi == NoiBam::DieuHuong && vi_tri_nhanh(m).is_some() {
+                ds.push(LenhApp::DuaLen);
+                ds.push(LenhApp::DuaXuong);
+            }
             if m.noi == NoiBam::DieuHuong && !crate::cai_dat::thu_tu_loi_tat().is_empty() {
                 ds.push(LenhApp::ThuTuMacDinh);
             }
@@ -333,6 +355,17 @@ pub fn cac_lenh_app(kieu: &KieuMenu) -> Vec<LenhApp> {
     }
 }
 
+/// Place of the item in the Quick access group and the group's size (see
+/// `BoDieuKhien::vi_tri_nhanh`); `None` without a window (tests) or for any other item.
+/// Vị trí của mục trong cụm Truy cập nhanh và số mục của cụm (xem `BoDieuKhien::vi_tri_nhanh`);
+/// `None` khi không có cửa sổ (kiểm thử) hoặc với mục khác.
+fn vi_tri_nhanh(m: &MucMenu) -> Option<(usize, usize)> {
+    match m.cac.as_slice() {
+        [(d, _)] => crate::dieu_khien::bo_hien_tai()?.vi_tri_nhanh(d),
+        _ => None,
+    }
+}
+
 /// App command greyed out in this menu (nothing to close, a page with no address to copy…).
 /// Lệnh của ứng dụng bị mờ trong bảng chọn này (không còn gì để đóng, trang không có địa chỉ để chép…).
 pub fn lenh_bi_mo(l: LenhApp, kieu: &KieuMenu) -> bool {
@@ -341,6 +374,8 @@ pub fn lenh_bi_mo(l: LenhApp, kieu: &KieuMenu) -> bool {
         (LenhApp::DongTabPhai, KieuMenu::Tab { vi_tri, so_tab }) => vi_tri + 1 >= *so_tab,
         (LenhApp::SaoChepDiaChi, KieuMenu::DiaChi { duong }) => la_ao(duong),
         (LenhApp::SaoChepDiaChiChu, KieuMenu::DiaChi { duong }) => chu_dia_chi(duong).is_none(),
+        (LenhApp::DuaLen, KieuMenu::Muc(m)) => vi_tri_nhanh(m).is_none_or(|(i, _)| i == 0),
+        (LenhApp::DuaXuong, KieuMenu::Muc(m)) => vi_tri_nhanh(m).is_none_or(|(i, n)| i + 1 >= n),
         _ => false,
     }
 }
@@ -835,6 +870,11 @@ pub(crate) fn lam_app(bo: &BoDieuKhien, lenh: LenhApp, kieu: &KieuMenu) {
         (LenhApp::ThuTuMacDinh, _) => {
             crate::cai_dat::luu_thu_tu_loi_tat(&[]);
             bo.dung_lai_loi_tat();
+        }
+        (LenhApp::DuaLen | LenhApp::DuaXuong, KieuMenu::Muc(m)) => {
+            if let Some((d, _)) = m.cac.first() {
+                bo.doi_cho_nhanh(d, if lenh == LenhApp::DuaLen { -1 } else { 1 });
+            }
         }
         (LenhApp::XoaLichSuDiaChi, KieuMenu::DiaChi { .. }) => {
             crate::dia_chi::xoa_da_go();

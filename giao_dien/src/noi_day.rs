@@ -152,6 +152,7 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     gd.on_cay_keo(crate::cay_thu_muc::keo_qua);
     noi!(gd, bo, on_lenh_trang_chu, |b, lenh| { b.lenh_trang_chu(lenh.as_str()) });
     noi!(gd, bo, on_mo_trang_cai_dat, |b| { b.mo_trang_cai_dat() });
+    noi!(gd, bo, on_bat_tat_trang_cai_dat, |b| { b.bat_tat_trang_cai_dat() });
     noi!(gd, bo, on_bam_cot, |b, so_ngan, cot| {
         if so_ngan == 0 && tim_ca_may::dang_hien() {
             return;
