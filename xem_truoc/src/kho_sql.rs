@@ -25,7 +25,9 @@ use std::time::Duration;
 /// and blue swapped before (fixed in `wic.rs`), so the thumbnails saved by version 1 are dropped.
 /// Phiên bản lược đồ, lưu ở `PRAGMA user_version`. 2: ảnh thu bằng bộ thu của WIC trước đây bị
 /// đảo đỏ và lam (đã sửa ở `wic.rs`), nên các hình thu nhỏ bản 1 đã lưu bị bỏ.
-pub(crate) const PHIEN_BAN: i32 = 2;
+/// 3: pages of documents are made from their content (`trang/`); older pictures are dropped.
+/// 3: trang tài liệu dựng từ nội dung (`trang/`); hình cũ bị bỏ.
+pub(crate) const PHIEN_BAN: i32 = 3;
 /// Wait time when another process holds the write lock.
 /// Thời gian chờ khi tiến trình khác đang giữ khoá ghi.
 pub(crate) const CHO_KHOA: Duration = Duration::from_secs(10);
@@ -71,7 +73,7 @@ pub(crate) fn khoi_tao(kn: &Connection) -> rusqlite::Result<()> {
         let pb: i32 = kn.query_row("PRAGMA user_version", [], |h| h.get(0))?;
         if pb < PHIEN_BAN {
             kn.execute_batch(LUOC_DO)?;
-            if pb == 1 {
+            if pb > 0 {
                 // Made again from the files when next shown.
                 // Lần hiện sau tạo lại từ tệp.
                 kn.execute_batch("DELETE FROM hinh;")?;

@@ -1,10 +1,12 @@
-// The "Preview" section of the right-hand pane: info on the selected file (name, type,
-// size, date modified) and a 256 preview image if the file type has one.
-// Mục "Xem trước" của khung bên phải: thông tin tệp đang chọn (tên, loại,
-// kích thước, ngày sửa) và hình xem trước 256 nếu loại tệp có hình.
+// The "Preview" section of the right-hand pane: the content of the selected item (picture, document
+// pages to turn, text, entries of a zip file or folder), then its info (name, type, size, dates).
+// Mục "Xem trước" của khung bên phải: nội dung của mục đang chọn (hình, trang tài liệu lật được,
+// chữ, danh sách trong tệp zip hay thư mục), rồi thông tin của nó (tên, loại, kích thước, ngày).
 
 import { Token } from "token.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NutBieuTuong } from "co_ban.slint";
 import { GD } from "trang_thai.slint";
 
 component DongThongTin inherits HorizontalLayout {
@@ -34,7 +36,10 @@ export component KhungXemTruoc inherits VerticalLayout {
     // A tall image takes at most `ti_le_hinh_xem` of the window height, so the details stay in view.
     // Ảnh dọc chiếm tối đa `ti_le_hinh_xem` chiều cao cửa sổ, để phần chi tiết vẫn còn thấy.
     property <length> rong_hinh: max(Token.net, root.width - 2 * Token.k2);
-    property <length> cao_hinh_max: max(Token.cao_hinh_xem, GD.cao_cua_so * Token.ti_le_hinh_xem) - 2 * Token.k2;
+    property <length> cao_anh_max: max(Token.cao_hinh_xem, GD.cao_cua_so * Token.ti_le_hinh_xem) - 2 * Token.k2;
+    property <length> cao_tl_max: max(Token.cao_hinh_xem, GD.cao_cua_so - Token.cao_quanh_tai_lieu) - 2 * Token.k2;
+    property <length> cao_hinh_max: GD.xem.tai_lieu ? root.cao_tl_max : root.cao_anh_max;
+    property <bool> co_ds: GD.xem.cac_muc.length > 0;
     property <length> cao_theo_hinh: GD.xem.co_hinh && GD.xem.hinh.width > 0 ? clamp(root.rong_hinh * GD.xem.hinh.height / GD.xem.hinh.width, Token.cao_hinh_xem / 2, root.cao_hinh_max) + 2 * Token.k2 : 0px;
     property <length> cao_truoc: Token.cao_hinh_xem;
     changed cao_theo_hinh => {
@@ -45,15 +50,16 @@ export component KhungXemTruoc inherits VerticalLayout {
     // Rust makes an image of exactly this size (the software renderer does not smooth when scaling).
     // Rust làm hình đúng cỡ này (bộ vẽ phần mềm không làm mịn khi co giãn).
     property <int> o_rong: round(root.rong_hinh / 1phx);
-    property <int> o_cao: round(root.cao_hinh_max / 1phx);
+    property <int> o_cao: round(root.cao_anh_max / 1phx);
+    property <int> o_cao_tl: round(root.cao_tl_max / 1phx);
     changed o_rong => {
-        GD.dat_o_xem(self.o_rong, self.o_cao);
+        GD.dat_o_xem(self.o_rong, self.o_cao, self.o_cao_tl);
     }
     changed o_cao => {
-        GD.dat_o_xem(self.o_rong, self.o_cao);
+        GD.dat_o_xem(self.o_rong, self.o_cao, self.o_cao_tl);
     }
     init => {
-        GD.dat_o_xem(self.o_rong, self.o_cao);
+        GD.dat_o_xem(self.o_rong, self.o_cao, self.o_cao_tl);
     }
     spacing: Token.k4;
 
@@ -61,7 +67,7 @@ export component KhungXemTruoc inherits VerticalLayout {
     // aspect ratio. File types without an image keep the large Windows icon.
     // Hình xem trước của tệp đang chọn (kho `xem_truoc`): rộng theo khung, giữ tỉ lệ. Loại tệp
     // không có hình thì giữ biểu tượng lớn của Windows.
-    Rectangle {
+    if GD.xem.chu == "" && !root.co_ds: Rectangle {
         height: root.cao_theo_hinh > 0px ? root.cao_theo_hinh : GD.xem.dang_tao ? root.cao_truoc : Token.cao_hinh_xem;
         border-radius: Token.bo_the;
         background: Token.mat_2;
@@ -75,6 +81,24 @@ export component KhungXemTruoc inherits VerticalLayout {
             image-fit: contain;
             accessible-role: image;
             accessible-label: @tr("Preview of {}", GD.xem.ten);
+        }
+        // Wheel turns the pages; at the first and last page it scrolls the pane.
+        // Con lăn lật trang; ở trang đầu và trang cuối thì cuộn khung.
+        if GD.xem.so_trang > 1: TouchArea {
+            property <length> don;
+            scroll-event(e) => {
+                if (e.modifiers.control || e.delta-y == 0px || (e.delta-y > 0px && GD.xem.trang <= 1) || (e.delta-y < 0px && GD.xem.trang >= GD.xem.so_trang)) {
+                    return reject;
+                }
+                // Small steps of a touchpad add up to one page.
+                // Các bước nhỏ của bàn di chuột cộng dồn thành một trang.
+                self.don += e.delta-y;
+                if (abs(self.don) >= 50px) {
+                    GD.lat_trang(self.don > 0px ? -1 : 1);
+                    self.don = 0px;
+                }
+                accept
+            }
         }
         if !GD.xem.co_hinh: VerticalLayout {
             alignment: center;
@@ -100,6 +124,131 @@ export component KhungXemTruoc inherits VerticalLayout {
                 horizontal-alignment: center;
             }
         }
+    }
+
+    // Pages of the document: previous, "3 / 9" (with the sheet's name), next.
+    // Các trang của tài liệu: trước, "3 / 9" (kèm tên trang tính), sau.
+    if GD.xem.so_trang > 1: HorizontalLayout {
+        alignment: center;
+        spacing: Token.k2;
+        NutBieuTuong {
+            ky_hieu: KyHieu.trai_nho;
+            goi_y: @tr("Previous page");
+            mo: GD.xem.trang <= 1;
+            bam => {
+                GD.lat_trang(-1);
+            }
+        }
+
+        Text {
+            text: GD.xem.ten_trang == "" ? GD.xem.trang + " / " + GD.xem.so_trang : GD.xem.ten_trang + "  ·  " + GD.xem.trang + " / " + GD.xem.so_trang;
+            font-size: Token.co_nut;
+            color: Token.chu_2;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        NutBieuTuong {
+            ky_hieu: KyHieu.phai_nho;
+            goi_y: @tr("Next page");
+            mo: GD.xem.trang >= GD.xem.so_trang;
+            bam => {
+                GD.lat_trang(1);
+            }
+        }
+    }
+
+    // Text file: its text, selectable and copyable.
+    // Tệp văn bản: chữ của nó, bôi chọn và chép được.
+    if GD.xem.chu != "": Rectangle {
+        height: clamp(chu.preferred-height + 2 * Token.k2, Token.cao_nut * 2, root.cao_tl_max);
+        border-radius: Token.bo_the;
+        background: Token.mat;
+        border-width: Token.net;
+        border-color: Token.vien;
+        clip: true;
+        cuon := ScrollView {
+            property <string> cua: GD.xem.ten;
+            changed cua => {
+                self.content-y = 0px;
+            }
+            content-width: self.visible-width;
+            content-height: chu.preferred-height + 2 * Token.k2;
+            chu := TextInput {
+                x: Token.k2;
+                y: Token.k2;
+                width: cuon.visible-width - 2 * Token.k2;
+                height: self.preferred-height;
+                text: GD.xem.chu;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+                font-family: Token.phong_ma;
+                font-size: Token.co_nhan;
+                color: Token.chu;
+                selection-background-color: Token.boi_den;
+                selection-foreground-color: Token.chu;
+                accessible-label: @tr("Preview of {}", GD.xem.ten);
+            }
+        }
+    }
+
+    // Zip file or folder: what is inside.
+    // Tệp zip hay thư mục: những gì ở bên trong.
+    if root.co_ds: Rectangle {
+        height: min(GD.xem.cac_muc.length * Token.cao_nut + 2 * Token.k1, root.cao_tl_max);
+        border-radius: Token.bo_the;
+        background: Token.mat;
+        border-width: Token.net;
+        border-color: Token.vien;
+        clip: true;
+        ListView {
+            x: Token.k1;
+            y: Token.k1;
+            width: parent.width - 2 * Token.k1;
+            height: parent.height - 2 * Token.k1;
+            for m in GD.xem.cac_muc: Rectangle {
+                height: Token.cao_nut;
+                HorizontalLayout {
+                    padding-left: Token.k2;
+                    padding-right: Token.k2;
+                    spacing: Token.k2;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        Image {
+                            width: Token.co_bt_tep;
+                            height: Token.co_bt_tep;
+                            source: m.hinh;
+                        }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: m.ten;
+                        font-size: Token.co_nut;
+                        color: Token.chu;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: m.phu;
+                        font-size: Token.co_nhan;
+                        color: Token.chu_3;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    if GD.xem.chu_them != "": Text {
+        text: GD.xem.chu_them;
+        font-size: Token.co_nhan;
+        color: Token.chu_3;
+        wrap: word-wrap;
     }
 
     if GD.xem.co_chon: Text {

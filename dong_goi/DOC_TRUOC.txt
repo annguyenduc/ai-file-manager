@@ -207,16 +207,19 @@ b) Tìm trong thư mục
   Chữ thường không cần dấu: "ban ve" vẫn tìm ra "Bản vẽ".
 
 c) Chuột phải
-- Bảng chọn thật của Windows (Mở bằng, Gửi tới, Thuộc tính, 7-Zip…). Trên
-  cùng là lệnh của ứng dụng: Mở trong tab mới, Mở ở ngăn kia, Mở vị trí tệp,
-  Sao chép đường dẫn. Xoá, cắt, chép, dán, đổi tên, thư mục mới trong bảng
-  đi qua ứng dụng nên hoàn tác được.
-- Bảng chọn vẽ theo giao diện của ứng dụng (màu sáng / tối, phông, biểu tượng)
-  ở cả bảng con như Mới ▸. Riêng mục mà phần mềm khác tự vẽ (một số mục của
-  Gửi tới ▸, phần mở rộng cũ) giữ kiểu của Windows ở chế độ cùng màu.
+- Một bảng duy nhất cho mọi lệnh. Hàng nút trên cùng: Cắt, Chép, Đổi tên, Sao
+  chép đường dẫn, Chia sẻ, Xoá. Bên dưới xếp theo nhóm: mở (Mở bằng, Sửa, In,
+  tab mới, cửa sổ mới, Terminal), nén (ZIP, WinRAR, 7-Zip), ứng dụng khác,
+  Windows (Gửi tới, Tạo lối tắt, Cấp quyền truy cập…), Thuộc tính.
+- Cắt, chép, dán, đổi tên, xoá đi qua ứng dụng nên hoàn tác được. Giữ Shift để
+  có thêm lệnh mở rộng của Windows.
+- Lâu không mở bảng thì lần đầu có thể thêm vài hàng sau một thoáng, vì có ứng
+  dụng trả lời Windows chậm.
 - Phím Menu hoặc Shift+F10 mở bảng chọn tại mục đang chọn. Chuột phải vào tab
   có Tab mới, Nhân đôi tab, Đóng tab, Đóng các tab bên phải, Đóng các tab khác.
 - Alt+Enter mở hộp Thuộc tính của Windows.
+- Khung Xem trước: Word, Excel, PowerPoint, PDF hiện từng trang, lật bằng ‹ ›
+  hoặc lăn chuột; tệp chữ hiện phần đầu; tệp zip, thư mục liệt kê bên trong.
 
 d) Kéo thả
 - Kéo mục vào thư mục, sang ngăn kia, vào lối tắt / ổ đĩa ở ngăn trái, hoặc

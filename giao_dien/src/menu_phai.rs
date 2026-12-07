@@ -1,57 +1,30 @@
-//! Context menus: the real Windows menu (IContextMenu) for items,
-//! the folder background and navigation pane shortcuts; a custom menu for tabs.
+//! Right-click requests: what was clicked (items, empty space, navigation shortcut, tab, address
+//! bar), the app's own commands, and the shell COM helpers. The menu itself is src/menu_moi.rs.
 //!
-//! - **Items** (one or more items with the same parent folder): `IShellFolder::GetUIObjectOf`
-//!   on the parent folder. Items with different parents (search results) only take the clicked item.
-//!   At the top are the app's own commands ("Open in new tab", "Open in other pane",
-//!   "Open file location", "Copy path"), a separator, then the Windows part
-//!   (Open with, Send to, Share, Properties, 7-Zip...).
-//! - **Background** (empty space in the list): `IShellFolder::CreateViewObject` of the open
-//!   folder (New ▸, Paste, Properties, Open in Terminal...). Virtual pages (Home,
-//!   This PC) and whole-machine search results have no Windows part.
-//! - **Tab**: only app commands (New tab, Duplicate tab, Close tab, Close other tabs).
-//!
-//! The menu is opened with `TrackPopupMenuEx` (Windows' modal loop). To keep that loop
-//! from running nested inside a Slint/winit callback (winit can't paint while
-//! inside a callback), the callback only records the request, then posts a custom
-//! message to the window; the subclass here receives that message in the outermost
-//! message loop and opens the menu. While the menu is open, the subclass forwards WM_INITMENUPOPUP,
-//! WM_DRAWITEM, WM_MEASUREITEM, WM_MENUCHAR to IContextMenu3/2 (the Open with,
-//! Send to, New submenus are built lazily and owner-drawn).
+//! - **Items** (one or more items with the same parent folder): `IShellFolder::GetUIObjectOf` on the
+//!   parent folder. Items with different parents (search results) only take the clicked item.
+//! - **Background** (empty space in the list): `IShellFolder::CreateViewObject` of the open folder.
+//!   Virtual pages and whole-machine search results have no Windows part.
+//! - **Tab**, **address bar**: only app commands.
 //!
 //! Verbs the app already implements (with Undo) go through the app: delete, cut, copy, paste,
-//! rename, newfolder (see [`dinh_tuyen`]). All other verbs call Windows' `InvokeCommand`,
-//! then the folder is relisted (the app has no folder watcher yet).
-//! Bảng chọn chuột phải: bảng chọn thật của Windows (IContextMenu) cho mục,
-//! nền thư mục và lối tắt của ngăn trái; bảng chọn riêng cho tab.
+//! rename, newfolder (see [`dinh_tuyen`]). All other verbs call Windows' `InvokeCommand`.
+//! Yêu cầu chuột phải: bấm vào đâu (mục, chỗ trống, lối tắt điều hướng, tab, ô địa chỉ), lệnh riêng
+//! của ứng dụng, và các hàm COM của shell. Bảng chọn nằm ở src/menu_moi.rs.
 //!
-//! - **Mục** (một hay nhiều mục cùng thư mục cha): `IShellFolder::GetUIObjectOf`
-//!   trên thư mục cha. Các mục khác cha (kết quả tìm) thì chỉ lấy mục được bấm.
-//!   Trên cùng là lệnh riêng của ứng dụng ("Mở trong tab mới", "Mở ở ngăn kia",
-//!   "Mở vị trí tệp", "Sao chép đường dẫn"), một vạch ngăn, rồi tới phần của Windows
-//!   (Mở bằng, Gửi tới, Chia sẻ, Thuộc tính, 7-Zip...).
-//! - **Nền** (chỗ trống của danh sách): `IShellFolder::CreateViewObject` của thư
-//!   mục đang mở (Mới ▸, Dán, Thuộc tính, Mở trong Terminal...). Trang ảo (Trang chủ,
-//!   Máy này) và kết quả tìm cả máy không có phần của Windows.
-//! - **Tab**: chỉ lệnh của ứng dụng (Tab mới, Nhân đôi tab, Đóng tab, Đóng các tab khác).
+//! - **Mục** (một hay nhiều mục cùng thư mục cha): `IShellFolder::GetUIObjectOf` trên thư mục cha.
+//!   Các mục khác cha (kết quả tìm) thì chỉ lấy mục được bấm.
+//! - **Nền** (chỗ trống của danh sách): `IShellFolder::CreateViewObject` của thư mục đang mở. Trang
+//!   ảo và kết quả tìm cả máy không có phần của Windows.
+//! - **Tab**, **ô địa chỉ**: chỉ lệnh của ứng dụng.
 //!
-//! Bảng chọn mở bằng `TrackPopupMenuEx` (vòng lặp modal của Windows). Để vòng lặp
-//! đó không chạy lồng trong lời gọi lại của Slint/winit (winit không vẽ được khi
-//! đang ở trong lời gọi lại), lời gọi lại chỉ ghi yêu cầu rồi gửi một thông điệp
-//! riêng tới cửa sổ; subclass ở đây nhận thông điệp đó ở vòng lặp thông điệp ngoài
-//! cùng và mở bảng chọn. Trong lúc bảng chọn mở, subclass chuyển WM_INITMENUPOPUP,
-//! WM_DRAWITEM, WM_MEASUREITEM, WM_MENUCHAR cho IContextMenu3/2 (bảng con Mở bằng,
-//! Gửi tới, Mới dựng lười và tự vẽ).
-//!
-//! Động từ ứng dụng đã làm (có Hoàn tác) đi qua ứng dụng: delete, cut, copy, paste,
-//! rename, newfolder (xem [`dinh_tuyen`]). Mọi động từ khác gọi `InvokeCommand` của
-//! Windows, xong thì liệt kê lại thư mục (ứng dụng chưa có bộ theo dõi thư mục).
+//! Động từ ứng dụng đã làm (có Hoàn tác) đi qua ứng dụng: delete, cut, copy, paste, rename,
+//! newfolder (xem [`dinh_tuyen`]). Mọi động từ khác gọi `InvokeCommand` của Windows.
 
 use crate::dieu_khien::BoDieuKhien;
 use crate::quy_tac_gd::{self, rut_gon, ten, Viec};
-use crate::{bang_tam, che_do, lenh_tep, menu_ve, tim_ca_may, CuaSo, GD};
+use crate::{bang_tam, che_do, lenh_tep, tim_ca_may, CuaSo, GD};
 use slint::ComponentHandle;
-use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -62,9 +35,6 @@ use std::time::Duration;
 /// Khoảng mã lệnh dành cho Windows (idCmdFirst..=idCmdLast của QueryContextMenu).
 pub const ID_SHELL_DAU: u32 = 1;
 pub const ID_SHELL_CUOI: u32 = 0x7FFF;
-/// App command IDs start here, outside the Windows range.
-/// Mã lệnh của ứng dụng bắt đầu từ đây, nằm ngoài khoảng của Windows.
-const ID_APP: u32 = 0x8000;
 /// Maximum number of folders opened in new tabs at once.
 /// Mở trong tab mới tối đa bấy nhiêu thư mục một lần.
 const TOI_DA_TAB: usize = 20;
@@ -108,14 +78,6 @@ impl LenhApp {
         LenhApp::XoaLichSuDiaChi,
         LenhApp::ThuTuMacDinh,
     ];
-
-    pub fn id(self) -> u32 {
-        ID_APP + self as u32
-    }
-
-    pub fn tu_id(id: u32) -> Option<Self> {
-        Self::TAT_CA.into_iter().find(|l| l.id() == id)
-    }
 
     /// From its number (`LenhApp as u32`), as carried in the Windows 11-style menu's commands.
     /// Từ số của nó (`LenhApp as u32`), như lệnh của bảng chọn kiểu Windows 11 mang theo.
@@ -167,51 +129,6 @@ impl LenhApp {
     }
 }
 
-/// Icons for common Windows verbs (items without their own image), same glyph set
-/// as the app's command bar.
-/// Biểu tượng cho động từ quen của Windows (mục không kèm hình riêng), cùng bộ ký tự
-/// với thanh lệnh của ứng dụng.
-pub fn ky_hieu_dong_tu(dong_tu: &str) -> Option<&'static str> {
-    Some(match dong_tu.to_ascii_lowercase().as_str() {
-        "open" | "edit" => "\u{E8E5}",
-        "opennewwindow" | "opennewprocess" => "\u{E8A7}",
-        "cut" => "\u{E8C6}",
-        "copy" => "\u{E8C8}",
-        "paste" | "pastelink" => "\u{E77F}",
-        "delete" => "\u{E74D}",
-        "rename" => "\u{E8AC}",
-        "properties" => "\u{E946}",
-        "link" => "\u{E71B}",
-        "windows.modernshare" | "share" => "\u{E72D}",
-        "pintohome" => "\u{E718}",
-        "unpinfromhome" => "\u{E77A}",
-        "print" => "\u{E749}",
-        "refresh" => "\u{E72C}",
-        "cmd" | "powershell" | "opencmd" => "\u{E756}",
-        _ => return None,
-    })
-}
-
-/// Who owns the command ID returned by `TrackPopupMenuEx`.
-/// Mã lệnh `TrackPopupMenuEx` trả về thuộc về ai.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoaiId {
-    /// Menu closed, nothing chosen.
-    /// Đóng bảng chọn, không chọn gì.
-    Huy,
-    /// Windows command: offset from idCmdFirst (used for GetCommandString, InvokeCommand).
-    /// Lệnh của Windows: độ lệch so với idCmdFirst (dùng cho GetCommandString, InvokeCommand).
-    Shell(u32),
-    App(LenhApp),
-}
-
-pub fn phan_loai_id(id: u32) -> LoaiId {
-    if (ID_SHELL_DAU..=ID_SHELL_CUOI).contains(&id) {
-        return LoaiId::Shell(id - ID_SHELL_DAU);
-    }
-    LenhApp::tu_id(id).map(LoaiId::App).unwrap_or(LoaiId::Huy)
-}
-
 /// Windows verbs that the app performs instead.
 /// Động từ của Windows được ứng dụng làm thay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,7 +168,7 @@ pub fn dinh_tuyen(dong_tu: &str) -> DinhTuyen {
 
 /// Verbs that only open or view: they change nothing on disk, so no relisting is needed.
 /// Động từ chỉ mở, xem: không đổi gì trên đĩa nên không cần liệt kê lại.
-fn chi_doc(dong_tu: &str) -> bool {
+pub fn chi_doc(dong_tu: &str) -> bool {
     matches!(
         dong_tu.to_ascii_lowercase().as_str(),
         "open"
@@ -469,7 +386,6 @@ pub fn dinh_tuyen_theo(dong_tu: &str, kieu: &KieuMenu) -> DinhTuyen {
 
 /// Menu item label: strip the `&` access-key marker (keep `&&` as `&`).
 /// Nhãn của mục bảng chọn: bỏ dấu `&` đánh phím tắt (giữ `&&` thành `&`).
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn bo_dau_tat(nhan: &str) -> String {
     let mut ra = String::with_capacity(nhan.len());
     let mut it = nhan.chars().peekable();
@@ -553,7 +469,7 @@ fn muc_tim(bo: &BoDieuKhien, hang: usize) -> Option<MucMenu> {
     })
 }
 
-fn phim_dang_giu(vk: u16) -> bool {
+pub(crate) fn phim_dang_giu(vk: u16) -> bool {
     // SAFETY: only queries this thread's key state.
     // SAFETY: chỉ hỏi trạng thái phím của luồng này.
     unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(vk as i32) < 0 }
@@ -628,8 +544,6 @@ pub fn bam_phai_phim(bo: &BoDieuKhien, so_ngan: i32, hang: i32, x: f32, y: f32) 
             None => nen_cua_ngan(bo, so),
         }
     };
-    // Shift+F10 opens the classic menu directly (Windows 11); the Menu key the new one.
-    // Shift+F10 mở thẳng bảng cổ điển (Windows 11); phím Menu mở bảng mới.
     gui(bo, YeuCau { kieu, diem, shift: shift() });
 }
 
@@ -738,9 +652,9 @@ pub fn noi(ui: &CuaSo, bo: &std::rc::Rc<BoDieuKhien>) {
 }
 
 /// Runs a Windows verb (`None`: the default command, as a double-click would) on items of one
-/// folder, or on a folder's background when `cac` is empty — without showing the classic menu.
+/// folder, or on a folder's background when `cac` is empty — without the menu.
 /// Chạy một động từ của Windows (`None`: lệnh mặc định, như bấm đúp) trên các mục cùng thư
-/// mục, hoặc trên nền một thư mục khi `cac` rỗng — không hiện bảng cổ điển.
+/// mục, hoặc trên nền một thư mục khi `cac` rỗng — không qua bảng chọn.
 pub(crate) fn chay_dong_tu(bo: &BoDieuKhien, cac: &[PathBuf], nen: Option<&Path>, dong_tu: Option<&str>) -> Result<(), String> {
     let hwnd = hwnd_cua(bo);
     let _com = shell::Com::moi();
@@ -768,328 +682,22 @@ pub(crate) fn chay_dong_tu(bo: &BoDieuKhien, cac: &[PathBuf], nen: Option<&Path>
     }
 }
 
-// ----- Opening the menu in the outermost message loop -----
-// ----- Mở bảng chọn ở vòng lặp thông điệp ngoài cùng -----
-
-/// Custom message: "open the pending menu".
-/// Thông điệp riêng: "mở bảng chọn đang chờ".
-const WM_MENU_PHAI: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 0x51;
-const MA_SUBCLASS: usize = 0x4d45_4e55;
-
-thread_local! {
-    static CHO: RefCell<Option<YeuCau>> = const { RefCell::new(None) };
-    static DA_GAN: Cell<isize> = const { Cell::new(0) };
-    /// The open menu (to forward paint messages and build submenus).
-    /// Bảng chọn đang mở (để chuyển thông điệp vẽ, dựng bảng con).
-    static DANG_MO: RefCell<Option<shell::ChuyenTiep>> = const { RefCell::new(None) };
-    /// A menu (Windows' or app-only) is open.
-    /// Bảng chọn (của Windows hay chỉ của ứng dụng) đang mở.
-    static MENU_MO: Cell<bool> = const { Cell::new(false) };
-    /// The app's dark mode, colors and fonts at click time: the menu is drawn to match (menu_ve.rs).
-    /// Chế độ tối, màu và phông của ứng dụng lúc bấm: bảng chọn vẽ theo đó (menu_ve.rs).
-    static GIAO_DIEN: RefCell<Option<(bool, menu_ve::MauMenu, String, String)>> = const { RefCell::new(None) };
-    /// Script `chup-menu:`: capture the menu once it has finished opening, then close it (runs no command).
-    /// Kịch bản `chup-menu:`: chụp bảng chọn lúc nó mở xong rồi đóng lại (không làm lệnh nào).
-    static CHUP: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-    /// Window of the open menu (for capturing).
-    /// Cửa sổ của bảng chọn đang mở (để chụp).
-    static CUA_SO_MENU: Cell<isize> = const { Cell::new(0) };
-    /// Script: keys pressed in the menu before capturing ("x" ↓, "l" ↑, "p" → opens submenu, "e" Enter).
-    /// Kịch bản: phím bấm trong bảng chọn trước khi chụp ("x" ↓, "l" ↑, "p" → mở bảng con, "e" Enter).
-    static PHIM: RefCell<String> = const { RefCell::new(String::new()) };
-}
-
-/// Timer ID for capturing the menu (script).
-/// Mã hẹn giờ chụp bảng chọn (kịch bản).
-const HEN_CHUP: usize = 0x4d43;
-
-/// Script: on the next menu opening, press `phim` ("x" ↓, "l" ↑, "p" →), then capture the
-/// focused menu (the submenu if one just opened) to `tep` and close.
-/// Kịch bản: lần mở bảng chọn kế tiếp thì bấm `phim` ("x" ↓, "l" ↑, "p" →) rồi chụp bảng
-/// chọn đang trỏ (bảng con nếu vừa mở) ra `tep` và đóng.
-pub fn hen_chup(tep: PathBuf, phim: &str) {
-    CHUP.with(|c| *c.borrow_mut() = Some(tep));
-    PHIM.with(|p| *p.borrow_mut() = phim.to_string());
-}
-
-/// Windows menus follow the app's light / dark mode, as Explorer does:
-/// `SetPreferredAppMode` (ordinal 135, force dark 2 / force light 3) and `FlushMenuThemes`
-/// (136) from uxtheme.dll, available since Windows 10 1903. These two functions are undocumented;
-/// if they aren't found, the menu keeps the system colors.
-/// Bảng chọn của Windows theo chế độ sáng / tối của ứng dụng, như Explorer làm:
-/// `SetPreferredAppMode` (số thứ tự 135, ép tối 2 / ép sáng 3) và `FlushMenuThemes`
-/// (136) của uxtheme.dll, có từ Windows 10 1903. Hai hàm này không công khai; không
-/// tìm thấy thì bảng chọn giữ màu của hệ thống.
-fn dat_mau_menu(hwnd: isize, toi: bool) {
-    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
-    type DatCheDo = unsafe extern "system" fn(i32) -> i32;
-    type LamMoi = unsafe extern "system" fn();
-    type ChoCuaSo = unsafe extern "system" fn(isize, i32) -> i32;
-    let ten: Vec<u16> = "uxtheme.dll\0".encode_utf16().collect();
-    // SAFETY: the name is zero-terminated; uxtheme is already loaded (the window is themed) so the
-    // reference count isn't increased; both functions fetched by ordinal have exactly the declared signatures.
-    // SAFETY: tên kết thúc bằng 0; uxtheme đã nạp sẵn (cửa sổ có giao diện) nên không
-    // tăng số tham chiếu; hai hàm lấy theo số thứ tự có đúng chữ ký đã ghi.
-    unsafe {
-        let mut h = GetModuleHandleW(ten.as_ptr());
-        if h.is_null() {
-            h = LoadLibraryExW(ten.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
-        }
-        if h.is_null() {
-            return;
-        }
-        // AllowDarkModeForWindow (133): Windows' owner-drawn parts (the "New" submenu) query the owner window.
-        // AllowDarkModeForWindow (133): phần tự vẽ của Windows (bảng con "Mới") hỏi cửa sổ chủ.
-        if let Some(f) = GetProcAddress(h, 133usize as *const u8) {
-            let f: ChoCuaSo = std::mem::transmute(f);
-            f(hwnd, i32::from(toi));
-        }
-        if let Some(f) = GetProcAddress(h, 135usize as *const u8) {
-            let f: DatCheDo = std::mem::transmute(f);
-            f(if toi { 2 } else { 3 });
-        }
-        if let Some(f) = GetProcAddress(h, 136usize as *const u8) {
-            let f: LamMoi = std::mem::transmute(f);
-            f();
-        }
-    }
-}
-
-/// Captures the menu window (PrintWindow) to PNG.
-/// Chụp cửa sổ bảng chọn (PrintWindow) ra PNG.
-fn chup_menu(cua_so: isize, tep: &Path) -> Result<(u32, u32), String> {
-    use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS,
-    };
-    use windows_sys::Win32::Storage::Xps::PrintWindow;
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
-    // SAFETY: the window is still open (inside the menu loop); the DIB buffer is allocated by Windows,
-    // exactly width × height × 4 bytes are read, then it's freed.
-    // SAFETY: cửa sổ còn mở (đang trong vòng lặp của bảng chọn); bộ đệm DIB do Windows cấp,
-    // đọc đúng rộng × cao × 4 byte rồi giải phóng.
-    unsafe {
-        let mut r = std::mem::zeroed();
-        if GetWindowRect(cua_so as _, &mut r) == 0 {
-            return Err("không lấy được khung bảng chọn".into());
-        }
-        let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
-        let dc_man = GetDC(std::ptr::null_mut());
-        let dc = CreateCompatibleDC(dc_man);
-        let mut bi: BITMAPINFO = std::mem::zeroed();
-        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-        bi.bmiHeader.biWidth = w;
-        bi.bmiHeader.biHeight = -h;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        let mut bits = std::ptr::null_mut();
-        let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
-        let cu = SelectObject(dc, bmp as _);
-        let ok = PrintWindow(cua_so as _, dc, 0) != 0;
-        let mut diem = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
-        SelectObject(dc, cu);
-        DeleteObject(bmp as _);
-        DeleteDC(dc);
-        ReleaseDC(std::ptr::null_mut(), dc_man);
-        if !ok {
-            return Err("PrintWindow không chụp được bảng chọn".into());
-        }
-        for p in diem.chunks_exact_mut(4) {
-            p.swap(0, 2);
-            p[3] = 255;
-        }
-        crate::chup::ghi_png(tep, &diem, w as u32, h as u32)?;
-        Ok((w as u32, h as u32))
-    }
-}
-
-/// Opens the Windows 11-style menu (src/menu_moi.rs); Shift held (Shift+right-click, Shift+F10)
-/// or nothing to show there: the classic Windows menu.
-/// Mở bảng chọn kiểu Windows 11 (src/menu_moi.rs); giữ Shift (Shift+chuột phải, Shift+F10)
-/// hoặc ở đó không có gì để hiện: bảng chọn cổ điển của Windows.
+/// Opens the app's menu (src/menu_moi.rs), which also holds the commands of Windows and other apps.
+/// Mở bảng chọn của ứng dụng (src/menu_moi.rs), gồm cả lệnh của Windows và ứng dụng khác.
 fn gui(bo: &BoDieuKhien, yc: YeuCau) {
-    if !yc.shift && crate::menu_moi::mo(bo, &yc) {
-        return;
-    }
-    gui_co_dien(bo, yc);
-}
-
-/// Classic menu: records the request then posts the message; the menu opens when the current callback finishes.
-/// Bảng cổ điển: ghi yêu cầu rồi gửi thông điệp; bảng chọn mở khi lời gọi lại hiện tại xong.
-pub(crate) fn gui_co_dien(bo: &BoDieuKhien, yc: YeuCau) {
-    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
-    use windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW;
-    // Automated mode (scripts, auto-capture) uses the internal clipboard: don't open Windows menus.
-    // Except the script's `chup-menu:` step, which opens one to capture it (closes right away, runs no command).
-    // Chế độ tự chạy (kịch bản, tự chụp) dùng bảng tạm nội bộ: không mở bảng chọn của Windows.
-    // Riêng bước `chup-menu:` của kịch bản thì mở để chụp (đóng ngay, không làm lệnh nào).
-    if bang_tam::la_noi_bo() && CHUP.with(|c| c.borrow().is_none()) {
-        return bo.bao(loi::ngon_ngu::tr("Test mode: the context menu was not opened.", "Chế độ tự thử: không mở bảng chọn chuột phải."));
-    }
-    let Some(ui) = bo.ui() else { return };
-    let token = ui.global::<crate::Token>();
-    let mat = menu_ve::mau_win(token.get_mat());
-    let chu = menu_ve::mau_win(token.get_chu());
-    let mau = menu_ve::MauMenu {
-        mat,
-        // Token.ro = text color at 0.06 opacity over the surface (like MucXem on hover).
-        // Token.ro = chu với độ đục 0.06 trên mặt (như MucXem khi di chuột).
-        ro: menu_ve::tron(mat, chu, 0.06),
-        chu,
-        chu_3: menu_ve::mau_win(token.get_chu_3()),
-        vien: menu_ve::mau_win(token.get_vien()),
-        nhan: menu_ve::mau_win(token.get_nhan()),
-    };
-    GIAO_DIEN.with(|g| *g.borrow_mut() = Some((token.get_toi(), mau, token.get_phong_chu().to_string(), token.get_phong_bieu_tuong().to_string())));
-    let Some(hwnd) = che_do::hwnd(&ui) else { return };
-    if MENU_MO.with(|m| m.get()) {
-        return;
-    }
-    // SAFETY: hwnd is the app's window on this thread; re-attaching the same procedure and ID just makes Windows update it.
-    // SAFETY: hwnd là cửa sổ của ứng dụng trên luồng này; gắn lại cùng thủ tục và mã thì Windows chỉ cập nhật.
-    unsafe {
-        if DA_GAN.with(|d| d.get()) != hwnd {
-            SetWindowSubclass(hwnd as _, Some(xu_ly), MA_SUBCLASS, 0);
-            DA_GAN.with(|d| d.set(hwnd));
-        }
-        CHO.with(|c| *c.borrow_mut() = Some(yc));
-        PostMessageW(hwnd as _, WM_MENU_PHAI, 0, 0);
-    }
-}
-
-unsafe extern "system" fn xu_ly(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    msg: u32,
-    wparam: usize,
-    lparam: isize,
-    _ma: usize,
-    _du_lieu: usize,
-) -> isize {
-    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EndMenu, KillTimer, SetTimer, MSGF_MENU, WM_DRAWITEM, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MEASUREITEM, WM_MENUCHAR, WM_NCDESTROY, WM_TIMER,
-    };
-    match msg {
-        WM_MENU_PHAI => {
-            if let Some(yc) = CHO.with(|c| c.borrow_mut().take()) {
-                hien(hwnd as isize, yc);
-            }
-            return 0;
-        }
-        // Items drawn by the app (menu_ve.rs) are measured and drawn by it; other items are forwarded to Windows.
-        // Mục do ứng dụng vẽ (menu_ve.rs) thì tự đo, tự vẽ; mục khác chuyển cho Windows.
-        WM_MEASUREITEM if menu_ve::do_kich(lparam) => return 1,
-        WM_DRAWITEM if menu_ve::ve(lparam) => return 1,
-        WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR => {
-            // Copy the COM pointer out before calling (the handler may send more messages).
-            // Sao con trỏ COM ra rồi mới gọi (trình xử lý có thể gửi thêm thông điệp).
-            let ct = DANG_MO.with(|d| d.borrow().clone());
-            let kq = ct.and_then(|ct| ct.chuyen(msg, wparam, lparam));
-            if msg == WM_INITMENUPOPUP && MENU_MO.with(|m| m.get()) {
-                // A submenu is about to show (just built by Windows if built lazily): draw it the app's way.
-                // Bảng con sắp hiện (Windows vừa dựng xong nếu dựng lười): vẽ theo ứng dụng.
-                menu_ve::doi(wparam as _, &|_| None);
-            }
-            if msg == WM_MENUCHAR && MENU_MO.with(|m| m.get()) && kq.is_none_or(|k| k == 0) {
-                if let Some(k) = menu_ve::phim_tat(lparam as _, (wparam & 0xffff) as u16) {
-                    return k;
-                }
-            }
-            if let Some(kq) = kq {
-                return kq;
-            }
-            // winit returns MNC_CLOSE for WM_MENUCHAR (closing the menu when a typed key matches no
-            // access key); while our menu is open, return 0 like Windows' default.
-            // winit trả MNC_CLOSE cho WM_MENUCHAR (đóng bảng chọn khi gõ phím không khớp
-            // chữ tắt nào); khi bảng chọn của ta đang mở thì trả 0 như Windows mặc định.
-            if msg == WM_MENUCHAR && MENU_MO.with(|m| m.get()) {
-                return 0;
-            }
-        }
-        // Script `chup-menu:`: the menu is shown (lparam is its window); wait for the show
-        // animation to finish, then capture and close.
-        // Kịch bản `chup-menu:`: bảng chọn đã hiện (lparam là cửa sổ của nó); chờ hiệu ứng
-        // hiện ra xong rồi chụp và đóng.
-        WM_ENTERIDLE if wparam == MSGF_MENU as usize && MENU_MO.with(|m| m.get()) => {
-            if CUA_SO_MENU.with(|c| c.replace(lparam)) == 0 && CHUP.with(|c| c.borrow().is_some()) {
-                SetTimer(hwnd, HEN_CHUP, 400, None);
-            }
-        }
-        WM_TIMER if wparam == HEN_CHUP => {
-            KillTimer(hwnd, HEN_CHUP);
-            let phim = PHIM.with(|p| std::mem::take(&mut *p.borrow_mut()));
-            if !phim.is_empty() {
-                // Post keys into the menu loop's queue, then capture on the next scheduled tick.
-                // Gửi phím vào hàng đợi của vòng lặp bảng chọn rồi chụp ở lượt hẹn sau.
-                let cs = CUA_SO_MENU.with(|c| c.get());
-                for k in phim.chars() {
-                    let vk = match k {
-                        'l' => 0x26,
-                        'p' => 0x27,
-                        'e' => 0x0D,
-                        _ => 0x28,
-                    };
-                    windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(cs as _, windows_sys::Win32::UI::WindowsAndMessaging::WM_KEYDOWN, vk, 0);
-                }
-                SetTimer(hwnd, HEN_CHUP, 500, None);
-                return 0;
-            }
-            if let Some(tep) = CHUP.with(|c| c.borrow_mut().take()) {
-                match chup_menu(CUA_SO_MENU.with(|c| c.get()), &tep) {
-                    Ok((w, h)) => println!("[chup-menu] {} {w}x{h}", tep.display()),
-                    Err(e) => println!("[chup-menu] loi: {e}"),
-                }
-                EndMenu();
-            }
-            return 0;
-        }
-        WM_NCDESTROY => {
-            RemoveWindowSubclass(hwnd, Some(xu_ly), MA_SUBCLASS);
-            DA_GAN.with(|d| d.set(0));
-        }
-        _ => {}
-    }
-    DefSubclassProc(hwnd, msg, wparam, lparam)
+    crate::menu_moi::mo(bo, &yc);
 }
 
 /// Win32 menu, destroys itself (with its submenus) when it goes out of scope.
 /// Bảng chọn Win32, tự huỷ (kèm bảng con) khi ra khỏi tầm.
-struct Menu(windows_sys::Win32::UI::WindowsAndMessaging::HMENU);
+pub(crate) struct Menu(pub(crate) windows_sys::Win32::UI::WindowsAndMessaging::HMENU);
 
 impl Menu {
-    fn moi() -> Option<Menu> {
+    pub(crate) fn moi() -> Option<Menu> {
         // SAFETY: no parameters.
         // SAFETY: không tham số.
         let h = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::CreatePopupMenu() };
         (!h.is_null()).then_some(Menu(h))
-    }
-    fn so_muc(&self) -> u32 {
-        // SAFETY: the menu is still alive.
-        // SAFETY: bảng chọn còn sống.
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetMenuItemCount(self.0).max(0) as u32 }
-    }
-    fn them(&self, id: u32, nhan: &str, mo: bool) {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, MF_GRAYED, MF_STRING};
-        let chu: Vec<u16> = nhan.encode_utf16().chain(std::iter::once(0)).collect();
-        // SAFETY: the string is zero-terminated; Windows copies it.
-        // SAFETY: chuỗi kết thúc bằng 0, Windows chép lại.
-        unsafe { AppendMenuW(self.0, MF_STRING | if mo { MF_GRAYED } else { 0 }, id as usize, chu.as_ptr()) };
-    }
-    fn vach(&self) {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, MF_SEPARATOR};
-        // SAFETY: the menu is still alive.
-        // SAFETY: bảng chọn còn sống.
-        unsafe { AppendMenuW(self.0, MF_SEPARATOR, 0, std::ptr::null()) };
-    }
-    /// Removes a trailing extra separator (when Windows adds nothing).
-    /// Bỏ vạch ngăn thừa ở cuối (khi Windows không thêm gì).
-    fn bo_vach_cuoi(&self) {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{DeleteMenu, MF_BYPOSITION};
-        let n = self.so_muc();
-        if n > 0 && muc_la_vach(self.0, n - 1) {
-            // SAFETY: valid position.
-            // SAFETY: vị trí hợp lệ.
-            unsafe { DeleteMenu(self.0, n - 1, MF_BYPOSITION) };
-        }
     }
 }
 
@@ -1099,119 +707,6 @@ impl Drop for Menu {
         // SAFETY: bảng chọn do ta tạo; DestroyMenu huỷ cả các bảng con.
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyMenu(self.0) };
     }
-}
-
-fn muc_la_vach(h: windows_sys::Win32::UI::WindowsAndMessaging::HMENU, vi_tri: u32) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetMenuItemInfoW, MENUITEMINFOW, MFT_SEPARATOR, MIIM_FTYPE};
-    // SAFETY: the structure is large enough; only reads the item type.
-    // SAFETY: cấu trúc đủ cỡ, chỉ đọc kiểu mục.
-    unsafe {
-        let mut tt: MENUITEMINFOW = std::mem::zeroed();
-        tt.cbSize = std::mem::size_of::<MENUITEMINFOW>() as u32;
-        tt.fMask = MIIM_FTYPE;
-        GetMenuItemInfoW(h, vi_tri, 1, &mut tt) != 0 && tt.fType & MFT_SEPARATOR != 0
-    }
-}
-
-/// Builds and opens the menu, then runs the chosen command. Runs in the window procedure (outside Slint callbacks).
-/// Dựng, mở bảng chọn rồi làm lệnh đã chọn. Chạy trong thủ tục cửa sổ (ngoài lời gọi lại của Slint).
-fn hien(hwnd: isize, yc: YeuCau) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, TrackPopupMenuEx, TPM_RETURNCMD, TPM_RIGHTBUTTON};
-    let _com = shell::Com::moi();
-    let Some(menu) = Menu::moi() else { return };
-    for l in cac_lenh_app(&yc.kieu) {
-        menu.them(l.id(), l.nhan(), lenh_bi_mo(l, &yc.kieu));
-    }
-    let mut loi_shell = None;
-    let cm = match &yc.kieu {
-        KieuMenu::Muc(m) => {
-            menu.vach();
-            let co_doi_ten = m.noi != NoiBam::DieuHuong;
-            shell::menu_muc(hwnd, &m.duong()).and_then(|cm| shell::hoi(&cm, menu.0, menu.so_muc(), co_doi_ten, yc.shift).map(|_| cm))
-        }
-        KieuMenu::Nen { thu_muc: Some(tm), .. } => {
-            menu.vach();
-            shell::menu_nen(hwnd, tm).and_then(|cm| shell::hoi(&cm, menu.0, menu.so_muc(), false, yc.shift).map(|_| cm))
-        }
-        _ => Err(String::new()),
-    }
-    .map_err(|e| loi_shell = Some(e))
-    .ok();
-    menu.bo_vach_cuoi();
-    if menu.so_muc() == 0 {
-        return;
-    }
-    let (x, y) = yc.diem.unwrap_or_else(|| {
-        let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
-        // SAFETY: pointer to a local variable.
-        // SAFETY: con trỏ tới biến cục bộ.
-        unsafe { GetCursorPos(&mut p) };
-        (p.x, p.y)
-    });
-    DANG_MO.with(|d| *d.borrow_mut() = cm.as_ref().map(shell::ChuyenTiep::tu));
-    if let Some((toi, mau, phong_chu, phong_bt)) = GIAO_DIEN.with(|g| g.borrow().clone()) {
-        dat_mau_menu(hwnd, toi);
-        // Opened by keyboard (Shift+F10, Menu key): underline access keys, like Explorer.
-        // Mở bằng bàn phím (Shift+F10, phím Menu) thì gạch chân chữ tắt, như Explorer.
-        menu_ve::bat_dau(hwnd, mau, &phong_chu, &phong_bt, yc.diem.is_some());
-        let ky_hieu = |id: u32| match phan_loai_id(id) {
-            LoaiId::App(l) => Some(l.ky_hieu()),
-            LoaiId::Shell(lech) => cm.as_ref().and_then(|cm| shell::dong_tu(cm, lech)).and_then(|d| ky_hieu_dong_tu(&d)),
-            LoaiId::Huy => None,
-        };
-        menu_ve::doi(menu.0, &ky_hieu);
-    }
-    CUA_SO_MENU.with(|c| c.set(0));
-    MENU_MO.with(|m| m.set(true));
-    // SAFETY: the menu and window are alive; Windows' modal loop runs until the menu closes.
-    // SAFETY: bảng chọn và cửa sổ còn sống; vòng lặp modal của Windows chạy tới khi đóng bảng chọn.
-    let id = unsafe { TrackPopupMenuEx(menu.0, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, hwnd as _, std::ptr::null()) };
-    MENU_MO.with(|m| m.set(false));
-    DANG_MO.with(|d| d.borrow_mut().take());
-    menu_ve::ket_thuc();
-    if let Some(e) = loi_shell.filter(|e| !e.is_empty()) {
-        // The menu can still open with the app's commands; log the reason for debugging.
-        // Bảng chọn vẫn mở được với lệnh của ứng dụng; ghi lý do để dò.
-        eprintln!("menu_phai: không dựng được phần của Windows: {e}");
-    }
-    match phan_loai_id(id as u32) {
-        LoaiId::Huy => {}
-        LoaiId::App(l) => sau(move |bo| lam_app(bo, l, &yc.kieu)),
-        LoaiId::Shell(lech) => {
-            let Some(cm) = cm else { return };
-            let dong_tu = shell::dong_tu(&cm, lech).unwrap_or_default();
-            match dinh_tuyen_theo(&dong_tu, &yc.kieu) {
-                DinhTuyen::Shell => {
-                    let thu_muc = match &yc.kieu {
-                        KieuMenu::Muc(m) => m.thu_muc_lam_viec(),
-                        KieuMenu::Nen { thu_muc, .. } => thu_muc.clone(),
-                        KieuMenu::Tab { .. } | KieuMenu::DiaChi { .. } => None,
-                    };
-                    let kq = shell::goi(&cm, hwnd, lech, thu_muc.as_deref(), (x, y), phim_dang_giu(0x10), phim_dang_giu(0x11));
-                    let lam_moi = !chi_doc(&dong_tu);
-                    sau(move |bo| {
-                        if let Err(e) = kq {
-                            bo.bao(&e);
-                        }
-                        if lam_moi {
-                            hen_lam_moi();
-                        }
-                    });
-                }
-                dt => sau(move |bo| lam_dinh_tuyen(bo, dt, &yc.kieu)),
-            }
-        }
-    }
-}
-
-/// Runs work on the next turn of the Slint loop (don't call Slint in the middle of a Win32 message).
-/// Làm việc ở lượt sau của vòng lặp Slint (không gọi Slint giữa chừng thông điệp Win32).
-fn sau(viec: impl FnOnce(&BoDieuKhien) + 'static) {
-    slint::Timer::single_shot(Duration::ZERO, move || {
-        if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
-            viec(&bo);
-        }
-    });
 }
 
 /// Relist right after a Windows command. Files Windows creates or changes later (compress,
@@ -1582,6 +1077,18 @@ pub(crate) mod shell {
         (n > 0).then(|| String::from_utf16_lossy(&bo_dem[..n]))
     }
 
+    /// Help text of a command (GCS_HELPTEXTW). / Câu giải thích của một lệnh (GCS_HELPTEXTW).
+    pub fn giai_thich(cm: &IContextMenu, lech: u32) -> Option<String> {
+        use windows::Win32::UI::Shell::GCS_HELPTEXTW;
+        let mut bo_dem = [0u16; 260];
+        // SAFETY: the UTF-16 buffer is large enough; its size is given in characters.
+        // SAFETY: bộ đệm UTF-16 đủ chỗ, báo cỡ theo ký tự.
+        let ok = unsafe { cm.GetCommandString(lech as usize, GCS_HELPTEXTW, None, PSTR(bo_dem.as_mut_ptr() as *mut u8), bo_dem.len() as u32) };
+        ok.ok()?;
+        let n = bo_dem.iter().position(|&c| c == 0).unwrap_or(bo_dem.len());
+        (n > 0).then(|| String::from_utf16_lossy(&bo_dem[..n]))
+    }
+
     /// InvokeCommand with CMINVOKECOMMANDINFOEX by command ID (not by name).
     /// InvokeCommand với CMINVOKECOMMANDINFOEX theo mã lệnh (không theo tên).
     pub fn goi(cm: &IContextMenu, hwnd: isize, lech: u32, thu_muc: Option<&Path>, (x, y): (i32, i32), shift: bool, ctrl: bool) -> Result<(), String> {
@@ -1681,55 +1188,6 @@ pub(crate) mod shell {
         }
     }
 
-    /// Labels of a menu's items (tests, self-check): owner-drawn items are written as "(vẽ riêng)",
-    /// submenus are reported to `mo_con` (to build them lazily) and then read too, indented by level.
-    /// Nhãn các mục của một bảng chọn (kiểm thử, tự kiểm): mục vẽ riêng ghi "(vẽ riêng)",
-    /// bảng con thì báo cho `mo_con` (để dựng lười) rồi đọc tiếp, thụt lề theo cấp.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn nhan_cac_muc(
-        hmenu: windows_sys::Win32::UI::WindowsAndMessaging::HMENU,
-        cap: usize,
-        mo_con: &dyn Fn(windows_sys::Win32::UI::WindowsAndMessaging::HMENU, u32),
-    ) -> Vec<(usize, String, u32)> {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFT_OWNERDRAW, MFT_SEPARATOR, MIIM_FTYPE, MIIM_ID, MIIM_STRING, MIIM_SUBMENU,
-        };
-        let mut ra = Vec::new();
-        // SAFETY: the menu is alive; the buffer is sized per the cch Windows reports.
-        // SAFETY: bảng chọn còn sống; bộ đệm đủ cỡ theo cch Windows báo.
-        unsafe {
-            let n = GetMenuItemCount(hmenu).max(0) as u32;
-            for i in 0..n {
-                let mut tt: MENUITEMINFOW = std::mem::zeroed();
-                tt.cbSize = std::mem::size_of::<MENUITEMINFOW>() as u32;
-                tt.fMask = MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING;
-                if GetMenuItemInfoW(hmenu, i, 1, &mut tt) == 0 {
-                    continue;
-                }
-                let nhan = if tt.fType & MFT_SEPARATOR != 0 {
-                    "—".to_string()
-                } else if tt.cch > 0 {
-                    let mut bo_dem = vec![0u16; tt.cch as usize + 1];
-                    tt.dwTypeData = bo_dem.as_mut_ptr();
-                    tt.cch += 1;
-                    tt.fMask = MIIM_STRING;
-                    GetMenuItemInfoW(hmenu, i, 1, &mut tt);
-                    super::bo_dau_tat(&String::from_utf16_lossy(&bo_dem[..bo_dem.iter().position(|&c| c == 0).unwrap_or(0)]))
-                } else if tt.fType & MFT_OWNERDRAW != 0 {
-                    "(vẽ riêng)".to_string()
-                } else {
-                    String::new()
-                };
-                ra.push((cap, nhan, tt.wID));
-                let con = windows_sys::Win32::UI::WindowsAndMessaging::GetSubMenu(hmenu, i as i32);
-                if !con.is_null() && cap < 2 {
-                    mo_con(con, i);
-                    ra.extend(nhan_cac_muc(con, cap + 1, mo_con));
-                }
-            }
-        }
-        ra
-    }
 }
 
 #[cfg(test)]
@@ -1749,19 +1207,12 @@ mod kiem_thu {
     }
 
     #[test]
-    fn khoang_ma_lenh_khong_chong_nhau() {
-        assert_eq!(phan_loai_id(0), LoaiId::Huy);
-        assert_eq!(phan_loai_id(ID_SHELL_DAU), LoaiId::Shell(0));
-        assert_eq!(phan_loai_id(ID_SHELL_CUOI), LoaiId::Shell(ID_SHELL_CUOI - ID_SHELL_DAU));
+    fn lenh_app_tu_so() {
         for l in LenhApp::TAT_CA {
-            assert!(l.id() > ID_SHELL_CUOI && l.id() <= 0xFFFF, "{l:?}");
-            assert_eq!(phan_loai_id(l.id()), LoaiId::App(l));
+            assert_eq!(LenhApp::tu_so(l as u32), Some(l));
             assert!(!l.nhan().is_empty());
         }
-        let mut ma: Vec<u32> = LenhApp::TAT_CA.iter().map(|l| l.id()).collect();
-        ma.dedup();
-        assert_eq!(ma.len(), LenhApp::TAT_CA.len());
-        assert_eq!(phan_loai_id(ID_APP + 999), LoaiId::Huy);
+        assert_eq!(LenhApp::tu_so(999), None);
     }
 
     #[test]
@@ -1844,83 +1295,5 @@ mod kiem_thu {
         assert!(la_ao(Path::new("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}")));
         assert!(la_ao(Path::new("tim:3")));
         assert!(!la_ao(Path::new(r"C:\Users")));
-    }
-
-    /// Builds a real menu for a temp folder (doesn't open it, invokes no command) and prints the labels.
-    /// Run: cargo test -p giao_dien menu_phai -- --ignored --nocapture
-    /// Dựng bảng chọn thật cho một thư mục tạm (không mở, không gọi lệnh nào) và in nhãn.
-    /// Chạy: cargo test -p giao_dien menu_phai -- --ignored --nocapture
-    #[test]
-    #[ignore = "nạp phần mở rộng shell của máy; chạy tay"]
-    fn dung_menu_that_cho_thu_muc_tam() {
-        loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
-        use windows::core::Interface;
-        let _com = shell::Com::moi();
-        let goc = std::env::temp_dir().join(format!("qlt_menu_phai_{}", std::process::id()));
-        std::fs::create_dir_all(goc.join("thư mục con")).unwrap();
-        std::fs::write(goc.join("a.txt"), "a").unwrap();
-        std::fs::write(goc.join("b.txt"), "b").unwrap();
-        let in_menu = |ten: &str, cm: &windows::Win32::UI::Shell::IContextMenu| {
-            let menu = Menu::moi().unwrap();
-            menu.them(LenhApp::SaoChepDuongDan.id(), LenhApp::SaoChepDuongDan.nhan(), false);
-            menu.vach();
-            shell::hoi(cm, menu.0, menu.so_muc(), true, false).unwrap();
-            let ct = shell::ChuyenTiep::tu(cm);
-            let mo_con = |h: windows_sys::Win32::UI::WindowsAndMessaging::HMENU, i: u32| {
-                ct.chuyen(windows_sys::Win32::UI::WindowsAndMessaging::WM_INITMENUPOPUP, h as usize, i as isize);
-            };
-            let nhan = shell::nhan_cac_muc(menu.0, 0, &mo_con);
-            println!("== {ten}: {} mục", nhan.len());
-            let mut dong_tu = Vec::new();
-            for (cap, chu, id) in &nhan {
-                let dt = match phan_loai_id(*id) {
-                    LoaiId::Shell(l) if *cap == 0 => shell::dong_tu(cm, l).unwrap_or_default(),
-                    _ => String::new(),
-                };
-                if *cap == 0 {
-                    println!("{}{chu}{}", "  ".repeat(*cap), if dt.is_empty() { String::new() } else { format!("  [{dt} → {:?}]", dinh_tuyen(&dt)) });
-                }
-                dong_tu.push(dt.to_ascii_lowercase());
-            }
-            let con = nhan.iter().filter(|(c, _, _)| *c > 0).count();
-            println!("  (+{con} mục trong các bảng con)");
-            for (_, chu, _) in nhan.iter().filter(|(c, _, _)| *c == 0) {
-                let so = nhan.iter().skip_while(|(_, c2, _)| c2 != chu).skip(1).take_while(|(c, _, _)| *c > 0).count();
-                if so > 0 {
-                    println!("  bảng con «{chu}»: {so} mục");
-                }
-            }
-            (nhan, dong_tu)
-        };
-        // Two files in the same folder: one menu for both.
-        // Hai tệp cùng thư mục: một bảng chọn cho cả hai.
-        let cm = shell::menu_muc(0, &[goc.join("a.txt"), goc.join("b.txt")]).unwrap();
-        assert!(cm.cast::<windows::Win32::UI::Shell::IContextMenu3>().is_ok() || cm.cast::<windows::Win32::UI::Shell::IContextMenu2>().is_ok());
-        let (nhan, dong_tu) = in_menu("hai tệp", &cm);
-        assert_eq!(nhan[0].1, "Sao chép đường dẫn");
-        for can in ["delete", "copy", "cut", "properties"] {
-            assert!(dong_tu.iter().any(|d| d == can), "thiếu động từ {can}");
-        }
-        drop(cm);
-        let cm = shell::menu_muc(0, &[goc.join("thư mục con")]).unwrap();
-        in_menu("thư mục", &cm);
-        drop(cm);
-        let cm = shell::menu_nen(0, &goc).unwrap();
-        let (nhan, _) = in_menu("nền thư mục", &cm);
-        assert!(nhan.iter().any(|(c, _, _)| *c > 0), "nền thư mục phải có bảng con (Mới ▸)");
-        // New ▸ Folder must carry the "NewFolder" verb (so the app handles it and goes straight into rename).
-        // Mới ▸ Thư mục phải mang động từ "NewFolder" (để ứng dụng làm thay, vào đổi tên ngay).
-        let moi: Vec<(String, String)> = nhan
-            .iter()
-            .filter(|(c, _, _)| *c > 0)
-            .filter_map(|(_, chu, id)| match phan_loai_id(*id) {
-                LoaiId::Shell(l) => Some((chu.clone(), shell::dong_tu(&cm, l).unwrap_or_default())),
-                _ => None,
-            })
-            .collect();
-        println!("  Mới ▸ {:?}", moi);
-        assert!(moi.iter().any(|(_, d)| dinh_tuyen(d) == DinhTuyen::TaoThuMuc), "thiếu NewFolder trong Mới ▸");
-        drop(cm);
-        let _ = std::fs::remove_dir_all(&goc);
     }
 }

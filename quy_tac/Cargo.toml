@@ -38,6 +38,10 @@ version = "0.59"
 features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
+    # Hỏi loại ổ (SSD hay ổ quay) để biết có chép nhiều tệp cùng lúc được không.
+    "Win32_System_IO",
+    # CreateFileW (mở ổ để hỏi loại ổ) cần kiểu SECURITY_ATTRIBUTES.
+    "Win32_Security",
     # Giờ của mục trong tệp ZIP (giờ địa phương kiểu DOS <-> FILETIME).
     "Win32_System_Time",
 ]

@@ -466,8 +466,13 @@ fn dua_len(hwnd: isize) {
 /// Ctrl+N: opens a new window (new process, not sent to this instance) at the current folder.
 /// Ctrl+N: mở một cửa sổ mới (tiến trình mới, không gửi sang bản này) ở thư mục đang mở.
 pub fn mo_cua_so_moi(bo: &BoDieuKhien) {
-    let ch = CAU_HINH.with(|c| c.borrow().clone());
     let thu_muc = bo.trang_thai.borrow().ngan_hd().duong_dan().to_path_buf();
+    mo_cua_so_tai(bo, &thu_muc);
+}
+
+/// Opens a new window (new process) at `thu_muc`. / Mở một cửa sổ mới (tiến trình mới) ở `thu_muc`.
+pub fn mo_cua_so_tai(bo: &BoDieuKhien, thu_muc: &Path) {
+    let ch = CAU_HINH.with(|c| c.borrow().clone());
     if ch.tu_dong {
         println!("[cua_so_moi] se_mo thu_muc=«{}» (che do tu thu: khong mo)", thu_muc.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default());
         bo.bao(loi::ngon_ngu::tr("Test mode: no new window was opened.", "Chế độ tự thử: không mở cửa sổ mới."));
@@ -478,7 +483,7 @@ pub fn mo_cua_so_moi(bo: &BoDieuKhien) {
         Err(e) => return bo.bao(&loi::trf!("Couldn't open a new window: {e}", "Không mở được cửa sổ mới: {e}")),
     };
     let mut lenh = std::process::Command::new(exe);
-    lenh.arg("--cua-so-moi").arg("--thu-muc").arg(&thu_muc);
+    lenh.arg("--cua-so-moi").arg("--thu-muc").arg(thu_muc);
     if let Some(d) = &ch.du_lieu {
         lenh.arg("--du-lieu").arg(d);
     }

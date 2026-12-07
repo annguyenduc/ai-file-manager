@@ -301,16 +301,15 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             gd.invoke_hoi_agent(gia_tri.into());
         }
         "agent-mo" => gd.invoke_mo_san_agent(),
-        // Context menu: "chup-menu:<file.png>[|keys]" (keys: x ↓, l ↑, p → opens submenu) schedules a capture of the next opening (closes
-        // right after capturing, runs no command); "menu-phai:pane,row" (row -1: empty space), "menu-tab:position"
-        // opens the menu like a right-click.
-        // Bảng chọn chuột phải: "chup-menu:<tệp.png>[|phím]" (phím: x ↓, l ↑, p → mở bảng con) hẹn chụp lần mở kế tiếp (chụp xong đóng
-        // ngay, không làm lệnh nào); "menu-phai:ngăn,hàng" (hàng -1: chỗ trống), "menu-tab:vị trí"
-        // mở bảng chọn như bấm chuột phải.
-        "chup-menu" => {
-            let (tep, phim) = gia_tri.split_once('|').unwrap_or((gia_tri, ""));
-            crate::menu_phai::hen_chup(tep.into(), phim.trim());
-        }
+        // Context menu: "menu-phai:pane,row" (row -1: empty space), "menu-tab:position" open it like a
+        // right-click; "menu-windows:1" also lists the commands of Windows and other apps (never run);
+        // "menu-con:i" opens the submenu of body row i, "menu-vao:i" follows row i of the submenu.
+        // Bảng chuột phải: "menu-phai:ngăn,hàng" (hàng -1: chỗ trống), "menu-tab:vị trí" mở như bấm
+        // chuột phải; "menu-windows:1" liệt kê cả lệnh của Windows và ứng dụng khác (không bao giờ
+        // chạy); "menu-con:i" mở bảng con của hàng i, "menu-vao:i" đi vào hàng i của bảng con.
+        "menu-windows" => crate::menu_moi::dat_shell_khi_thu(so == 1),
+        "menu-con" => gd.invoke_menu_mo_con(so),
+        "menu-vao" => gd.invoke_menu_vao_con(so),
         "menu-phai" => {
             let so: Vec<i32> = gia_tri.split(',').map(|s| s.trim().parse().unwrap_or(-1)).collect();
             gd.invoke_menu_phai(so.first().copied().unwrap_or(0), so.get(1).copied().unwrap_or(-1));
@@ -500,6 +499,9 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
                 gd.set_muc_khung_phai(if khac == "agent" { 1 } else { 0 });
             }
         },
+        // Turns the pages of the previewed document.
+        // Lật trang của tài liệu đang xem trước.
+        "lat-trang" => gd.invoke_lat_trang(so),
         // Color mode: "he-thong", "sang", "toi".
         // Chế độ màu: "he-thong", "sang", "toi".
         // Windows text size without touching Windows: "1.5" = 150 %.

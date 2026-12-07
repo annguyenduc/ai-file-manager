@@ -33,8 +33,10 @@ A fast, tabbed file manager for Windows 10/11, written in Rust with a [Slint](ht
 - **7 view modes**: Details, Compact details, Large / Medium / Small icons, List, Tiles; grouping, column choice and order, layout remembered per folder.
 - **Instant search**: in the current folder and all subfolders, or across the whole PC. On installed copies a background service reads the NTFS MFT and USN journal of drive C:, so whole-PC results appear almost instantly.
 - **Search syntax**: `ext:`, `kind:`, `size:`, `date:`, `name:"…"`; typing without Vietnamese accents still matches accented names.
-- **The real Windows context menu** (Open with, Send to, Properties, 7-Zip…) drawn in the app's theme, with the app's own commands on top.
+- **One right-click menu**: the commands of the app, of Windows and of other apps (Send to, WinRAR, 7-Zip, Notepad++…) in a single menu in the app's theme, without duplicates.
+- **Preview pane**: pages of Word, Excel, PowerPoint and PDF files, text and code, contents of zip files and folders.
 - **OLE drag and drop** to and from other apps, right-drag menu, hover over a tab to switch to it.
+- **Fast copy of many small files**: on SSD drives, folders with many files are copied and deleted several files at a time; spinning and unknown drives stay one at a time.
 - **Undo / redo with a journal on disk**: delete, move, copy, rename, new folder, ZIP compress / extract — still undoable after restarting the app.
 - **Name-conflict dialog** like File Explorer (replace / skip / choose per file).
 - **Agent panel**: a terminal-like panel connected to the real `claude` or `agy` CLI, with three permission levels.
@@ -174,7 +176,9 @@ Silent uninstall (administrator command prompt): `"C:\Program Files\QuanLyTep\go
 
 Lower-case text ignores Vietnamese accents: `ban ve` finds `Bản vẽ`.
 
-**Right-click** — the real Windows menu, with the app's commands on top: Open in new tab, Open in other pane, Open file location, Copy path. Delete, cut, copy, paste, rename and new folder from that menu go through the app, so they can be undone. The menu follows the app's theme (light / dark, font, icons), including submenus such as New ▸; items drawn by other software keep the Windows style. The Menu key or Shift+F10 opens it for the selection; Alt+Enter opens Properties. Right-click a tab for New tab, Duplicate tab, Close tab, Close tabs to the right, Close other tabs.
+**Right-click** — one menu for everything. The top row has Cut, Copy, Rename, Copy path, Share and Delete; below it, in groups: open (Open with, Edit, Print, new tab, new window, Terminal), compress (ZIP, WinRAR, 7-Zip), other apps (Notepad++, PDF24…), Windows (Send to, Create shortcut, Give access to, Restore previous versions…) and Properties. Cut, copy, paste, rename and delete go through the app, so they can be undone. Hold Shift for the extra Windows commands. The first menu after a while may gain a few rows a moment later: some apps answer Windows late. The Menu key or Shift+F10 opens it for the selection; Alt+Enter opens Properties. Right-click a tab for New tab, Duplicate tab, Close tab, Close tabs to the right, Close other tabs.
+
+**Preview pane** — Word, Excel, PowerPoint and PDF show their pages; turn them with ‹ › or the mouse wheel. Text and code files show their beginning, zip files and folders list what is inside. Word page breaks can differ slightly from Word; charts and EMF / WMF pictures are not drawn.
 
 **Drag and drop** — into folders, onto the other pane, onto shortcuts and drives in the navigation pane, or into other apps (and back). Same drive moves, different drive copies; hold Ctrl to copy, Shift to move, Alt to create a shortcut. Right-drag asks Copy / Move / Create shortcut / Cancel. Hold a dragged item over a tab for about half a second to switch to that tab.
 
@@ -255,9 +259,6 @@ Anything else starting with "/" is sent to the CLI as is.
 
 ## Not in this version
 
-- Sharing through the Windows share sheet (that button is "Copy path").
-- An expandable folder tree in the navigation pane; Recycle Bin and Network pages inside the app.
-- Searching inside file contents.
 - On network / USB drives without a Recycle Bin, Delete is blocked; use Shift+Delete.
 - File commands directly on "This PC" search results (open the containing folder first).
 
@@ -336,8 +337,10 @@ Crate, module, function and variable names are Vietnamese; code comments are bei
 - **7 kiểu xem**: Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô; nhóm, chọn và đổi thứ tự cột, nhớ bố cục theo từng thư mục.
 - **Tìm tức thì**: trong thư mục đang mở và mọi thư mục con, hoặc cả máy. Ở bản cài, dịch vụ nền đọc bảng MFT và nhật ký USN của ổ C: nên kết quả cả máy hiện gần như ngay.
 - **Cú pháp tìm**: `ext:`, `kind:`, `size:`, `date:`, `name:"…"`; gõ không dấu vẫn tìm ra tên có dấu.
-- **Menu chuột phải thật của Windows** (Mở bằng, Gửi tới, Thuộc tính, 7-Zip…) vẽ theo giao diện ứng dụng, lệnh của ứng dụng ở trên cùng.
+- **Một bảng chuột phải duy nhất**: lệnh của ứng dụng, của Windows và của phần mềm khác (Gửi tới, WinRAR, 7-Zip, Notepad++…) trong cùng một bảng theo giao diện ứng dụng, không trùng lệnh.
+- **Khung Xem trước**: các trang Word, Excel, PowerPoint, PDF; tệp chữ và mã nguồn; bên trong tệp zip và thư mục.
 - **Kéo thả OLE** sang và từ ứng dụng khác, kéo bằng chuột phải, rê lên tab để chuyển tab.
+- **Chép nhanh nhiều tệp nhỏ**: trên ổ SSD, thư mục nhiều tệp được chép và xoá nhiều tệp cùng lúc; ổ quay và ổ chưa rõ loại vẫn chép lần lượt.
 - **Hoàn tác / làm lại có nhật ký trên đĩa**: xoá, chuyển, chép, đổi tên, thư mục mới, nén / giải nén ZIP; mở lại ứng dụng vẫn hoàn tác được.
 - **Hộp trùng tên** như File Explorer (thay / bỏ qua / chọn từng tệp).
 - **Khung Agent**: khung dạng cửa sổ dòng lệnh nối với CLI `claude` hoặc `agy` thật, ba mức quyền.
@@ -473,7 +476,9 @@ Gỡ không giao diện (cửa sổ lệnh quản trị): `"C:\Program Files\Qua
 
 Chữ thường không cần dấu: `ban ve` vẫn tìm ra `Bản vẽ`.
 
-**Chuột phải**: bảng chọn thật của Windows (Mở bằng, Gửi tới, Thuộc tính, 7-Zip…). Trên cùng là lệnh của ứng dụng: Mở trong tab mới, Mở ở ngăn kia, Mở vị trí tệp, Sao chép đường dẫn. Xoá, cắt, chép, dán, đổi tên, thư mục mới trong bảng đi qua ứng dụng nên hoàn tác được. Bảng chọn vẽ theo giao diện của ứng dụng (sáng / tối, phông, biểu tượng) ở cả bảng con như Mới ▸; mục do phần mềm khác tự vẽ giữ kiểu của Windows. Phím Menu hoặc Shift+F10 mở bảng chọn tại mục đang chọn; Alt+Enter mở hộp Thuộc tính. Chuột phải vào tab có Tab mới, Nhân đôi tab, Đóng tab, Đóng các tab bên phải, Đóng các tab khác.
+**Chuột phải**: một bảng duy nhất cho mọi lệnh. Hàng nút trên cùng có Cắt, Chép, Đổi tên, Sao chép đường dẫn, Chia sẻ, Xoá; bên dưới xếp theo nhóm: mở (Mở bằng, Sửa, In, tab mới, cửa sổ mới, Terminal), nén (ZIP, WinRAR, 7-Zip), ứng dụng khác (Notepad++, PDF24…), Windows (Gửi tới, Tạo lối tắt, Cấp quyền truy cập, Khôi phục bản trước…) và Thuộc tính. Cắt, chép, dán, đổi tên, xoá đi qua ứng dụng nên hoàn tác được. Giữ Shift để có thêm lệnh mở rộng của Windows. Lâu không mở bảng thì lần đầu có thể thêm vài hàng sau một thoáng, vì có ứng dụng trả lời Windows chậm. Phím Menu hoặc Shift+F10 mở bảng tại mục đang chọn; Alt+Enter mở hộp Thuộc tính. Chuột phải vào tab có Tab mới, Nhân đôi tab, Đóng tab, Đóng các tab bên phải, Đóng các tab khác.
+
+**Khung Xem trước**: Word, Excel, PowerPoint, PDF hiện từng trang, lật bằng ‹ › hoặc lăn chuột. Tệp chữ và mã nguồn hiện phần đầu, tệp zip và thư mục liệt kê bên trong. Chỗ ngắt trang Word có thể lệch chút ít so với Word; biểu đồ và ảnh EMF / WMF không được vẽ.
 
 **Kéo thả**: kéo mục vào thư mục, sang ngăn kia, vào lối tắt / ổ đĩa ở ngăn trái, hoặc sang ứng dụng khác (và ngược lại). Cùng ổ là chuyển, khác ổ là chép; giữ Ctrl để chép, Shift để chuyển, Alt để tạo lối tắt. Kéo bằng chuột phải: thả ra thì hỏi Sao chép / Di chuyển / Tạo lối tắt / Huỷ. Rê mục đang kéo lên một tab chừng nửa giây thì chuyển sang tab đó.
 
@@ -542,15 +547,10 @@ Lệnh gõ tại chỗ (ứng dụng tự làm):
 
 Câu khác bắt đầu bằng "/" được gửi nguyên văn cho CLI.
 
-Ba nút *Chuẩn hoá tên*, *Đồng bộ tên*, *Dọn rác* phía trên ô nhập là việc ứng dụng tự làm trong máy (không qua CLI): có thẻ "Xem trước việc sẽ làm", bạn bỏ bớt bước rồi mới bấm Làm, và hoàn tác được.
-
 > CLI đọc được tệp trong thư mục làm việc theo mức quyền, và gửi những gì nó đọc cho máy chủ của nó (Anthropic hoặc Google) dưới tài khoản của bạn. Đừng mở phiên ở thư mục có dữ liệu không được phép gửi ra ngoài.
 
 ## Chưa có ở bản này
 
-- Chia sẻ qua bảng chia sẻ của Windows (nút đó là "Sao chép đường dẫn").
-- Cây thư mục mở rộng ở ngăn trái; trang Thùng rác, Mạng trong ứng dụng.
-- Tìm trong nội dung tệp.
 - Ổ mạng, USB không có Thùng rác: Delete bị chặn, phải dùng Shift+Delete.
 - Lệnh tệp chưa dùng được ngay trên danh sách kết quả tìm "Cả máy" (mở thư mục chứa tệp trước).
 

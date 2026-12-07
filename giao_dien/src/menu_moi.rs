@@ -1,38 +1,56 @@
-//! Windows 11-style context menu (drawn by Slint: ui/menu_chuot_phai.slint).
+//! The right-click menu, drawn by Slint (ui/menu_chuot_phai.slint): ONE menu for everything.
 //!
-//! Like File Explorer 11: a top row of icon buttons (Cut, Copy, Rename, Copy path, Delete), then
-//! the common commands (Open, Open with ▸, Open in new tab / other pane, Open file location,
-//! Pin / Unpin, Compress ▸, Properties; on empty space View ▸, Sort by ▸, Group by ▸, Refresh,
-//! Paste, Undo / Redo, New ▸, Open in Terminal, Properties) and "Show more options", which opens
-//! the classic Windows menu (src/menu_phai.rs) at the same place. Shift+right-click and Shift+F10
-//! open the classic menu directly (with the extended verbs), as in Windows 11.
+//! A top row of icon buttons (Cut, Copy, Rename, Copy path, Share, Delete), then groups: open (Open,
+//! Open with ▸, Edit, Print, new tab / other pane…), pin, compress (ZIP, WinRAR ▸, 7-Zip ▸), other
+//! apps, Windows (Send to ▸, Create shortcut, Give access to ▸…), Properties. Empty space: View ▸,
+//! Sort by ▸, Group by ▸, Refresh, Paste, Undo / Redo, New ▸, Terminal, then the same last groups.
+//!
+//! The commands of Windows and other apps come from src/menu_shell.rs (own thread) and are sorted by
+//! src/menu_xep.rs. The menu opens when they are ready, or after `CHO_SHELL` with a "loading" row that
+//! they replace. Shift held (Shift+right-click, Shift+F10) adds the extended verbs.
 //!
 //! Commands are strings sent back by the UI (`GD.menu_chon`): "dt:<verb>" (verbs the app does
-//! itself, with Undo, else Windows), "verb:<verb>" (Windows verb), "app:<n>" (LenhApp),
-//! "tep:<command>" (command bar), "xem:<k>", "sx:<column>:<desc>", "nhom:<k>", "moi:<k>",
-//! "moi_loai:<i>", "mo_bang:<i>", "trang_chu:<command>", "ghim", "terminal", "co_dien".
+//! itself, with Undo, else Windows), "verb:<verb>" (Windows verb), "w:<offset>" (command of
+//! menu_shell), "app:<n>" (LenhApp), "tep:<command>" (command bar), "xem:<k>", "sx:<column>:<desc>",
+//! "nhom:<k>", "moi:<k>", "moi_loai:<i>", "mo_bang:<i>", "trang_chu:<command>", "ghim", "terminal",
+//! "cua_so_moi".
+//! Rows that open a submenu carry "con:<id>" ("con:w<n>": submenu n of menu_shell).
 //!
-//! Bảng chọn chuột phải kiểu Windows 11 (Slint vẽ: ui/menu_chuot_phai.slint).
+//! Bảng chuột phải do Slint vẽ (ui/menu_chuot_phai.slint): MỘT bảng cho mọi thứ.
 //!
-//! Như File Explorer 11: hàng nút biểu tượng đầu (Cắt, Chép, Đổi tên, Sao chép đường dẫn, Xoá),
-//! rồi các lệnh thường dùng (Mở, Mở bằng ▸, Mở trong tab mới / ngăn kia, Mở vị trí tệp, Ghim /
-//! Bỏ ghim, Nén ▸, Thuộc tính; ở chỗ trống: Xem ▸, Sắp xếp theo ▸, Nhóm theo ▸, Làm mới, Dán,
-//! Hoàn tác / Làm lại, Mới ▸, Mở trong Terminal, Thuộc tính) và "Hiện thêm tuỳ chọn", mở bảng
-//! cổ điển của Windows (src/menu_phai.rs) ngay chỗ đó. Shift+chuột phải và Shift+F10 mở thẳng
-//! bảng cổ điển (có động từ mở rộng), như Windows 11.
+//! Hàng nút biểu tượng đầu (Cắt, Chép, Đổi tên, Sao chép đường dẫn, Chia sẻ, Xoá), rồi các nhóm: mở
+//! (Mở, Mở bằng ▸, Sửa, In, tab mới / ngăn kia…), ghim, nén (ZIP, WinRAR ▸, 7-Zip ▸), ứng dụng khác,
+//! Windows (Gửi tới ▸, Tạo lối tắt, Cấp quyền truy cập ▸…), Thuộc tính. Chỗ trống: Xem ▸, Sắp xếp
+//! theo ▸, Nhóm theo ▸, Làm mới, Dán, Hoàn tác / Làm lại, Mới ▸, Terminal, rồi các nhóm cuối như trên.
 //!
-//! Lệnh là chuỗi giao diện gửi về (`GD.menu_chon`): "dt:<động từ>" (động từ ứng dụng tự làm,
-//! có Hoàn tác, không thì Windows), "verb:<động từ>" (động từ Windows), "app:<n>" (LenhApp),
-//! "tep:<lệnh>" (thanh lệnh), "xem:<k>", "sx:<cột>:<giảm>", "nhom:<k>", "moi:<k>",
-//! "moi_loai:<i>", "mo_bang:<i>", "trang_chu:<lệnh>", "ghim", "terminal", "co_dien".
+//! Lệnh của Windows và ứng dụng khác lấy từ src/menu_shell.rs (luồng riêng), xếp nhóm ở
+//! src/menu_xep.rs. Bảng mở khi đã có chúng, hoặc sau `CHO_SHELL` với một dòng "đang tải" rồi thay vào.
+//! Giữ Shift (Shift+chuột phải, Shift+F10) thì thêm động từ mở rộng.
+//!
+//! Lệnh là chuỗi giao diện gửi về (`GD.menu_chon`): "dt:<động từ>" (động từ ứng dụng tự làm, có Hoàn
+//! tác, không thì Windows), "verb:<động từ>" (động từ Windows), "w:<độ lệch>" (lệnh của menu_shell),
+//! "app:<n>" (LenhApp), "tep:<lệnh>" (thanh lệnh), "xem:<k>", "sx:<cột>:<giảm>", "nhom:<k>", "moi:<k>",
+//! "moi_loai:<i>", "mo_bang:<i>", "trang_chu:<lệnh>", "ghim", "terminal", "cua_so_moi". Hàng mở bảng con mang
+//! "con:<mã>" ("con:w<n>": bảng con n của menu_shell).
 
 use crate::dieu_khien::BoDieuKhien;
 use crate::menu_phai::{self, DinhTuyen, KieuMenu, LenhApp, MucMenu, NoiBam, YeuCau};
+use crate::menu_shell::{DeTai, MucShell, Phien, TuShell};
+use crate::menu_xep::{self, NguCanh, Nhom};
 use crate::{bang_tam, che_do, lenh_tep, trang_ao, CuaSo, MucMenuGD, GD};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
-use std::cell::RefCell;
+use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
+
+/// The menu waits this long for the commands of Windows before opening without them.
+/// Bảng chờ lệnh của Windows chừng này rồi mở trước.
+const CHO_SHELL: Duration = Duration::from_millis(220);
+/// Clicks are ignored this long after rows were added under the mouse.
+/// Bỏ qua cú bấm chừng này sau khi các hàng được thêm vào dưới con trỏ.
+const KHOA_BAM: Duration = Duration::from_millis(350);
 
 /// Glyphs (Segoe Fluent Icons, same set as ui/bieu_tuong.slint).
 /// Ký hiệu (Segoe Fluent Icons, cùng bộ với ui/bieu_tuong.slint).
@@ -48,7 +66,8 @@ mod kh {
     pub const BO_GHIM: &str = "\u{E77A}";
     pub const NEN: &str = "\u{F012}";
     pub const THONG_TIN: &str = "\u{E946}";
-    pub const THEM: &str = "\u{E712}";
+    pub const CHIA_SE: &str = "\u{E72D}";
+    pub const LUI: &str = "\u{E96F}";
     pub const XEM: &str = "\u{E8A9}";
     pub const SAP_XEP: &str = "\u{E8CB}";
     pub const NHOM: &str = "\u{F168}";
@@ -58,6 +77,7 @@ mod kh {
     pub const LAM_LAI: &str = "\u{E7A6}";
     pub const MOI: &str = "\u{E710}";
     pub const DONG_LENH: &str = "\u{E756}";
+    pub const CUA_SO: &str = "\u{E8A7}";
     pub const HUY: &str = "\u{E711}";
     pub const THU_MUC_MOI: &str = "\u{E8F4}";
     pub const TEP_MOI: &str = "\u{E8E5}";
@@ -73,13 +93,37 @@ struct MoBang {
 }
 
 struct DangMo {
+    ma: u64,
     yc: YeuCau,
     mo_bang: Vec<MoBang>,
+    phien: Option<Phien>,
+    /// Commands of Windows and other apps; `None`: still loading. / Lệnh của Windows và ứng dụng khác; `None`: đang tải.
+    shell: Option<Vec<MucShell>>,
+    hien: bool,
+    /// Open submenus of menu_shell, outermost first: (number, items). / Các bảng con của menu_shell đang mở, ngoài cùng trước: (số, mục).
+    con: Vec<(usize, Vec<MucShell>)>,
+}
+
+impl DangMo {
+    /// Verb of a command of menu_shell. / Động từ của một lệnh của menu_shell.
+    fn dong_tu(&self, lech: u32) -> String {
+        let tat_ca = self.shell.iter().flatten().chain(self.con.iter().flat_map(|c| &c.1));
+        tat_ca.filter(|m| m.lech == Some(lech)).map(|m| m.dong_tu.clone()).next().unwrap_or_default()
+    }
 }
 
 thread_local! {
     static DANG: RefCell<Option<DangMo>> = const { RefCell::new(None) };
     static MO_HINH: [Rc<VecModel<MucMenuGD>>; 3] = Default::default();
+    static SO_LAN: Cell<u64> = const { Cell::new(0) };
+    static HEN_HIEN: Timer = Timer::default();
+    static HEN_KHOA: Timer = Timer::default();
+    /// Commands running: whether the folder is listed again when they end.
+    /// Lệnh đang chạy: xong thì có liệt kê lại thư mục không.
+    static DANG_CHAY: RefCell<HashMap<u64, bool>> = RefCell::default();
+    /// Script `menu-windows:1`: test mode also lists the commands of Windows (never runs them).
+    /// Kịch bản `menu-windows:1`: chế độ thử cũng liệt kê lệnh của Windows (không bao giờ chạy).
+    static SHELL_KHI_THU: Cell<bool> = const { Cell::new(false) };
 }
 
 fn tr(en: &'static str, vi: &'static str) -> &'static str {
@@ -131,31 +175,209 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     let b = bo.clone();
     gd.on_menu_mo_con(move |i| mo_con(&b, i));
     gd.on_menu_buoc(buoc);
+    gd.on_menu_vao_con(vao_con);
+    gd.on_menu_dong(|| {
+        DANG.with(|d| d.borrow_mut().take());
+    });
 }
 
-/// Opens the Windows 11-style menu for this request; `false` if it has nothing to show
-/// (the caller then opens the classic menu).
-/// Mở bảng chọn kiểu Windows 11 cho yêu cầu này; `false` nếu không có gì để hiện
-/// (khi đó bên gọi mở bảng cổ điển).
-pub fn mo(bo: &BoDieuKhien, yc: &YeuCau) -> bool {
-    let Some(ui) = bo.ui() else { return false };
-    let (dau, than) = dung(bo, &yc.kieu);
-    if than.is_empty() {
-        return false;
-    }
+pub fn dat_shell_khi_thu(bat: bool) {
+    SHELL_KHI_THU.with(|s| s.set(bat));
+}
+
+/// Opens the menu for this request. / Mở bảng chọn cho yêu cầu này.
+pub fn mo(bo: &BoDieuKhien, yc: &YeuCau) {
+    let Some(ui) = bo.ui() else { return };
+    let gd = ui.global::<GD>();
+    gd.set_menu_hien(false);
     let (x, y) = diem_trong_cua_so(&ui, yc.diem);
+    gd.set_menu_x(x);
+    gd.set_menu_y(y);
+    let ma = SO_LAN.with(|s| {
+        s.set(s.get() + 1);
+        s.get()
+    });
+    let de_tai = de_tai(bo, yc).filter(|_| !bang_tam::la_noi_bo() || SHELL_KHI_THU.with(|s| s.get()));
+    // The answer comes through the event loop, so after `DANG` is set below.
+    // Câu trả lời về qua vòng sự kiện, nên luôn sau khi `DANG` được đặt ở dưới.
+    let phien = de_tai.and_then(|dt| {
+        Phien::moi(dt, move |t| {
+            let _ = slint::invoke_from_event_loop(move || tu_shell(ma, t));
+        })
+    });
+    let cho = phien.is_some();
+    DANG.with(|d| *d.borrow_mut() = Some(DangMo { ma, yc: yc.clone(), mo_bang: Vec::new(), phien, shell: None, hien: false, con: Vec::new() }));
+    if cho {
+        HEN_HIEN.with(|h| h.start(TimerMode::SingleShot, CHO_SHELL, move || hien(ma)));
+    } else {
+        hien(ma);
+    }
+}
+
+/// What menu_shell builds for this request, if Windows has a menu there.
+/// Cái mà menu_shell dựng cho yêu cầu này, nếu Windows có bảng chọn ở đó.
+fn de_tai(bo: &BoDieuKhien, yc: &YeuCau) -> Option<DeTai> {
+    let hwnd = bo.ui().and_then(|ui| che_do::hwnd(&ui)).unwrap_or(0);
+    let (cac, nen, doi_ten) = match &yc.kieu {
+        KieuMenu::Muc(m) if m.cac.is_empty() || m.cac.iter().any(|(d, _)| crate::thung_rac::la_muc_rac(d) || d.to_string_lossy().starts_with("tim:")) => return None,
+        KieuMenu::Muc(m) => (m.duong(), None, m.noi != NoiBam::DieuHuong),
+        KieuMenu::Nen { thu_muc: Some(d), .. } => (Vec::new(), Some(d.clone()), false),
+        _ => return None,
+    };
+    Some(DeTai { cac, nen, hwnd, doi_ten, mo_rong: yc.shift })
+}
+
+/// Fills the menu (first time or again) and shows it. / Lấp bảng (lần đầu hay lấp lại) rồi hiện.
+fn hien(ma: u64) {
+    let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return };
+    let Some(ui) = bo.ui() else { return };
+    // Taken out while building: building may call back into this module.
+    // Lấy ra trong lúc dựng: khi dựng có thể gọi lại mô-đun này.
+    let Some(mut dang) = DANG.with(|d| d.borrow_mut().take_if(|d| d.ma == ma)) else { return };
+    let gd = ui.global::<GD>();
+    // Closed by the user while loading. / Người dùng đã đóng trong lúc đang tải.
+    if dang.hien && !gd.get_menu_hien() {
+        return;
+    }
+    let (dau, than) = dung(&bo, &dang);
+    if than.is_empty() {
+        return;
+    }
+    let con_cua = gd.get_menu_con_cua();
+    let lenh_cu = usize::try_from(con_cua).ok().and_then(|i| MO_HINH.with(|m| m[1].row_data(i))).map(|r| r.lenh);
+    let giu_con = dang.hien && lenh_cu.is_some() && than.get(con_cua as usize).map(|r| &r.lenh) == lenh_cu.as_ref();
     MO_HINH.with(|m| {
         m[0].set_vec(dau);
         m[1].set_vec(than);
-        m[2].set_vec(Vec::new());
+        if !giu_con {
+            m[2].set_vec(Vec::new());
+        }
     });
-    DANG.with(|d| *d.borrow_mut() = Some(DangMo { yc: yc.clone(), mo_bang: Vec::new() }));
-    let gd = ui.global::<GD>();
-    gd.set_menu_x(x);
-    gd.set_menu_y(y);
-    gd.set_menu_con_cua(-1);
+    if !giu_con {
+        gd.set_menu_con_cua(-1);
+    }
+    if dang.hien {
+        // Rows just appeared, maybe under the mouse. / Các hàng vừa hiện ra, có thể ngay dưới con trỏ.
+        gd.set_menu_khoa(true);
+        HEN_KHOA.with(|h| {
+            let ui = ui.as_weak();
+            h.start(TimerMode::SingleShot, KHOA_BAM, move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.global::<GD>().set_menu_khoa(false);
+                }
+            })
+        });
+    } else {
+        gd.set_menu_khoa(false);
+    }
+    dang.hien = true;
+    DANG.with(|d| *d.borrow_mut() = Some(dang));
     gd.set_menu_hien(true);
-    true
+}
+
+/// An answer of menu_shell, on the UI thread. / Một câu trả lời của menu_shell, trên luồng giao diện.
+fn tu_shell(ma: u64, t: TuShell) {
+    match t {
+        TuShell::Muc(kq) => {
+            let dung = DANG.with(|d| {
+                let mut d = d.borrow_mut();
+                let Some(d) = d.as_mut().filter(|d| d.ma == ma) else { return false };
+                if kq.is_err() {
+                    d.phien = None;
+                }
+                d.shell = Some(kq.unwrap_or_default());
+                if bang_tam::la_noi_bo() {
+                    println!("[menu_moi] cua_windows={:?}", d.shell.iter().flatten().filter(|m| !m.vach).map(|m| &m.ten).collect::<Vec<_>>());
+                }
+                true
+            });
+            if dung {
+                HEN_HIEN.with(|h| h.stop());
+                hien(ma);
+            }
+        }
+        TuShell::Con(so, cac) => {
+            let ds = DANG.with(|d| {
+                let mut d = d.borrow_mut();
+                let cho = d.as_mut().filter(|d| d.ma == ma)?.con.last_mut().filter(|c| c.0 == so)?;
+                cho.1 = cac;
+                Some(())
+            });
+            if ds.is_some() {
+                hien_con();
+            }
+        }
+        TuShell::Xong(loi) => {
+            let lam_moi = DANG_CHAY.with(|d| d.borrow_mut().remove(&ma)).unwrap_or(true);
+            let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return };
+            if let Some(e) = loi {
+                bo.bao(&e);
+            }
+            if lam_moi {
+                menu_phai::hen_lam_moi();
+            }
+        }
+    }
+}
+
+/// One row for an item of menu_shell. / Một hàng cho một mục của menu_shell.
+fn hang_shell(m: &MucShell, ten: &str, ky_hieu: &str) -> MucMenuGD {
+    let lenh = match (m.con, m.lech) {
+        (Some(c), _) => format!("con:w{c}"),
+        (_, Some(l)) => format!("w:{l}"),
+        _ => String::new(),
+    };
+    let mut r = muc(ten, ky_hieu, "", lenh);
+    r.loai = if m.con.is_some() { 2 } else { 0 };
+    r.hinh = m.hinh.clone().map(Image::from_rgba8).unwrap_or_default();
+    r.duoc = m.duoc && (m.con.is_some() || m.lech.is_some());
+    r.chon = m.chon;
+    r
+}
+
+fn dang_tai() -> MucMenuGD {
+    duoc(muc(tr("Loading more commands…", "Đang tải thêm lệnh…"), "", "", ""), false)
+}
+
+/// Shows the innermost open submenu of menu_shell, with a way back when it is nested.
+/// Hiện bảng con trong cùng của menu_shell đang mở, có đường quay lại khi nó nằm lồng.
+fn hien_con() {
+    let Some((cac, long)) = DANG.with(|d| d.borrow().as_ref().and_then(|d| d.con.last().map(|c| (c.1.clone(), d.con.len() > 1)))) else { return };
+    let mut v = Vec::new();
+    if long {
+        v.push(MucMenuGD { loai: 3, ..muc(tr("Back", "Quay lại"), kh::LUI, "", "lui") });
+        v.push(vach());
+    }
+    v.extend(cac.iter().map(|m| if m.vach { vach() } else { hang_shell(m, &menu_xep::ten_con(&m.ten), "") }));
+    if cac.is_empty() {
+        v.push(dang_tai());
+    }
+    MO_HINH.with(|m| m[2].set_vec(v));
+    if let Some(ui) = crate::dieu_khien::bo_hien_tai().and_then(|b| b.ui()) {
+        let gd = ui.global::<GD>();
+        gd.set_menu_con_lan(gd.get_menu_con_lan().wrapping_add(1));
+    }
+}
+
+/// `GD.menu_vao_con`: row `i` of the submenu opens a deeper one, or goes back.
+/// `GD.menu_vao_con`: hàng `i` của bảng con mở bảng sâu hơn, hoặc quay lại.
+fn vao_con(i: i32) {
+    let Some(r) = usize::try_from(i).ok().and_then(|i| MO_HINH.with(|m| m[2].row_data(i))) else { return };
+    DANG.with(|d| {
+        let mut d = d.borrow_mut();
+        let Some(d) = d.as_mut() else { return };
+        if r.lenh == "lui" {
+            if d.con.len() > 1 {
+                d.con.pop();
+            }
+        } else if let Some(so) = r.lenh.strip_prefix("con:w").and_then(|s| s.parse().ok()) {
+            d.con.push((so, Vec::new()));
+            if let Some(p) = &d.phien {
+                p.mo_con(so);
+            }
+        }
+    });
+    hien_con();
 }
 
 /// Anchor of the menu in logical window coordinates: the given screen point (keyboard), else the mouse.
@@ -182,10 +404,11 @@ fn diem_trong_cua_so(ui: &CuaSo, diem: Option<(i32, i32)>) -> (f32, f32) {
 
 /// Top row and body of the menu for a request.
 /// Hàng đầu và thân bảng chọn cho một yêu cầu.
-fn dung(bo: &BoDieuKhien, kieu: &KieuMenu) -> (Vec<MucMenuGD>, Vec<MucMenuGD>) {
+fn dung(bo: &BoDieuKhien, dang: &DangMo) -> (Vec<MucMenuGD>, Vec<MucMenuGD>) {
+    let kieu = &dang.yc.kieu;
     match kieu {
-        KieuMenu::Muc(m) => dung_muc(bo, m, kieu),
-        KieuMenu::Nen { thu_muc, so_ngan } => (Vec::new(), dung_nen(bo, *so_ngan, thu_muc.as_deref())),
+        KieuMenu::Muc(m) => dung_muc(bo, m, dang),
+        KieuMenu::Nen { thu_muc, so_ngan } => (Vec::new(), dung_nen(bo, *so_ngan, thu_muc.as_deref(), dang)),
         KieuMenu::Tab { .. } | KieuMenu::DiaChi { .. } => {
             let than = menu_phai::cac_lenh_app(kieu)
                 .into_iter()
@@ -196,7 +419,18 @@ fn dung(bo: &BoDieuKhien, kieu: &KieuMenu) -> (Vec<MucMenuGD>, Vec<MucMenuGD>) {
     }
 }
 
-fn dung_muc(bo: &BoDieuKhien, m: &MucMenu, kieu: &KieuMenu) -> (Vec<MucMenuGD>, Vec<MucMenuGD>) {
+/// Adds a group, with a separator before it. / Thêm một nhóm, có vạch ngăn phía trước.
+fn them_nhom(than: &mut Vec<MucMenuGD>, nhom: Vec<MucMenuGD>) {
+    if nhom.is_empty() {
+        return;
+    }
+    if !than.is_empty() {
+        than.push(vach());
+    }
+    than.extend(nhom);
+}
+
+fn dung_muc(bo: &BoDieuKhien, m: &MucMenu, dang: &DangMo) -> (Vec<MucMenuGD>, Vec<MucMenuGD>) {
     // Recycle Bin items: Restore, Delete permanently, Properties (like File Explorer).
     // Mục trong Thùng rác: Khôi phục, Xoá vĩnh viễn, Thuộc tính (như File Explorer).
     if !m.cac.is_empty() && m.cac.iter().all(|(d, _)| crate::thung_rac::la_muc_rac(d)) {
@@ -220,46 +454,64 @@ fn dung_muc(bo: &BoDieuKhien, m: &MucMenu, kieu: &KieuMenu) -> (Vec<MucMenuGD>, 
             dau.push(muc(tr("Rename", "Đổi tên"), kh::DOI_TEN, "F2", "dt:rename"));
         }
         dau.push(muc(tr("Copy path", "Sao chép đường dẫn"), kh::LIEN_KET, "Ctrl+Shift+C", format!("app:{}", LenhApp::SaoChepDuongDan as u32)));
+        if m.cac.iter().all(|(_, tm)| !tm) {
+            dau.push(muc(tr("Share", "Chia sẻ"), kh::CHIA_SE, "", "verb:windows.modernshare"));
+        }
         dau.push(duoc(muc(tr("Delete", "Xoá"), kh::XOA, "Del", "dt:delete"), !o_dia));
     }
 
+    // Compress / Extract use the app's own commands (with Undo), on the pane's selection.
+    // Nén / Giải nén dùng lệnh của ứng dụng (có Hoàn tác), trên vùng chọn của ngăn.
+    let nen_duoc = m.noi == NoiBam::DanhSach && m.la_vung_chon && !ao;
+    let giai_nen = nen_duoc && mot && m.cac[0].0.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    let shell = menu_xep::xep(dang.shell.as_deref().unwrap_or_default(), NguCanh { nen: false, ao, co_giai_nen: giai_nen });
+    let cua = |n: Nhom| shell.iter().filter(move |x| x.nhom == n).map(|x| hang_shell(&x.muc, &x.ten, x.ky_hieu));
+
     let mut than = vec![muc(tr("Open", "Mở"), kh::MO, "Enter", "dt:open")];
-    // Open with: files only (the programs come from Windows when the submenu opens).
-    // Mở bằng: chỉ cho tệp (chương trình lấy từ Windows khi mở bảng con).
-    if !ao && !thu_muc && m.cac.iter().all(|(_, tm)| !tm) {
+    // Open with: files only, and not for programs (Windows has no such command there). The
+    // programs come from Windows when the submenu opens.
+    // Mở bằng: chỉ cho tệp, trừ tệp chương trình (Windows không có lệnh đó). Chương trình lấy từ
+    // Windows khi mở bảng con.
+    let co_mo_bang = !mot || dang.shell.as_ref().is_none_or(|s| s.is_empty() || s.iter().any(|x| x.dong_tu == "openas"));
+    if !ao && m.cac.iter().all(|(_, tm)| !tm) && co_mo_bang {
         than.push(con(tr("Open with", "Mở bằng"), kh::MO_BANG, "mo_bang"));
     }
-    for l in menu_phai::cac_lenh_app(&KieuMenu::Muc(m.clone())) {
+    for l in menu_phai::cac_lenh_app(&dang.yc.kieu) {
         if l != LenhApp::SaoChepDuongDan {
             than.push(muc(&menu_phai::bo_dau_tat(l.nhan()), l.ky_hieu(), "", format!("app:{}", l as u32)));
         }
     }
+    if mot && thu_muc && !ao {
+        than.push(muc(tr("Open in new window", "Mở trong cửa sổ mới"), kh::CUA_SO, "", "cua_so_moi"));
+        than.push(muc(tr("Open in Terminal", "Mở trong Terminal"), kh::DONG_LENH, "", "terminal"));
+    }
+    than.extend(cua(Nhom::Mo));
+
+    let mut nhom = Vec::new();
     // Home: remove the item from Recent / Quick access (also the × on the page).
     // Trang chủ: gỡ mục khỏi Gần đây / Truy cập nhanh (cũng là dấu × trên trang).
-    if let Some(go) = go_trang_chu(bo, m) {
-        than.push(go);
-    }
+    nhom.extend(go_trang_chu(bo, m));
     if mot && thu_muc && !ao && !o_dia {
         let da_ghim = bo.da_ghim(&m.cac[0].0);
         let (ten, ky) = if da_ghim { (tr("Unpin from Quick access", "Bỏ ghim khỏi Truy cập nhanh"), kh::BO_GHIM) } else { (tr("Pin to Quick access", "Ghim vào Truy cập nhanh"), kh::GHIM) };
-        than.push(muc(ten, ky, "", "ghim"));
+        nhom.push(muc(ten, ky, "", "ghim"));
     }
-    // Compress / Extract use the app's own commands (with Undo), on the pane's selection.
-    // Nén / Giải nén dùng lệnh của ứng dụng (có Hoàn tác), trên vùng chọn của ngăn.
-    if m.noi == NoiBam::DanhSach && m.la_vung_chon && !ao {
-        let la_zip = mot && m.cac[0].0.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-        if la_zip {
-            than.push(muc(tr("Extract All…", "Giải nén tất cả…"), kh::NEN, "", "tep:giai_nen"));
-        }
-        than.push(con(tr("Compress to", "Nén thành"), kh::NEN, "nen"));
+    if giai_nen {
+        nhom.push(muc(tr("Extract All…", "Giải nén tất cả…"), kh::NEN, "", "tep:giai_nen"));
     }
+    if nen_duoc {
+        nhom.push(muc(tr("Compress to ZIP file", "Nén thành tệp ZIP"), kh::NEN, "", "tep:nen_zip"));
+    }
+    nhom.extend(cua(Nhom::Nen));
+    them_nhom(&mut than, nhom);
+    if dang.phien.is_some() && dang.shell.is_none() {
+        them_nhom(&mut than, vec![dang_tai()]);
+    }
+    them_nhom(&mut than, cua(Nhom::UngDung).collect());
+    them_nhom(&mut than, cua(Nhom::Windows).collect());
     if !ao {
-        than.push(vach());
-        than.push(muc(tr("Properties", "Thuộc tính"), kh::THONG_TIN, "Alt+Enter", "verb:properties"));
+        them_nhom(&mut than, vec![muc(tr("Properties", "Thuộc tính"), kh::THONG_TIN, "Alt+Enter", "verb:properties")]);
     }
-    let _ = kieu;
-    than.push(vach());
-    than.push(muc(tr("Show more options", "Hiện thêm tuỳ chọn"), kh::THEM, "Shift+F10", "co_dien"));
     (dau, than)
 }
 
@@ -286,7 +538,7 @@ fn go_trang_chu(bo: &BoDieuKhien, m: &MucMenu) -> Option<MucMenuGD> {
     Some(muc(ten, kh::HUY, "", format!("trang_chu:go:{hang}")))
 }
 
-fn dung_nen(bo: &BoDieuKhien, so_ngan: usize, thu_muc: Option<&Path>) -> Vec<MucMenuGD> {
+fn dung_nen(bo: &BoDieuKhien, so_ngan: usize, thu_muc: Option<&Path>, dang: &DangMo) -> Vec<MucMenuGD> {
     let that = thu_muc.is_some();
     let thung_rac = bo.trang_thai.borrow().tab_hien().ngan[so_ngan.min(1)].vi_tri_ao() == Some(loi::ViTriAo::ThungRac);
     let mut than = vec![
@@ -302,11 +554,15 @@ fn dung_nen(bo: &BoDieuKhien, so_ngan: usize, thu_muc: Option<&Path>) -> Vec<Muc
         than.push(muc(tr("Redo", "Làm lại"), kh::LAM_LAI, "Ctrl+Y", "tep:lam_lai"));
         than.push(vach());
         than.push(con(tr("New", "Mới"), kh::MOI, "moi"));
-        than.push(vach());
         than.push(muc(tr("Open in Terminal", "Mở trong Terminal"), kh::DONG_LENH, "", "terminal"));
-        than.push(muc(tr("Properties", "Thuộc tính"), kh::THONG_TIN, "Alt+Enter", "verb:properties"));
-        than.push(vach());
-        than.push(muc(tr("Show more options", "Hiện thêm tuỳ chọn"), kh::THEM, "Shift+F10", "co_dien"));
+        let shell = menu_xep::xep(dang.shell.as_deref().unwrap_or_default(), NguCanh { nen: true, ..Default::default() });
+        let cua = |dung: fn(Nhom) -> bool| shell.iter().filter(|x| dung(x.nhom)).map(|x| hang_shell(&x.muc, &x.ten, x.ky_hieu)).collect::<Vec<_>>();
+        if dang.phien.is_some() && dang.shell.is_none() {
+            them_nhom(&mut than, vec![dang_tai()]);
+        }
+        them_nhom(&mut than, cua(|n| n != Nhom::Windows));
+        them_nhom(&mut than, cua(|n| n == Nhom::Windows));
+        them_nhom(&mut than, vec![muc(tr("Properties", "Thuộc tính"), kh::THONG_TIN, "Alt+Enter", "verb:properties")]);
     }
     if thung_rac {
         than.push(vach());
@@ -325,6 +581,19 @@ fn mo_con(bo: &BoDieuKhien, i: i32) {
     }
     let lenh = MO_HINH.with(|m| usize::try_from(i).ok().and_then(|i| m[1].row_data(i)).map(|r| r.lenh.to_string()));
     let Some(id) = lenh.as_deref().and_then(|l| l.strip_prefix("con:")) else { return };
+    if let Some(so) = id.strip_prefix('w').and_then(|s| s.parse::<usize>().ok()) {
+        DANG.with(|d| {
+            if let Some(d) = d.borrow_mut().as_mut() {
+                d.con = vec![(so, Vec::new())];
+                if let Some(p) = &d.phien {
+                    p.mo_con(so);
+                }
+            }
+        });
+        hien_con();
+        gd.set_menu_con_cua(i);
+        return;
+    }
     let ngan = if gd.get_ngan_hoat_dong() == 1 { gd.get_ngan_phai() } else { gd.get_ngan_trai() };
     let ds: Vec<MucMenuGD> = match id {
         "xem" => [
@@ -376,7 +645,6 @@ fn mo_con(bo: &BoDieuKhien, i: i32) {
             }
             v
         }
-        "nen" => vec![muc(tr("ZIP file", "Tệp ZIP"), kh::NEN, "", "tep:nen_zip")],
         "mo_bang" => {
             let cac = DANG.with(|d| match d.borrow().as_ref().map(|d| &d.yc.kieu) {
                 Some(KieuMenu::Muc(m)) => m.duong(),
@@ -406,6 +674,7 @@ fn mo_con(bo: &BoDieuKhien, i: i32) {
         _ => return,
     };
     MO_HINH.with(|m| m[2].set_vec(ds));
+    gd.set_menu_con_lan(gd.get_menu_con_lan().wrapping_add(1));
     gd.set_menu_con_cua(i);
 }
 
@@ -438,7 +707,7 @@ fn chay(bo: &BoDieuKhien, lenh: &str) {
     let (ten, gia_tri) = lenh.split_once(':').unwrap_or((lenh, ""));
     let so = |s: &str| s.parse::<i32>().unwrap_or(0);
     match ten {
-        "co_dien" => menu_phai::gui_co_dien(bo, YeuCau { shift: false, ..dang.yc.clone() }),
+        "w" => chay_shell(bo, &dang, so(gia_tri).max(0) as u32),
         "dt" => {
             let dt = menu_phai::dinh_tuyen_theo(gia_tri, kieu);
             if dt == DinhTuyen::Shell {
@@ -460,9 +729,16 @@ fn chay(bo: &BoDieuKhien, lenh: &str) {
         "tep" => lenh_tep::lenh(bo, gia_tri),
         "trang_chu" => bo.lenh_trang_chu(gia_tri),
         "ghim" => ghim(bo, kieu),
-        "terminal" => {
-            if let KieuMenu::Nen { thu_muc: Some(d), .. } = kieu {
-                mo_terminal(bo, d);
+        "terminal" | "cua_so_moi" => {
+            let d = match kieu {
+                KieuMenu::Nen { thu_muc: Some(d), .. } => d.clone(),
+                KieuMenu::Muc(m) if m.cac.len() == 1 => m.cac[0].0.clone(),
+                _ => return,
+            };
+            if ten == "terminal" {
+                mo_terminal(bo, &d);
+            } else {
+                crate::mot_cua_so::mo_cua_so_tai(bo, &d);
             }
         }
         "mo_bang" => {
@@ -490,6 +766,27 @@ fn chay(bo: &BoDieuKhien, lenh: &str) {
             }
         }
     }
+}
+
+/// Runs a command of menu_shell on its thread (the app does its own verbs, with Undo).
+/// Chạy một lệnh của menu_shell trên luồng của nó (động từ ứng dụng tự làm được thì ứng dụng làm, có Hoàn tác).
+fn chay_shell(bo: &BoDieuKhien, dang: &DangMo, lech: u32) {
+    let dong_tu = dang.dong_tu(lech);
+    let dt = menu_phai::dinh_tuyen_theo(&dong_tu, &dang.yc.kieu);
+    if dt != DinhTuyen::Shell {
+        return menu_phai::lam_dinh_tuyen(bo, dt, &dang.yc.kieu);
+    }
+    if bang_tam::la_noi_bo() {
+        println!("[menu_moi] lenh_windows dong_tu={dong_tu}");
+        return bo.bao(tr("Test mode: Windows commands are not run.", "Chế độ tự thử: không chạy lệnh của Windows."));
+    }
+    let Some(phien) = &dang.phien else { return };
+    DANG_CHAY.with(|d| d.borrow_mut().insert(dang.ma, !menu_phai::chi_doc(&dong_tu)));
+    let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    // SAFETY: writes the cursor position into a local POINT; reads key states of this thread.
+    // SAFETY: ghi vị trí con trỏ vào một POINT cục bộ; đọc trạng thái phím của luồng này.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) };
+    phien.goi(lech, (p.x, p.y), menu_phai::phim_dang_giu(0x10), menu_phai::phim_dang_giu(0x11));
 }
 
 /// Runs a Windows verb (or the default command when `dong_tu` is `None`) on the menu's items or folder.

@@ -156,32 +156,26 @@ fn rut_manh(mut tat_ca: Vec<ManhDiaChi>, toi_da: usize) -> Vec<ManhDiaChi> {
 /// a 256 image from the preview store if the file type has one.
 /// Thông tin cho khung "Xem trước": mục đang chọn của ngăn hoạt động, kèm
 /// hình 256 từ kho xem trước nếu loại tệp có hình.
-fn xem_truoc(ngan: &Ngan) -> XemTruocGD {
+fn xem_truoc(ngan: &Ngan, hien: bool) -> XemTruocGD {
     if ngan.so_chon() > 1 {
         return xem_nhieu(ngan);
     }
     match ngan.muc_chon() {
         Some(muc) => {
             let thu_muc = ngan.thu_muc_cua(muc);
-            let (hinh, co_hinh, chu_hinh, dang_tao) = hinh_xem::hinh_lon(&thu_muc, muc);
+            let duong = muc.phu.as_ref().map(|p| p.duong.clone()).filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| thu_muc.join(&muc.ten));
             let chi_tiet: Vec<DongChiTietGD> = crate::chi_tiet::cua(&thu_muc, muc, true)
                 .into_iter()
                 .map(|(nhan, gia_tri)| DongChiTietGD { nhan: nhan.into(), gia_tri: gia_tri.into() })
                 .collect();
             XemTruocGD {
-                co_chon: true,
                 ten: muc.ten.as_str().into(),
                 loai: muc.loai.as_str().into(),
                 kich_thuoc: dinh_dang::kich_thuoc_muc(muc).into(),
                 ngay: dinh_dang::ngay_sua_muc(muc).into(),
                 bieu_tuong: bieu_tuong_tep::trong_ngan(ngan, muc, true),
-                hinh,
-                co_hinh,
-                chu_hinh: chu_hinh.into(),
-                dang_tao,
-                so_chon: 1,
                 chi_tiet: ModelRc::new(VecModel::from(chi_tiet)),
-                ..Default::default()
+                ..hinh_xem::xem_mot(&duong, muc, hien)
             }
         }
         None => XemTruocGD {
@@ -830,7 +824,8 @@ impl BoDieuKhien {
         if hien_tim {
             gd.set_ngan_tim(tim_ca_may::ngan_gd());
         }
-        let xem_tim = if hien_tim && tab.hoat_dong == 0 { tim_ca_may::xem_truoc() } else { None };
+        let hien_xem = gd.get_hien_khung_phai() && gd.get_muc_khung_phai() == 0;
+        let xem_tim = if hien_tim && tab.hoat_dong == 0 { tim_ca_may::xem_truoc(hien_xem) } else { None };
         gd.set_xem(match xem_tim {
             Some(xem) => xem,
             None if hien_tim && tab.hoat_dong == 0 => XemTruocGD {
@@ -841,7 +836,7 @@ impl BoDieuKhien {
                 },
                 ..Default::default()
             },
-            None => xem_truoc(ngan),
+            None => xem_truoc(ngan, hien_xem),
         });
 
         // The address bar and search box are where the user types: write them only when the core actually changed.

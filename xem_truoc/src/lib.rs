@@ -38,6 +38,7 @@ mod ma_hoa;
 mod pdf;
 mod tep;
 mod tho;
+mod trang;
 mod vo;
 mod wic;
 
@@ -48,6 +49,8 @@ pub use cau_hinh::CauHinh;
 pub use hinh::{canh_vua_o, Hinh, HinhXong, KetQuaHinh, MaLo, Nguon, UuTien};
 pub use kho_xem_truoc::{KhoXemTruoc, LoiKho, ThongKeKho};
 pub use loai::{cach_tao, khoa_muc, nen_xin_hinh, CachTao};
+pub use tep::chi_o_dam_may;
+pub use trang::{co_trang, muc_zip, TaiLieu, TrangXem};
 
 /// Small thumbnail size (list, small grid).
 /// Cỡ hình nhỏ (danh sách, lưới nhỏ).

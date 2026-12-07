@@ -5,8 +5,9 @@ use crate::doc;
 use crate::ghi::{DongMoi, LenhGhi};
 use crate::hang_cho::{Hang, HangCho, Viec};
 use crate::hinh::{HinhXong, KetQuaHinh, Nguon};
+use crate::loai::{cach_tao, la_tai_lieu, CachTao};
 use crate::ma_hoa::{self, Dang};
-use crate::{exif, kho_sql, pdf, tep, vo, wic};
+use crate::{exif, kho_sql, pdf, tep, trang, vo, wic};
 use rusqlite::Connection;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -106,10 +107,19 @@ fn lam(chung: &Chung, ghi: &Sender<LenhGhi>, kn: &mut Option<Connection>, v: &Vi
         }
     }
 
+    // Content only in the cloud: browsing must not download it, ask Windows (the provider's own thumbnail).
+    // Nội dung chỉ ở đám mây: lướt qua không được làm tải về, hỏi Windows (hình của chính dịch vụ đó).
+    if hang != Hang::Vo && tep::chi_o_dam_may(&md) {
+        return Lam::ChuyenVo;
+    }
     let (tao, nguon) = match hang {
+        Hang::Anh if cach_tao(&v.duong_dan) == CachTao::Trang => (trang::trang_dau(&v.duong_dan, v.co).map(|a| Some((a, 1))), Nguon::Trang),
         Hang::Anh => (tao_anh(&v.duong_dan, v.co, kich), Nguon::Wic),
         Hang::Pdf => (pdf::tao_hinh(&v.duong_dan, v.co).map(|a| Some((a, 1))), Nguon::Pdf),
-        Hang::Vo => (vo::lay_hinh(&v.duong_dan, v.co).map(|o| o.map(|a| (a, 1))), Nguon::Vo),
+        Hang::Vo => {
+            let hinh = vo::lay_hinh(&v.duong_dan, v.co).map(|o| o.filter(|a| !(la_tai_lieu(&v.duong_dan) && a.trang_tron())).map(|a| (a, 1)));
+            (hinh, Nguon::Vo)
+        }
     };
     let anh = match tao.and_then(|o| o.map(|(a, huong)| a.thu_ve(v.co).map(|a| a.xoay_exif(huong))).transpose()) {
         Ok(Some(a)) => a,
@@ -164,7 +174,8 @@ pub(crate) fn loi_tam_thoi_khi_mo(p: &Path) -> bool {
 /// Chỉ ghi khi loại tệp thật sự không có hình: nếu lúc này tệp lại đang bị
 /// khoá (lỗi nhất thời làm các cách tạo hình đều hỏng) thì không ghi gì.
 fn ghi_khong_co(ghi: &Sender<LenhGhi>, v: &Viec, ngay: i64, kich: u64) -> Lam {
-    if loi_tam_thoi_khi_mo(&v.duong_dan) {
+    let dam_may = std::fs::metadata(&v.duong_dan).is_ok_and(|m| tep::chi_o_dam_may(&m));
+    if dam_may || loi_tam_thoi_khi_mo(&v.duong_dan) {
         return Lam::Xong(KetQuaHinh::KhongCoHinh, Nguon::TamLoi);
     }
     let _ = ghi.send(LenhGhi::Ghi(DongMoi {

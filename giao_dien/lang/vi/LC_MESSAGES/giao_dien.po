@@ -1115,3 +1115,9 @@ msgstr "Sửa tệp; hỏi trước việc rủi ro."
 
 msgid "The project's brain is read-only."
 msgstr "Bộ não của dự án đang ở chế độ chỉ đọc."
+
+msgid "Previous page"
+msgstr "Trang trước"
+
+msgid "Next page"
+msgstr "Trang sau"

@@ -52,6 +52,14 @@ const CHO_O_XEM: Duration = Duration::from_millis(150);
 /// Preview box in physical pixels (read by the store's threads).
 /// Ô xem trước theo điểm thật (luồng của kho đọc).
 static O_XEM: Mutex<(u32, u32)> = Mutex::new((0, 0));
+/// Height of the same box for documents (they may be taller than pictures).
+/// Chiều cao của ô đó cho tài liệu (được cao hơn ảnh).
+static CAO_TAI_LIEU: Mutex<u32> = Mutex::new(0);
+
+/// Box for a document page, in physical pixels. / Ô cho một trang tài liệu, theo điểm thật.
+pub fn o_tai_lieu() -> (u32, u32) {
+    (o_xem().0, CAO_TAI_LIEU.lock().map(|c| *c).unwrap_or_default())
+}
 
 fn o_xem() -> (u32, u32) {
     O_XEM.lock().map(|o| *o).unwrap_or_default()
@@ -511,15 +519,20 @@ pub fn nap_lai_luoi() {
 
 /// `GD.dat_o_xem`: the preview box changed (physical pixels).
 /// `GD.dat_o_xem`: ô xem trước đổi cỡ (điểm thật).
-pub fn dat_o_xem(rong: i32, cao: i32) {
+pub fn dat_o_xem(rong: i32, cao: i32, cao_tai_lieu: i32) {
     let o = (rong.clamp(0, 4096) as u32, cao.clamp(0, 4096) as u32);
     let dat = move || {
-        if o.0 < 16 || o.1 < 16 || o_xem() == o {
+        if o.0 < 16 || o.1 < 16 {
             return;
         }
         if let Ok(mut x) = O_XEM.lock() {
             *x = o;
         }
+        if let Ok(mut x) = CAO_TAI_LIEU.lock() {
+            *x = cao_tai_lieu.clamp(16, 4096) as u32;
+        }
+        // Also when the pane has just been opened (same size): its content is asked for now.
+        // Cả khi khung vừa được mở (cùng cỡ): giờ mới xin nội dung.
         goi_ve(false);
     };
     if o_xem() == (0, 0) {
@@ -533,14 +546,47 @@ pub fn dat_o_xem(rong: i32, cao: i32) {
 /// 256 image comes first, then one made for exactly the size of the box.
 /// Hình cho khung xem trước: (hình, có hình không, dòng chú, đang tạo). Hình 256 trước, rồi tới
 /// hình làm đúng cỡ ô.
-pub fn hinh_lon(thu_muc: &Path, muc: &MucTep) -> (Image, bool, String, bool) {
+fn hinh_lon(thu_muc: &Path, muc: &MucTep, net: bool) -> (Image, bool, String, bool) {
     let (hinh, co_hinh, chu) = hinh_256(thu_muc, muc);
     if !co_hinh {
         let dang_tao = xem_truoc::khoa_muc(thu_muc, muc).is_some_and(|(d, _, _)| TT.with(|t| t.borrow().dang_xin.contains(&(khoa(&d), CO_LON))));
         return (hinh, false, chu, dang_tao);
     }
-    let net = xem_truoc::khoa_muc(thu_muc, muc).and_then(|(d, _, _)| hinh_net(&d, &hinh));
+    let net = xem_truoc::khoa_muc(thu_muc, muc).filter(|_| net).and_then(|(d, _, _)| hinh_net(&d, &hinh));
     (net.unwrap_or(hinh), true, chu, false)
+}
+
+/// Preview pane content of one item: picture, document page, text or list. `hien`: the pane is open.
+/// Nội dung khung xem trước của một mục: hình, trang tài liệu, chữ hay danh sách. `hien`: khung đang mở.
+pub fn xem_mot(duong: &Path, muc: &MucTep, hien: bool) -> crate::XemTruocGD {
+    use crate::noi_dung_xem as nd;
+    let thu_muc = duong.parent().unwrap_or(duong);
+    let (mut hinh, mut co_hinh, mut chu_hinh, mut dang_tao) = Default::default();
+    let co_trang = !muc.la_thu_muc && xem_truoc::co_trang(duong);
+    let hien_chu = hien && nd::hien_chu(duong, muc);
+    if !hien_chu {
+        // Document pages come at full size from `noi_dung_xem`: the small picture is enough meanwhile.
+        // Trang tài liệu cỡ đủ lấy từ `noi_dung_xem`: trong lúc chờ, hình nhỏ là đủ.
+        (hinh, co_hinh, chu_hinh, dang_tao) = hinh_lon(thu_muc, muc, !co_trang);
+    }
+    let mut xem = crate::XemTruocGD { co_chon: true, so_chon: 1, tai_lieu: co_trang, ..Default::default() };
+    if hien {
+        let n = nd::cua(duong, muc, !co_hinh && !dang_tao);
+        if let Some(h) = n.hinh {
+            (hinh, co_hinh) = (h, true);
+        }
+        xem.trang = n.trang;
+        xem.so_trang = n.so_trang;
+        xem.ten_trang = n.ten_trang;
+        xem.chu = n.chu;
+        xem.cac_muc = n.cac;
+        xem.chu_them = n.chu_them;
+    }
+    xem.hinh = hinh;
+    xem.co_hinh = co_hinh;
+    xem.chu_hinh = chu_hinh.into();
+    xem.dang_tao = dang_tao || (hien_chu && xem.chu.is_empty());
+    xem
 }
 
 /// The sharp image of a file; asks for it when the one at hand was made for another box.

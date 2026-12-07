@@ -81,6 +81,9 @@ pub enum Nguon {
     /// First page rendered by Windows.Data.Pdf.
     /// Dựng trang đầu bằng Windows.Data.Pdf.
     Pdf,
+    /// Page made from the content (Word, Excel, PowerPoint, SVG).
+    /// Trang dựng từ nội dung (Word, Excel, PowerPoint, SVG).
+    Trang,
     /// Asked Windows via IShellItemImageFactory::GetImage (flag 0x8, thumbnails only).
     /// Hỏi Windows qua IShellItemImageFactory::GetImage (cờ 0x8, chỉ lấy hình thu nhỏ).
     Vo,

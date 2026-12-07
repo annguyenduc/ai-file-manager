@@ -17,12 +17,27 @@ fast_image_resize = "6"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 png = "0.18"
 windows-future = "0.2"
+windows-numerics = "0.2"
+# Pages of Office files (src/trang/): the package and its XML parts.
+# Trang của tệp Office (src/trang/): gói zip và các phần XML.
+zip = { version = "9.3", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+roxmltree = "0.21"
+# SVG files: the renderer Slint already brings in.
+# Tệp SVG: bộ vẽ Slint vốn đã kéo theo.
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
 
 [dependencies.windows]
 version = "0.61"
 features = [
     "Win32_Foundation",
     "Win32_Graphics_Imaging",
+    "Win32_Graphics_Imaging_D2D",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+    "Foundation_Numerics",
     "Win32_Graphics_Gdi",
     "Win32_System_Com",
     "Win32_System_WinRT",

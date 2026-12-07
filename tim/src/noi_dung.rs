@@ -81,6 +81,27 @@ pub fn doc_chu(duong: &Path) -> Option<String> {
     giai_ma(&byte)
 }
 
+/// The first `toi_da` bytes of a file as text (preview): UTF-16 with a BOM, UTF-8 otherwise;
+/// and whether there is more. `None` for a binary file.
+/// `toi_da` byte đầu của một tệp thành chữ (xem trước): UTF-16 có BOM, còn lại là UTF-8;
+/// và còn nữa không. `None` với tệp nhị phân.
+pub fn doc_dau(duong: &Path, toi_da: usize) -> Option<(String, bool)> {
+    let mut byte = Vec::new();
+    std::fs::File::open(duong).ok()?.take(toi_da as u64 + 1).read_to_end(&mut byte).ok()?;
+    let con = byte.len() > toi_da;
+    byte.truncate(toi_da);
+    if con && !byte.starts_with(&[0xFF, 0xFE]) && !byte.starts_with(&[0xFE, 0xFF]) {
+        // Cut at a character boundary. / Cắt đúng ranh giới ký tự.
+        while byte.last().is_some_and(|b| b & 0xC0 == 0x80) {
+            byte.pop();
+        }
+        if byte.last().is_some_and(|b| *b >= 0xC0) {
+            byte.pop();
+        }
+    }
+    Some((giai_ma(&byte)?, con))
+}
+
 /// Text of a file through the filter Windows registered for its type (the one Windows Search and
 /// File Explorer use): PDF (Windows.Data.Pdf), Word / Excel / PowerPoint 97–2003 (OffFilt), RTF.
 /// COM is started once per search thread. At most `TOI_DA` bytes of text; embedded objects skipped.

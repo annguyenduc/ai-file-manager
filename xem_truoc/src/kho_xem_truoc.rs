@@ -232,7 +232,7 @@ impl KhoXemTruoc {
             .map(|p| {
                 let p = tep::tuyet_doi(p.as_ref());
                 let hang = match cach_tao(&p) {
-                    CachTao::Wic => Hang::Anh,
+                    CachTao::Wic | CachTao::Trang => Hang::Anh,
                     CachTao::Pdf => Hang::Pdf,
                     CachTao::Vo => Hang::Vo,
                 };

@@ -1,16 +1,17 @@
-// Windows 11-style context menu drawn by the app (same panel, rows, icons as its other menus):
-// a top row of icon buttons (Cut, Copy, Rename, Copy path, Delete), the body (Open, Open with ▸,
-// Open in new tab, Pin, Compress ▸, Properties…; on empty space View ▸, Sort by ▸, Group by ▸,
-// Paste, Undo, New ▸, Open in Terminal…) and "Show more options" for the classic Windows menu.
+// The one right-click menu, drawn by the app (same panel, rows, icons as its other menus): a top row
+// of icon buttons (Cut, Copy, Rename, Copy path, Share, Delete), then the groups of commands of the
+// app, of other apps and of Windows. Taller than the window: it scrolls. A submenu inside a submenu
+// takes its place, with a "Back" row.
 // The content comes from src/menu_moi.rs; every choice goes back through GD.menu_chon.
 // Keys: Up / Down, Right opens a submenu, Left / Esc closes it, Enter / Space choose, Esc closes.
-// Bảng chọn chuột phải kiểu Windows 11 do ứng dụng vẽ (cùng tấm, hàng, biểu tượng như các bảng
-// chọn khác): hàng nút biểu tượng đầu (Cắt, Chép, Đổi tên, Sao chép đường dẫn, Xoá), thân bảng
-// (Mở, Mở bằng ▸, Mở trong tab mới, Ghim, Nén ▸, Thuộc tính…; ở chỗ trống: Xem ▸, Sắp xếp ▸,
-// Nhóm ▸, Dán, Hoàn tác, Mới ▸, Mở trong Terminal…) và "Hiện thêm tuỳ chọn" cho bảng cổ điển.
+// Bảng chuột phải duy nhất do ứng dụng vẽ (cùng tấm, hàng, biểu tượng như các bảng chọn khác): hàng
+// nút biểu tượng đầu (Cắt, Chép, Đổi tên, Sao chép đường dẫn, Chia sẻ, Xoá), rồi các nhóm lệnh của
+// ứng dụng, của ứng dụng khác và của Windows. Cao hơn cửa sổ thì cuộn. Bảng con nằm trong bảng con
+// thì thay chỗ nó, có hàng "Quay lại".
 // Nội dung do src/menu_moi.rs dựng; mọi lựa chọn đi về GD.menu_chon.
 // Phím: lên / xuống, phải mở bảng con, trái / Esc đóng bảng con, Enter / Space chọn, Esc đóng.
 
+import { ScrollView } from "std-widgets.slint";
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { VachNgang } from "co_ban.slint";
@@ -74,6 +75,14 @@ component HangMenu inherits Rectangle {
     in property <bool> sang;
     callback bam();
     callback vao();
+    // Highlighted, with its place in the list (keys: scroll it into view).
+    // Vừa được làm sáng, kèm chỗ của nó trong danh sách (dùng phím: cuộn cho thấy).
+    callback vua_sang(length, length);
+    changed sang => {
+        if (self.sang) {
+            root.vua_sang(self.y, self.height);
+        }
+    }
     height: muc.loai == 1 ? Token.k2 + Token.net : Token.cao_nut;
     border-radius: Token.bo_28;
     background: muc.loai == 1 || !muc.duoc ? Token.trong : vung.pressed ? Token.nhan_xuong : root.sang ? Token.ro : Token.trong;
@@ -152,19 +161,52 @@ export component MenuChuotPhai inherits Rectangle {
     // Top of the row whose submenu is open, relative to the menu panel.
     // Mép trên của hàng có bảng con đang mở, tính từ tấm bảng chọn.
     property <length> y_hang_con;
+    // Last moved by key: the highlighted row is scrolled into view, the submenu gets the highlight.
+    // Vừa di chuyển bằng phím: cuộn cho thấy hàng đang sáng, bảng con nhận vệt sáng.
+    property <bool> bang_phim;
+    property <int> con_lan: GD.menu_con_lan;
+    changed con_lan => {
+        cuon_con_ve_dau();
+        if (self.bang_phim && GD.menu_con_cua >= 0) {
+            self.sang_con = GD.menu_buoc(-1, 1, true);
+        } else {
+            self.sang_con = -1;
+        }
+    }
+    property <length> y_con;
+    function cuon_con_ve_dau() {
+        root.y_con = 0px;
+    }
     property <length> rong: Token.rong_bang_chon * 1.45;
     property <length> rong_con: Token.rong_bang_chon * 1.3;
     property <length> le: Token.k1;
-    function dong() {
+    function an() {
         GD.menu_hien = false;
         GD.menu_con_cua = -1;
         root.xong();
     }
+    function dong() {
+        root.an();
+        GD.menu_dong();
+    }
     // Closes the menu (focus back to the list) then runs the command.
     // Đóng bảng chọn (trả tiêu điểm về danh sách) rồi chạy lệnh.
     function chay(lenh: string) {
-        root.dong();
+        if (GD.menu_khoa) {
+            return;
+        }
+        root.an();
         GD.menu_chon(lenh);
+    }
+    function chon_con(i: int) {
+        if (i < 0 || i >= GD.menu_con.length || !GD.menu_con[i].duoc) {
+            return;
+        }
+        if (GD.menu_con[i].loai >= 2) {
+            GD.menu_vao_con(i);
+        } else if (GD.menu_con[i].loai == 0) {
+            root.chay(GD.menu_con[i].lenh);
+        }
     }
     function chon(i: int) {
         if (i < 0 || i >= GD.menu_than.length || !GD.menu_than[i].duoc) {
@@ -194,6 +236,7 @@ export component MenuChuotPhai inherits Rectangle {
 
     phim := FocusScope {
         key-pressed(su_kien) => {
+            root.bang_phim = true;
             if (su_kien.text == Key.Escape) {
                 if (GD.menu_con_cua >= 0) {
                     GD.menu_con_cua = -1;
@@ -209,14 +252,17 @@ export component MenuChuotPhai inherits Rectangle {
                     return accept;
                 }
                 if (su_kien.text == Key.LeftArrow) {
-                    GD.menu_con_cua = -1;
-                    root.sang_con = -1;
+                    // Nested: row 0 is "Back". / Đang ở bảng lồng: hàng 0 là "Quay lại".
+                    if (GD.menu_con[0].loai == 3) {
+                        GD.menu_vao_con(0);
+                    } else {
+                        GD.menu_con_cua = -1;
+                        root.sang_con = -1;
+                    }
                     return accept;
                 }
-                if (su_kien.text == Key.Return || su_kien.text == " ") {
-                    if (GD.menu_con[root.sang_con].duoc) {
-                        root.chay(GD.menu_con[root.sang_con].lenh);
-                    }
+                if (su_kien.text == Key.Return || su_kien.text == " " || (su_kien.text == Key.RightArrow && GD.menu_con[root.sang_con].loai == 2)) {
+                    root.chon_con(root.sang_con);
                     return accept;
                 }
                 return accept;
@@ -226,7 +272,6 @@ export component MenuChuotPhai inherits Rectangle {
                 return accept;
             }
             if (su_kien.text == Key.RightArrow && root.sang >= 0 && GD.menu_than[root.sang].loai == 2) {
-                root.y_hang_con = Token.k1 + (GD.menu_dau.length > 0 ? Token.cao_nut + Token.k1 + Token.k2 + Token.net + 2 * Token.khe : 0px) + root.sang * (Token.cao_nut + Token.khe);
                 root.chon(root.sang);
                 return accept;
             }
@@ -239,15 +284,19 @@ export component MenuChuotPhai inherits Rectangle {
     }
 
     tam := TamMenu {
-        property <length> cao: noi.preferred-height;
+        property <length> cao_dau: dau.preferred-height;
+        property <length> cao: min(self.cao_dau + noi.preferred-height, root.height - 2 * root.le);
         // Stays inside the window; opens upwards when there is no room below (like Windows).
         // Nằm trong cửa sổ; mở lên trên khi bên dưới hết chỗ (như Windows).
         x: clamp(GD.menu_x, root.le, max(root.le, root.width - self.width - root.le));
         y: clamp(GD.menu_y + self.cao > root.height - root.le ? GD.menu_y - self.cao : GD.menu_y, root.le, max(root.le, root.height - self.cao - root.le));
         width: root.rong;
         height: self.cao;
-        noi := VerticalLayout {
-            padding: Token.k1;
+        dau := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            padding: GD.menu_dau.length > 0 ? Token.k1 : 0px;
+            padding-bottom: 0px;
             spacing: Token.khe;
             if GD.menu_dau.length > 0: HorizontalLayout {
                 alignment: space-around;
@@ -259,29 +308,50 @@ export component MenuChuotPhai inherits Rectangle {
                 }
             }
             if GD.menu_dau.length > 0: VachNgang { }
-            for m[i] in GD.menu_than: HangMenu {
-                muc: m;
-                sang: i == root.sang || i == GD.menu_con_cua;
-                vao => {
-                    root.sang = i;
-                    if (m.loai == 2) {
-                        root.y_hang_con = self.y;
-                        GD.menu_mo_con(i);
-                        root.sang_con = -1;
-                    } else {
-                        GD.menu_con_cua = -1;
+        }
+
+        cuon := ScrollView {
+            y: tam.cao_dau;
+            width: parent.width;
+            height: parent.height - tam.cao_dau;
+            content-width: self.width;
+            content-height: noi.preferred-height;
+            noi := VerticalLayout {
+                width: cuon.width;
+                height: self.preferred-height;
+                padding: Token.k1;
+                spacing: Token.khe;
+                for m[i] in GD.menu_than: HangMenu {
+                    muc: m;
+                    sang: i == root.sang || i == GD.menu_con_cua;
+                    vua_sang(y, cao) => {
+                        if (root.bang_phim) {
+                            cuon.content-y = y + cao + Token.k1 > cuon.height - cuon.content-y ? cuon.height - y - cao - Token.k1 : y - Token.k1 < -cuon.content-y ? -(y - Token.k1) : cuon.content-y;
+                        }
+                        root.y_hang_con = tam.cao_dau + y + cuon.content-y;
                     }
-                }
-                bam => {
-                    root.y_hang_con = self.y;
-                    root.chon(i);
+                    vao => {
+                        root.bang_phim = false;
+                        root.sang = i;
+                        root.y_hang_con = tam.cao_dau + self.y + cuon.content-y;
+                        if (m.loai == 2) {
+                            GD.menu_mo_con(i);
+                            root.sang_con = -1;
+                        } else {
+                            GD.menu_con_cua = -1;
+                        }
+                    }
+                    bam => {
+                        root.y_hang_con = tam.cao_dau + self.y + cuon.content-y;
+                        root.chon(i);
+                    }
                 }
             }
         }
     }
 
     if GD.menu_con_cua >= 0: TamMenu {
-        property <length> cao: noi_con.preferred-height;
+        property <length> cao: min(noi_con.preferred-height, root.height - 2 * root.le);
         property <length> x_phai: tam.x + tam.width - Token.k1;
         // Right of the menu; to the left when it would leave the window.
         // Bên phải bảng chọn; sang trái khi sẽ tràn ra ngoài cửa sổ.
@@ -289,17 +359,32 @@ export component MenuChuotPhai inherits Rectangle {
         y: clamp(tam.y + root.y_hang_con - Token.k1, root.le, root.height - self.cao - root.le);
         width: root.rong_con;
         height: self.cao;
-        noi_con := VerticalLayout {
-            padding: Token.k1;
-            spacing: Token.khe;
-            for m[i] in GD.menu_con: HangMenu {
-                muc: m;
-                sang: i == root.sang_con;
-                vao => {
-                    root.sang_con = i;
-                }
-                bam => {
-                    root.chay(m.lenh);
+        cuon_con := ScrollView {
+            width: parent.width;
+            height: parent.height;
+            content-width: self.width;
+            content-height: noi_con.preferred-height;
+            content-y <=> root.y_con;
+            noi_con := VerticalLayout {
+                width: cuon_con.width;
+                height: self.preferred-height;
+                padding: Token.k1;
+                spacing: Token.khe;
+                for m[i] in GD.menu_con: HangMenu {
+                    muc: m;
+                    sang: i == root.sang_con;
+                    vua_sang(y, cao) => {
+                        if (root.bang_phim) {
+                            root.y_con = y + cao + Token.k1 > cuon_con.height - root.y_con ? cuon_con.height - y - cao - Token.k1 : y - Token.k1 < -root.y_con ? -(y - Token.k1) : root.y_con;
+                        }
+                    }
+                    vao => {
+                        root.bang_phim = false;
+                        root.sang_con = i;
+                    }
+                    bam => {
+                        root.chon_con(i);
+                    }
                 }
             }
         }

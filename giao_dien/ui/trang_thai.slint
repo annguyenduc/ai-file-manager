@@ -182,8 +182,8 @@ export struct MucMenuGD {
     // Command sent to GD.menu_chon.
     // Lệnh gửi cho GD.menu_chon.
     lenh: string,
-    // 0 item, 1 separator, 2 submenu.
-    // 0 mục, 1 vạch ngăn, 2 bảng con.
+    // 0 item, 1 separator, 2 submenu, 3 back (nested submenu).
+    // 0 mục, 1 vạch ngăn, 2 bảng con, 3 quay lại (bảng con lồng).
     loai: int,
     duoc: bool,
     chon: bool,
@@ -279,6 +279,14 @@ export struct DongChiTietGD {
     gia_tri: string,
 }
 
+// One entry of a zip file or folder shown in the preview.
+// Một mục của tệp zip hay thư mục hiện ở khung xem trước.
+export struct MucXemGD {
+    ten: string,
+    phu: string,
+    hinh: image,
+}
+
 export struct XemTruocGD {
     co_chon: bool,
     ten: string,
@@ -312,6 +320,17 @@ export struct XemTruocGD {
     // Details of the single selected item (date created, attributes, Windows properties).
     // Chi tiết của mục đang chọn (ngày tạo, thuộc tính, thuộc tính Windows).
     chi_tiet: [DongChiTietGD],
+    // Document with pages: page shown (from 1), page count (0: not known yet), sheet name.
+    // Tài liệu có trang: trang đang hiện (từ 1), số trang (0: chưa biết), tên trang tính.
+    tai_lieu: bool,
+    trang: int,
+    so_trang: int,
+    ten_trang: string,
+    // Text of a text file; entries of a zip file or folder; note under either.
+    // Chữ của tệp văn bản; các mục của tệp zip hay thư mục; dòng chú bên dưới.
+    chu: string,
+    cac_muc: [MucXemGD],
+    chu_them: string,
 }
 
 export global GD {
@@ -401,12 +420,12 @@ export global GD {
     pure callback cay_cha(int) -> int;
     callback cay_nhay(string, int) -> int;
     callback cay_keo(int);
-    // ----- Windows 11-style context menu (src/menu_moi.rs) -----
+    // ----- Right-click menu (src/menu_moi.rs) -----
     // Shown, anchor point (logical px in the window), top icon row, body, open submenu (row of the body
-    // it belongs to, -1 none). Shift+right-click / "Show more options" open the classic Windows menu.
-    // ----- Bảng chọn chuột phải kiểu Windows 11 (src/menu_moi.rs) -----
+    // it belongs to, -1 none).
+    // ----- Bảng chuột phải (src/menu_moi.rs) -----
     // Đang hiện, điểm neo (px lô-gíc trong cửa sổ), hàng biểu tượng đầu, thân bảng, bảng con đang mở
-    // (thuộc hàng nào của thân, -1 không có). Shift+chuột phải / "Hiện thêm tuỳ chọn" mở bảng cổ điển.
+    // (thuộc hàng nào của thân, -1 không có).
     in-out property <bool> menu_hien;
     in property <length> menu_x;
     in property <length> menu_y;
@@ -416,6 +435,14 @@ export global GD {
     in-out property <int> menu_con_cua: -1;
     callback menu_chon(string);
     callback menu_mo_con(int);
+    // Row of the submenu that opens a deeper one or goes back; the menu was closed without a choice.
+    // Hàng của bảng con mở bảng sâu hơn hoặc quay lại; bảng đóng mà không chọn gì.
+    callback menu_vao_con(int);
+    callback menu_dong();
+    // Rows were just added: clicks wait a moment. Counter: the submenu was filled.
+    // Các hàng vừa được thêm: cú bấm chờ một chút. Bộ đếm: bảng con vừa được lấp.
+    in property <bool> menu_khoa;
+    in-out property <int> menu_con_lan;
     // Next selectable row from `tu` in direction ±1 (body, or submenu when the bool is true).
     // Hàng chọn được kế tiếp từ `tu` theo hướng ±1 (thân, hoặc bảng con khi bool là true).
     pure callback menu_buoc(int, int, bool) -> int;
@@ -846,8 +873,11 @@ export global GD {
     in property <int> loi_tat_dau: -1;
     in property <int> loi_tat_cuoi: -1;
     callback xep_loi_tat(int, int);
-    // Largest preview image box, in physical pixels (width, height).
-    // Ô hình xem trước lớn nhất, theo điểm thật (rộng, cao).
-    callback dat_o_xem(int, int);
+    // Largest preview image box, in physical pixels (width, height, height for documents).
+    // Ô hình xem trước lớn nhất, theo điểm thật (rộng, cao, cao cho tài liệu).
+    callback dat_o_xem(int, int, int);
+    // Turns the pages of the previewed document (+1, -1…).
+    // Lật trang của tài liệu đang xem trước (+1, -1…).
+    callback lat_trang(int);
     callback menu_tab(int);
 }

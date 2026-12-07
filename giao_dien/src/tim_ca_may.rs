@@ -1005,25 +1005,18 @@ pub fn dong_trang_thai() -> Vec<SharedString> {
 
 /// "Preview" pane for the selected result.
 /// Khung "Xem trước" cho kết quả đang chọn.
-pub fn xem_truoc() -> Option<XemTruocGD> {
+pub fn xem_truoc(hien: bool) -> Option<XemTruocGD> {
     TT.with(|t| {
         let t = t.borrow();
         let kq = t.ket_qua.get(t.chon?)?;
         let muc = &kq.muc;
-        let thu_muc = kq.duong_dan.parent().unwrap_or(&kq.duong_dan);
-        let (hinh, co_hinh, chu_hinh, dang_tao) = hinh_xem::hinh_lon(thu_muc, muc);
         Some(XemTruocGD {
-            co_chon: true,
             ten: muc.ten.as_str().into(),
             loai: muc.loai.as_str().into(),
             kich_thuoc: dinh_dang::kich_thuoc_muc(muc).into(),
             ngay: dinh_dang::ngay_sua_muc(muc).into(),
             bieu_tuong: bieu_tuong_tep::cua_muc(&kq.duong_dan, muc, true),
-            hinh,
-            co_hinh,
-            chu_hinh: chu_hinh.into(),
-            dang_tao,
-            ..Default::default()
+            ..hinh_xem::xem_mot(&kq.duong_dan, muc, hien)
         })
     })
 }

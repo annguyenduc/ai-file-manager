@@ -263,6 +263,11 @@ export global Token {
     // Largest share of the window height a preview image may take.
     // Phần chiều cao cửa sổ mà hình xem trước được chiếm nhiều nhất.
     out property <float> ti_le_hinh_xem: 0.5;
+    // A document page, a text or a list takes all the height but this (bars above and below, the
+    // page buttons, the file name), since it is read rather than glanced at.
+    // Trang tài liệu, chữ hay danh sách lấy hết chiều cao trừ chừng này (các thanh trên dưới, nút lật
+    // trang, tên tệp), vì là thứ để đọc chứ không chỉ liếc qua.
+    out property <length> cao_quanh_tai_lieu: 310px;
 
     // ----- Corner radii -----
     // ----- Bo góc -----

@@ -70,6 +70,36 @@ impl Anh {
         self.nhan_san = false;
     }
 
+    /// Darken the outermost pixels a little: a white page stays visible on a white background.
+    /// Làm sẫm nhẹ viền ngoài cùng: trang giấy trắng vẫn thấy được trên nền trắng.
+    pub fn vien_giay(mut self) -> Anh {
+        let (w, h) = (self.rong as usize, self.cao as usize);
+        for (i, p) in self.rgba.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i % w, i / w);
+            if x == 0 || y == 0 || x + 1 == w || y + 1 == h {
+                for k in &mut p[..3] {
+                    *k = (*k as u16 * 84 / 100) as u8;
+                }
+            }
+        }
+        self
+    }
+
+    /// Blank sheet: (almost) every pixel inside the border is the same light colour.
+    /// Tờ trắng: (gần như) mọi điểm bên trong viền cùng một màu sáng.
+    pub fn trang_tron(&self) -> bool {
+        let (w, h) = (self.rong as usize, self.cao as usize);
+        if w < 8 || h < 8 {
+            return false;
+        }
+        let khac = self.rgba.chunks_exact(4).enumerate().filter(|(i, p)| {
+            let (x, y) = (i % w, i / w);
+            let trong = x > w / 16 && x < w - w / 16 && y > h / 16 && y < h - h / 16;
+            trong && p[3] > 16 && p[..3].iter().any(|k| *k < 240)
+        });
+        khac.count() * 2000 < w * h
+    }
+
     /// Rotate/flip per the EXIF orientation value (1 to 8). Other values are left unchanged.
     /// Xoay, lật theo giá trị hướng EXIF (1 tới 8). Giá trị khác thì giữ nguyên.
     pub fn xoay_exif(self, huong: u16) -> Anh {

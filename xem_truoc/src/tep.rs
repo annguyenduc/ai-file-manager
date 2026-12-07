@@ -18,6 +18,14 @@ pub(crate) fn thuoc_tinh(md: &Metadata) -> (i64, u64) {
     (ngay, md.len())
 }
 
+/// The content is not on this disk (OneDrive, Google Drive… placeholder): reading it would download it.
+/// Nội dung không nằm trên đĩa này (tệp giữ chỗ OneDrive, Google Drive…): đọc là tải về.
+pub fn chi_o_dam_may(md: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS
+    md.file_attributes() & (0x1000 | 0x0004_0000 | 0x0040_0000) != 0
+}
+
 /// Store key of a path: lowercase, `\` separators. Windows is
 /// case-insensitive, so `A.JPG` and `a.jpg` are the same file.
 /// Khoá của một đường dẫn trong kho: chữ thường, dấu `\`. Windows không

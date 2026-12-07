@@ -234,6 +234,7 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     // ----- Bộ quy tắc (khung Agent) -----
     noi!(gd, bo, on_xep_loi_tat, |b, tu, den| { b.xep_loi_tat(tu, den) });
     gd.on_dat_o_xem(crate::hinh_xem::dat_o_xem);
+    gd.on_lat_trang(crate::noi_dung_xem::lat_trang);
     noi!(gd, bo, on_chay_quy_tac, |b, viec| { quy_tac_gd::chay(&b, viec) });
     noi!(gd, bo, on_gui_agent, |b, cau| { quy_tac_gd::gui_agent(&b, cau.as_str()) });
     // ----- Big agent -----

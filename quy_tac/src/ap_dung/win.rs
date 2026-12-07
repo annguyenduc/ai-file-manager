@@ -129,7 +129,8 @@ const PROGRESS_CANCEL: u32 = 1;
 
 struct NguCanhChep<'a> {
     td: &'a TienDo,
-    nen: u64,
+    /// Bytes of this file already added to `td.xong`. / Số byte của tệp này đã cộng vào `td.xong`.
+    da_cong: std::sync::atomic::AtomicU64,
 }
 
 unsafe extern "system" fn bao_tien_do(
@@ -145,7 +146,14 @@ unsafe extern "system" fn bao_tien_do(
 ) -> u32 {
     // SAFETY: `du_lieu` là con trỏ tới NguCanhChep sống suốt lời gọi CopyFileExW.
     let nc = unsafe { &*(du_lieu as *const NguCanhChep) };
-    nc.td.xong.store(nc.nen + da_chep.max(0) as u64, Ordering::Relaxed);
+    // Adds only the difference, so several files can copy at once. / Chỉ cộng phần chênh, để nhiều tệp chép cùng lúc.
+    let nay = da_chep.max(0) as u64;
+    let truoc = nc.da_cong.swap(nay, Ordering::Relaxed);
+    if nay >= truoc {
+        nc.td.xong.fetch_add(nay - truoc, Ordering::Relaxed);
+    } else {
+        nc.td.xong.fetch_sub(truoc - nay, Ordering::Relaxed);
+    }
     // Tạm dừng: đứng chờ ngay trong hàm tiến độ (CopyFileExW đợi theo), tới khi tiếp tục hay huỷ.
     if nc.td.cho_neu_tam_dung() {
         PROGRESS_CANCEL
@@ -165,7 +173,7 @@ pub fn chep_tep(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
         return Err(loi_huy());
     }
     let (a, b) = (chuoi_rong(&dang_dai(tu)?), chuoi_rong(&dang_dai(den)?));
-    let nc = NguCanhChep { td, nen: td.xong.load(Ordering::Relaxed) };
+    let nc = NguCanhChep { td, da_cong: std::sync::atomic::AtomicU64::new(0) };
     // SAFETY: hai chuỗi kết thúc bằng 0, `nc` sống tới hết lời gọi; hàm tiến độ chỉ đọc `nc`.
     let ok = unsafe {
         CopyFileExW(
@@ -179,7 +187,7 @@ pub fn chep_tep(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
     };
     if ok == 0 {
         let e = io::Error::last_os_error();
-        td.xong.store(nc.nen, Ordering::Relaxed);
+        td.xong.fetch_sub(nc.da_cong.load(Ordering::Relaxed), Ordering::Relaxed);
         return Err(match e.raw_os_error() {
             Some(ERROR_REQUEST_ABORTED) => loi_huy(),
             Some(ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS) => {
@@ -189,7 +197,12 @@ pub fn chep_tep(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
         });
     }
     let co = fs::metadata(tu).map(|m| m.len()).unwrap_or(0);
-    td.xong.store(nc.nen + co, Ordering::Relaxed);
+    let da = nc.da_cong.swap(co, Ordering::Relaxed);
+    if co >= da {
+        td.xong.fetch_add(co - da, Ordering::Relaxed);
+    } else {
+        td.xong.fetch_sub(da - co, Ordering::Relaxed);
+    }
     td.them_muc(1);
     Ok(())
 }
@@ -272,22 +285,108 @@ fn chuyen_thu_muc_khac_o(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
     })
 }
 
-fn chep_cay_trong(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
+/// Creates the folders of the copy and lists the files to copy (source, destination).
+/// Tạo các thư mục của bản chép và liệt kê các tệp phải chép (nguồn, đích).
+fn lap_cay(tu: &Path, den: &Path, tep: &mut Vec<(PathBuf, PathBuf)>) -> io::Result<()> {
     fs::create_dir(den)?;
     for m in fs::read_dir(tu)? {
         let m = m?;
         let loai = m.file_type()?;
         let (nguon, dich) = (m.path(), den.join(m.file_name()));
         if loai.is_dir() {
-            chep_cay_trong(&nguon, &dich, td)?;
+            lap_cay(&nguon, &dich, tep)?;
         } else if loai.is_symlink() && nguon.is_dir() {
             // Liên kết thư mục (junction, symlink): không đi theo, không chép.
             continue;
         } else {
-            chep_tep(&nguon, &dich, td)?;
+            tep.push((nguon, dich));
         }
     }
     Ok(())
+}
+
+/// Whether the drive holding `p` has no seek penalty (SSD, NVMe): then copying many files at once
+/// helps. Unknown, network or spinning drives: `false`.
+/// Ổ chứa `p` không mất thời gian dịch đầu đọc (SSD, NVMe) thì chép nhiều tệp cùng lúc có lợi. Không
+/// rõ, ổ mạng hay ổ quay: `false`.
+fn o_nhanh(p: &Path) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    let Ok(goc) = goc_o(p) else { return false };
+    let goc = khoa_goc_o(&goc).to_uppercase();
+    // Only a local drive letter ("C:"). / Chỉ ổ có chữ cái ("C:").
+    if goc.len() != 2 || !goc.ends_with(':') {
+        return false;
+    }
+    let ten = chuoi_rong(Path::new(&format!(r"\\.\{goc}")));
+    // SAFETY: the name ends with 0; the handle is closed below; the query buffers are locals
+    // that outlive the call.
+    // SAFETY: tên kết thúc bằng 0; handle được đóng ngay dưới; vùng hỏi/đáp là biến cục bộ sống hết lời gọi.
+    unsafe {
+        let h = CreateFileW(ten.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
+        if h == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        // STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceSeekPenaltyProperty (7), QueryType: Standard (0), .. }
+        let hoi: [u32; 3] = [7, 0, 0];
+        let mut dap = [0u32; 3]; // DEVICE_SEEK_PENALTY_DESCRIPTOR { Version, Size, IncursSeekPenalty }
+        let mut n = 0u32;
+        let ok = DeviceIoControl(h, 0x002D_1400, hoi.as_ptr().cast(), 12, dap.as_mut_ptr().cast(), 12, &mut n, std::ptr::null_mut());
+        CloseHandle(h);
+        ok != 0 && n >= 9 && dap[2] & 0xFF == 0
+    }
+}
+
+/// How many files to copy at once for this list: more than one only when both drives are fast and
+/// there are enough files.
+/// Số tệp chép cùng lúc cho danh sách này: hơn một chỉ khi cả hai ổ đều nhanh và đủ nhiều tệp.
+fn so_luong_chep(tu: &Path, den: &Path, so_tep: usize) -> usize {
+    if so_tep < 16 {
+        return 1;
+    }
+    let may = std::thread::available_parallelism().map_or(2, |n| n.get());
+    if may < 2 || !o_nhanh(tu) || !o_nhanh(den) {
+        return 1;
+    }
+    may.min(8)
+}
+
+/// Runs `viec` on every item with `n` threads; stops at the first error (the others finish their file).
+/// Chạy `viec` cho từng mục bằng `n` luồng; dừng ở lỗi đầu tiên (các luồng khác làm nốt tệp đang chép).
+fn chay_song_song<T: Sync>(cac: &[T], n: usize, viec: &(dyn Fn(&T) -> io::Result<()> + Sync)) -> io::Result<()> {
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Mutex;
+    if n <= 1 {
+        return cac.iter().try_for_each(viec);
+    }
+    let tiep = AtomicUsize::new(0);
+    let loi: Mutex<Option<io::Error>> = Mutex::new(None);
+    std::thread::scope(|s| {
+        for _ in 0..n {
+            s.spawn(|| loop {
+                if loi.lock().is_ok_and(|l| l.is_some()) {
+                    return;
+                }
+                let i = tiep.fetch_add(1, Ordering::Relaxed);
+                let Some(m) = cac.get(i) else { return };
+                if let Err(e) = viec(m) {
+                    if let Ok(mut l) = loi.lock() {
+                        l.get_or_insert(e);
+                    }
+                    return;
+                }
+            });
+        }
+    });
+    loi.into_inner().ok().flatten().map_or(Ok(()), Err)
+}
+
+fn chep_cay_trong(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
+    let mut tep = Vec::new();
+    lap_cay(tu, den, &mut tep)?;
+    let n = so_luong_chep(tu, den, tep.len());
+    chay_song_song(&tep, n, &|(a, b)| chep_tep(a, b, td))
 }
 
 /// Chép tệp hoặc cả thư mục (đệ quy), không ghi đè. Hỏng hay bị huỷ giữa chừng thì xoá phần đã
@@ -311,12 +410,45 @@ pub fn chep_cay(tu: &Path, den: &Path, td: &TienDo) -> io::Result<()> {
 pub fn xoa_vinh_vien(p: &Path) -> io::Result<()> {
     let md = fs::symlink_metadata(p)?;
     if md.is_dir() && !md.file_type().is_symlink() {
-        fs::remove_dir_all(p)
+        xoa_cay(p)
     } else if md.is_dir() {
         fs::remove_dir(p)
     } else {
         xoa_tep(p)
     }
+}
+
+/// Deletes a whole folder; on a fast drive with many files, the files go several at a time.
+/// Xoá cả thư mục; trên ổ nhanh có nhiều tệp thì xoá nhiều tệp cùng lúc.
+fn xoa_cay(p: &Path) -> io::Result<()> {
+    let mut tep = Vec::new();
+    let mut thu_muc = vec![p.to_path_buf()];
+    let mut i = 0;
+    // Folder links are removed as they are, never followed. / Liên kết thư mục xoá nguyên, không đi theo.
+    while let Some(d) = thu_muc.get(i).cloned() {
+        i += 1;
+        for m in fs::read_dir(&d)? {
+            let m = m?;
+            let loai = m.file_type()?;
+            if loai.is_dir() && !loai.is_symlink() {
+                thu_muc.push(m.path());
+            } else if loai.is_symlink() && m.path().is_dir() {
+                fs::remove_dir(m.path())?;
+            } else {
+                tep.push(m.path());
+            }
+        }
+    }
+    let n = if tep.len() < 16 || !o_nhanh(p) { 1 } else { std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8) };
+    if n <= 1 {
+        return fs::remove_dir_all(p);
+    }
+    chay_song_song(&tep, n, &|f| xoa_tep(f))?;
+    // Deepest folders first. / Thư mục sâu nhất trước.
+    for d in thu_muc.iter().rev() {
+        fs::remove_dir(d)?;
+    }
+    Ok(())
 }
 
 /// Bỏ thuộc tính chỉ đọc (nếu có) rồi xoá tệp.
@@ -533,6 +665,96 @@ mod kiem_thu {
         fs::create_dir(tam.p("tm3")).unwrap();
         assert!(chep_roi_xoa_td(&tam.p("tm2"), &tam.p("tm3"), &|_| {}, &TienDo::default()).is_err());
         assert!(tam.p("tm2\\a.txt").exists());
+    }
+
+    /// Many small files: all arrive, the progress adds up exactly, deleting leaves nothing.
+    /// Nhiều tệp nhỏ: tới đủ, tiến độ cộng đúng từng byte, xoá xong không còn gì.
+    #[test]
+    fn chep_va_xoa_nhieu_tep_nho() {
+        let tam = ThuMucTam::moi("chep_nhieu");
+        let mut tong = 0u64;
+        for i in 0..300 {
+            let d = tam.p(&format!("nguon\\{}\\{}", i % 7, i % 3));
+            fs::create_dir_all(&d).unwrap();
+            let nd: Vec<u8> = (0..(i * 37 % 5000 + 1)).map(|k| (k + i) as u8).collect();
+            tong += nd.len() as u64;
+            fs::write(d.join(format!("{i}.bin")), nd).unwrap();
+        }
+        fs::create_dir_all(tam.p("nguon\\rong\\con")).unwrap();
+        let td = TienDo::default();
+        chep_cay(&tam.p("nguon"), &tam.p("ban"), &td).unwrap();
+        assert_eq!(liet_ke_cay(&tam.p("nguon")).unwrap(), liet_ke_cay(&tam.p("ban")).unwrap());
+        assert!(tam.p("ban\\rong\\con").is_dir());
+        assert_eq!(td.xong.load(Ordering::Relaxed), tong);
+        assert_eq!(td.muc_xong.load(Ordering::Relaxed), 300);
+        for i in [0usize, 123, 299] {
+            let (a, b) = (tam.p(&format!("nguon\\{}\\{}\\{i}.bin", i % 7, i % 3)), tam.p(&format!("ban\\{}\\{}\\{i}.bin", i % 7, i % 3)));
+            assert!(giong_het(&a, &b).unwrap());
+        }
+        // Đích đã có thì không ghi đè. / Existing destination is not overwritten.
+        assert!(chep_cay(&tam.p("nguon"), &tam.p("ban"), &TienDo::default()).is_err());
+        xoa_vinh_vien(&tam.p("ban")).unwrap();
+        assert!(!tam.p("ban").exists());
+        assert!(tam.p("nguon\\0\\0\\0.bin").exists());
+    }
+
+    /// The worker threads: every item once, the first error stops the rest.
+    /// Các luồng làm việc: mỗi mục đúng một lần, lỗi đầu tiên dừng phần còn lại.
+    #[test]
+    fn song_song_moi_muc_mot_lan_va_dung_o_loi() {
+        use std::sync::atomic::AtomicUsize;
+        let dem = AtomicUsize::new(0);
+        let cac: Vec<usize> = (0..500).collect();
+        chay_song_song(&cac, 6, &|_| {
+            dem.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(dem.load(Ordering::Relaxed), 500);
+        let dem = AtomicUsize::new(0);
+        let kq = chay_song_song(&cac, 4, &|&i| {
+            dem.fetch_add(1, Ordering::Relaxed);
+            if i == 10 { Err(io::Error::other("hỏng")) } else { Ok(()) }
+        });
+        assert!(kq.is_err());
+        assert!(dem.load(Ordering::Relaxed) < 500);
+    }
+
+    /// Cancel during a many-file copy: no half copy is left.
+    /// Huỷ giữa lúc chép nhiều tệp: không để lại bản dở.
+    #[test]
+    fn huy_khi_chep_nhieu_tep() {
+        let tam = ThuMucTam::moi("chep_nhieu_huy");
+        fs::create_dir_all(tam.p("nguon")).unwrap();
+        for i in 0..200 {
+            fs::write(tam.p(&format!("nguon\\{i}.bin")), vec![1u8; 4096]).unwrap();
+        }
+        let td = TienDo::default();
+        td.huy.store(true, Ordering::Relaxed);
+        assert!(chep_cay(&tam.p("nguon"), &tam.p("ban"), &td).is_err());
+        assert!(!tam.p("ban").exists());
+    }
+
+    /// Hand check on this PC: which drives count as fast, and how long 6000 small files take.
+    /// Kiểm bằng tay trên máy này: ổ nào được coi là nhanh, và 6000 tệp nhỏ mất bao lâu.
+    #[test]
+    #[ignore]
+    fn do_toc_do_chep_that() {
+        for o in ["C:", "D:", "E:", "F:"] {
+            println!("{o} nhanh={}", o_nhanh(Path::new(&format!("{o}/"))));
+        }
+        let tam = ThuMucTam::moi("do_toc_do");
+        for i in 0..6000 {
+            let d = tam.p(&format!("nguon/{}", i / 200));
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join(format!("{i}.txt")), vec![7u8; 1024 * (1 + i % 15)]).unwrap();
+        }
+        let t = std::time::Instant::now();
+        chep_cay(&tam.p("nguon"), &tam.p("ban"), &TienDo::default()).unwrap();
+        println!("chep_cay {:?} ({} luong)", t.elapsed(), so_luong_chep(&tam.p("nguon"), &tam.p("ban"), 6000));
+        let t = std::time::Instant::now();
+        xoa_vinh_vien(&tam.p("ban")).unwrap();
+        println!("xoa {:?}", t.elapsed());
     }
 
     #[test]
