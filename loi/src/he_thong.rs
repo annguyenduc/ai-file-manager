@@ -12,7 +12,7 @@ use crate::ngon_ngu::tr;
 use crate::vi_tri_ao::ViTriAo;
 use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{FILETIME, MAX_PATH, SYSTEMTIME};
-use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows_sys::Win32::UI::Shell::{
@@ -22,6 +22,51 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 const O_CO_DINH: u32 = 3; // DRIVE_FIXED
+const O_ROI: u32 = 2; // DRIVE_REMOVABLE
+const O_QUANG: u32 = 5; // DRIVE_CDROM
+
+/// Folder Options ▸ Hide empty drives / Show drive letters, set by the UI (`dat_tuy_chon_o`).
+/// The defaults here keep every drive and its letter.
+/// Folder Options ▸ Ẩn ổ đĩa trống / Hiện chữ ổ đĩa, do giao diện đặt (`dat_tuy_chon_o`).
+/// Mặc định ở đây là giữ mọi ổ và chữ ổ.
+static AN_O_TRONG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HIEN_CHU_O: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sets how [`o_dia`] lists drives: leave out removable / disc drives with nothing inserted; put
+/// the drive letter in the name.
+/// Đặt cách [`o_dia`] liệt kê ổ: bỏ ổ rời / ổ quang chưa có gì bên trong; ghi chữ ổ vào tên.
+pub fn dat_tuy_chon_o(an_o_trong: bool, hien_chu_o: bool) {
+    AN_O_TRONG.store(an_o_trong, std::sync::atomic::Ordering::Relaxed);
+    HIEN_CHU_O.store(hien_chu_o, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the drive root `goc` ("Z:\") is a network drive (Explorer lists those under "Network locations").
+/// Gốc ổ `goc` ("Z:\") có phải ổ mạng không (Explorer xếp chúng vào "Network locations").
+pub fn la_o_mang(goc: &Path) -> bool {
+    const O_MANG: u32 = 4; // DRIVE_REMOTE
+    let goc_rong = chuoi_rong(goc);
+    // SAFETY: `goc_rong` is a null-terminated UTF-16 string.
+    // SAFETY: `goc_rong` là chuỗi UTF-16 kết thúc bằng 0.
+    unsafe { GetDriveTypeW(goc_rong.as_ptr()) == O_MANG }
+}
+
+/// Whether a removable or disc drive has something inserted (asking for its free space succeeds).
+/// Ổ rời hoặc ổ quang có gì bên trong không (hỏi được dung lượng trống của nó).
+fn o_co_dia(goc: &Path) -> bool {
+    use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
+    let goc_rong = chuoi_rong(goc);
+    let (mut cu, mut tong) = (0u32, 0u64);
+    // SAFETY: the pointers are valid local variables; the string is null-terminated. The error mode is
+    // restored right after, so only this probe is silenced.
+    // SAFETY: các con trỏ là biến cục bộ hợp lệ; chuỗi kết thúc bằng 0. Chế độ lỗi được trả lại
+    // ngay sau đó, nên chỉ lần dò này là im lặng.
+    unsafe {
+        SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mut cu);
+        let ok = GetDiskFreeSpaceExW(goc_rong.as_ptr(), std::ptr::null_mut(), &mut tong, std::ptr::null_mut()) != 0;
+        SetThreadErrorMode(cu, std::ptr::null_mut());
+        ok
+    }
+}
 
 /// Icon of a shortcut in the navigation pane. The ordinal is used by the UI.
 /// Biểu tượng của một lối tắt ở ngăn điều hướng. Số thứ tự được giao diện dùng.
@@ -270,6 +315,8 @@ pub fn o_dia(doc_nhan: bool) -> Vec<LoiTat> {
     // SAFETY: the function takes no parameters and returns a bitmask of drive letters.
     // SAFETY: hàm không nhận tham số, trả về mặt nạ bit các chữ ổ đĩa.
     let mat_na = unsafe { GetLogicalDrives() };
+    let an_o_trong = AN_O_TRONG.load(std::sync::atomic::Ordering::Relaxed);
+    let hien_chu_o = HIEN_CHU_O.load(std::sync::atomic::Ordering::Relaxed);
     let mut ds = Vec::new();
     for i in 0..26u32 {
         if mat_na & (1 << i) == 0 {
@@ -281,14 +328,18 @@ pub fn o_dia(doc_nhan: bool) -> Vec<LoiTat> {
         // SAFETY: `goc_rong` is a null-terminated UTF-16 string.
         // SAFETY: `goc_rong` là chuỗi UTF-16 kết thúc bằng 0.
         let kieu = unsafe { GetDriveTypeW(goc_rong.as_ptr()) };
+        if an_o_trong && matches!(kieu, O_ROI | O_QUANG) && !o_co_dia(&goc) {
+            continue;
+        }
         let nhan = if doc_nhan && kieu == O_CO_DINH { nhan_o(&goc) } else { String::new() };
         let ten = if !nhan.is_empty() {
-            format!("{nhan} ({chu}:)")
+            nhan
         } else if kieu == O_CO_DINH {
-            crate::trf!("Local Disk ({chu}:)", "Ổ đĩa ({chu}:)")
+            tr("Local Disk", "Ổ đĩa").to_string()
         } else {
-            crate::trf!("Removable or network drive ({chu}:)", "Ổ rời hoặc mạng ({chu}:)")
+            tr("Removable or network drive", "Ổ rời hoặc mạng").to_string()
         };
+        let ten = if hien_chu_o { format!("{ten} ({chu}:)") } else { ten };
         ds.push(LoiTat { ten, duong_dan: goc, bieu_tuong: BieuTuongLoiTat::ODia, nhom: NhomLoiTat::ODia });
     }
     ds

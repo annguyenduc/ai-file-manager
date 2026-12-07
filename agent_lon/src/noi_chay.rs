@@ -181,33 +181,75 @@ impl ChuongTrinh {
     }
 }
 
+/// Runs `<exe> --version` hidden, waiting at most 5 seconds.
 /// Chạy `<exe> --version` ẩn, chờ tối đa 5 giây.
 fn hoi_ban(exe: &Path) -> Option<Ban> {
+    doc_ban(chay_an(&ChuongTrinh::don(exe), &["--version"], 5)?.trim())
+}
+
+/// Runs the CLI hidden (no console window) with `doi_so` and returns what it printed, or `None`
+/// when it cannot start or is still running after `han_giay` seconds (it is killed then).
+/// Chạy CLI ẩn (không cửa sổ dòng lệnh) với `doi_so` và trả về chữ nó in ra, hoặc `None` khi
+/// không mở được hay sau `han_giay` giây vẫn chưa xong (lúc đó bị dừng).
+pub fn chay_an(ct: &ChuongTrinh, doi_so: &[&str], han_giay: u64) -> Option<String> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut con = Command::new(exe)
-        .arg("--version")
+    let mut con = Command::new(&ct.exe)
+        .args(&ct.dau)
+        .args(doi_so)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let han = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Read on another thread: a full pipe would block the child and the wait below.
+    // Đọc ở luồng khác: ống đầy sẽ chặn tiến trình con và vòng chờ bên dưới.
+    let mut ong = con.stdout.take()?;
+    let doc = std::thread::spawn(move || {
+        let mut ra = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut ong, &mut ra);
+        ra
+    });
+    let han = std::time::Instant::now() + std::time::Duration::from_secs(han_giay);
     loop {
         match con.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if std::time::Instant::now() < han => std::thread::sleep(std::time::Duration::from_millis(20)),
             _ => {
                 let _ = con.kill();
+                let _ = con.wait();
                 return None;
             }
         }
     }
-    let mut ra = String::new();
-    std::io::Read::read_to_string(&mut con.stdout.take()?, &mut ra).ok()?;
-    doc_ban(ra.trim())
+    Some(String::from_utf8_lossy(&doc.join().ok()?).into_owned())
+}
+
+/// Version text of the CLI ("2.1.337", "1.5.25"), asked from the program itself.
+/// Chữ phiên bản của CLI ("2.1.337", "1.5.25"), hỏi chính chương trình.
+pub fn ban_chu(ct: &ChuongTrinh) -> Option<String> {
+    let ra = chay_an(ct, &["--version"], 5)?;
+    let dau = ra.split_whitespace().next()?;
+    dau.chars().next().is_some_and(|c| c.is_ascii_digit()).then(|| dau.to_string())
+}
+
+/// Whether the CLI is signed in. Only Claude Code can answer without starting a session
+/// (`claude auth status --json`); `None` means unknown.
+/// CLI đã đăng nhập chưa. Chỉ Claude Code trả lời được mà không phải mở phiên
+/// (`claude auth status --json`); `None` là không biết.
+pub fn da_dang_nhap(noi: NoiChay, ct: &ChuongTrinh) -> Option<bool> {
+    if noi != NoiChay::ClaudeCode {
+        return None;
+    }
+    doc_dang_nhap(&chay_an(ct, &["auth", "status", "--json"], 8)?)
+}
+
+/// Reads `loggedIn` out of `claude auth status --json`.
+/// Đọc `loggedIn` trong kết quả `claude auth status --json`.
+pub fn doc_dang_nhap(json: &str) -> Option<bool> {
+    serde_json::from_str::<serde_json::Value>(json.trim()).ok()?.get("loggedIn")?.as_bool()
 }
 
 /// Mọi thứ cần để mở một tiến trình CLI.
@@ -238,7 +280,14 @@ pub struct CauHinh {
     pub kem_nao: bool,
     /// Phiên bản Claude Code (đọc lúc tạo cấu hình; None là không biết, coi như bản mới).
     pub ban: Option<Ban>,
+    /// Reasoning effort sent as `--effort` (one of [`NO_LUC`]); `None` leaves it to the CLI.
+    /// Mức suy luận gửi bằng `--effort` (một trong [`NO_LUC`]); `None` là để CLI tự quyết.
+    pub no_luc: Option<String>,
 }
+
+/// Values both CLIs accept for `--effort` (read from `claude --help` 2.1.337 and `agy --help` 1.5.25).
+/// Các giá trị cả hai CLI nhận cho `--effort` (đọc từ `claude --help` 2.1.337 và `agy --help` 1.5.25).
+pub const NO_LUC: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Phiên bản CLI (lớn, nhỏ, vá).
 pub type Ban = (u32, u32, u32);
@@ -257,7 +306,7 @@ pub fn doc_ban(s: &str) -> Option<Ban> {
 impl CauHinh {
     pub fn moi(noi: NoiChay, chuong_trinh: ChuongTrinh, thu_muc: PathBuf) -> CauHinh {
         let ban = if noi == NoiChay::ClaudeCode { chuong_trinh.phien_ban() } else { None };
-        CauHinh { noi, chuong_trinh, thu_muc, quyen: MucQuyen::ChiDoc, mo_hinh: None, tiep_tuc: None, tep_them: Vec::new(), nao: None, cho_ghi_nao: false, kem_nao: false, ban }
+        CauHinh { noi, chuong_trinh, thu_muc, quyen: MucQuyen::ChiDoc, mo_hinh: None, tiep_tuc: None, tep_them: Vec::new(), nao: None, cho_ghi_nao: false, kem_nao: false, ban, no_luc: None }
     }
 
     /// Cờ quyền của một nơi chạy ở một mức (không gồm cờ khác). Tách riêng để kiểm và để in
@@ -379,6 +428,15 @@ impl CauHinh {
             them("--model");
             them(m.trim());
         }
+        // Only a known value goes on the command line; Claude Code older than the checked
+        // build has no `--effort` and would refuse to start.
+        // Chỉ giá trị đã biết mới lên dòng lệnh; Claude Code cũ hơn bản đã kiểm chưa có
+        // `--effort` và sẽ không chịu chạy.
+        let co_no_luc = self.noi == NoiChay::Antigravity || self.ban.is_none_or(|b| b >= BAN_CO_AUTO);
+        if let Some(n) = self.no_luc.as_deref().map(str::trim).filter(|n| co_no_luc && NO_LUC.contains(n)) {
+            them("--effort");
+            them(n);
+        }
         if let Some(id) = self.tiep_tuc.as_deref().filter(|s| !s.trim().is_empty()) {
             them(match self.noi {
                 NoiChay::ClaudeCode => "--resume",
@@ -488,6 +546,13 @@ pub fn tim(noi: NoiChay) -> Option<ChuongTrinh> {
     if let Some(pf) = std::env::var_os("ProgramFiles") {
         them.push(PathBuf::from(pf).join("nodejs"));
     }
+    // Where Antigravity's official installer puts `agy.exe`; a PATH changed by an installer
+    // that ran after this app started is not visible here, so look in the folder itself.
+    // Nơi bộ cài chính thức của Antigravity đặt `agy.exe`; PATH do bộ cài sửa sau khi ứng dụng
+    // này đã mở thì ở đây không thấy, nên tìm thẳng trong thư mục.
+    if let Some(la) = std::env::var_os("LOCALAPPDATA") {
+        them.push(PathBuf::from(la).join("agy").join("bin"));
+    }
     let mut ds = cac_thu_muc(&path);
     ds.extend(them);
     let path = std::env::join_paths(ds).unwrap_or(path);
@@ -536,31 +601,62 @@ pub fn tim_trong(noi: NoiChay, path: &OsStr, nha: Option<&Path>) -> Option<Chuon
     }
 }
 
-/// Lời hướng dẫn cài và đăng nhập khi không tìm thấy chương trình.
-pub fn huong_dan_cai(noi: NoiChay) -> String {
+/// The official PowerShell command that installs the CLI (no administrator rights needed).
+/// Checked 2026-12-07 against the install pages of Claude Code and Antigravity.
+/// Lệnh PowerShell chính thức để cài CLI (không cần quyền quản trị).
+/// Đã đối chiếu 2026-12-07 với trang cài đặt của Claude Code và Antigravity.
+pub fn lenh_cai(noi: NoiChay) -> &'static str {
     match noi {
-        NoiChay::ClaudeCode => ::loi::ngon_ngu::tr(
+        NoiChay::ClaudeCode => "irm https://claude.ai/install.ps1 | iex",
+        NoiChay::Antigravity => "irm https://antigravity.google/cli/install.ps1 | iex",
+    }
+}
+
+/// Arguments that start the sign-in: Claude Code has a command for it, agy signs in on its
+/// first interactive run (Google account, in the browser).
+/// Đối số để bắt đầu đăng nhập: Claude Code có lệnh riêng, agy đăng nhập ở lần chạy tương tác
+/// đầu tiên (tài khoản Google, trong trình duyệt).
+pub fn doi_so_dang_nhap(noi: NoiChay) -> &'static [&'static str] {
+    match noi {
+        NoiChay::ClaudeCode => &["auth", "login"],
+        NoiChay::Antigravity => &[],
+    }
+}
+
+/// The CLI's own settings file (the same one it reads when run from a terminal).
+/// Tệp cài đặt của chính CLI (đúng tệp nó đọc khi chạy trong terminal).
+pub fn tep_cai_dat(noi: NoiChay, nha: &Path) -> PathBuf {
+    match noi {
+        NoiChay::ClaudeCode => nha.join(".claude").join("settings.json"),
+        NoiChay::Antigravity => nha.join(".gemini").join("antigravity-cli").join("settings.json"),
+    }
+}
+
+/// Guide shown in the Agent pane when the program is not found.
+/// Lời hướng dẫn hiện trong khung Agent khi không tìm thấy chương trình.
+pub fn huong_dan_cai(noi: NoiChay) -> String {
+    let lenh = lenh_cai(noi);
+    match noi {
+        NoiChay::ClaudeCode => ::loi::trf!(
             "Claude Code (`claude`) wasn't found on this PC.\n\n\
-            - Install: open PowerShell and run `irm https://claude.ai/install.ps1 | iex` (native build) or `npm install -g @anthropic-ai/claude-code` (requires Node.js).\n\
-            - Sign in: run `claude` once in a command prompt and follow the steps.\n\
-            - Then type `/claude` here to try again.",
+            - Install: Settings › Agent › Claude Code › Install. It runs `{lenh}` in a PowerShell window (no administrator rights needed).\n\
+            - Sign in: press Sign in on the same card and finish in the browser. A Claude Pro, Max, Team or Enterprise plan, or a Console account, is required.\n\
+            - Type `/claude` here to try again.",
             "Không tìm thấy Claude Code (`claude`) trên máy.\n\n\
-            - Cài: mở PowerShell, chạy `irm https://claude.ai/install.ps1 | iex` (bản gốc) hoặc `npm install -g @anthropic-ai/claude-code` (cần Node.js).\n\
-            - Đăng nhập: chạy `claude` một lần trong cửa sổ dòng lệnh, làm theo hướng dẫn.\n\
-            - Rồi gõ `/claude` ở đây để thử lại.",
-        )
-        .into(),
-        NoiChay::Antigravity => ::loi::ngon_ngu::tr(
+            - Cài: Cài đặt › Agent › Claude Code › Cài đặt. Nút này chạy `{lenh}` trong một cửa sổ PowerShell (không cần quyền quản trị).\n\
+            - Đăng nhập: bấm Đăng nhập trên chính thẻ đó rồi làm tiếp trong trình duyệt. Cần gói Claude Pro, Max, Team hoặc Enterprise, hoặc tài khoản Console.\n\
+            - Gõ `/claude` ở đây để thử lại."
+        ),
+        NoiChay::Antigravity => ::loi::trf!(
             "Antigravity CLI (`agy`) wasn't found on this PC.\n\n\
-            - Install Antigravity CLI following Google Antigravity's instructions; the program is usually at `%USERPROFILE%\\.gemini\\bin\\agy.exe`.\n\
-            - Sign in: run `agy` once in a command prompt.\n\
-            - Then type `/anti` here to try again.",
+            - Install: Settings › Agent › Antigravity CLI › Install. It runs `{lenh}` in a PowerShell window; the program goes to `%LOCALAPPDATA%\\agy\\bin`.\n\
+            - Sign in: press Sign in on the same card; agy opens the browser for your Google account.\n\
+            - Type `/anti` here to try again.",
             "Không tìm thấy Antigravity CLI (`agy`) trên máy.\n\n\
-            - Cài Antigravity CLI theo hướng dẫn của Google Antigravity; chương trình thường nằm ở `%USERPROFILE%\\.gemini\\bin\\agy.exe`.\n\
-            - Đăng nhập: chạy `agy` một lần trong cửa sổ dòng lệnh.\n\
-            - Rồi gõ `/anti` ở đây để thử lại.",
-        )
-        .into(),
+            - Cài: Cài đặt › Agent › Antigravity CLI › Cài đặt. Nút này chạy `{lenh}` trong một cửa sổ PowerShell; chương trình nằm ở `%LOCALAPPDATA%\\agy\\bin`.\n\
+            - Đăng nhập: bấm Đăng nhập trên chính thẻ đó; agy mở trình duyệt để đăng nhập tài khoản Google.\n\
+            - Gõ `/anti` ở đây để thử lại."
+        ),
     }
 }
 
@@ -702,5 +798,62 @@ mod kiem_thu {
         assert_eq!(NoiChay::tu_khoa("Claude"), Some(NoiChay::ClaudeCode));
         assert_eq!(NoiChay::tu_khoa("khac"), None);
         assert!(huong_dan_cai(NoiChay::ClaudeCode).contains("claude"));
+    }
+
+    #[test]
+    fn no_luc_chi_nhan_gia_tri_da_biet() {
+        let co = |ch: &CauHinh| {
+            let a = ch.doi_so();
+            a.iter().position(|s| s == "--effort").map(|i| a[i + 1].to_string_lossy().into_owned())
+        };
+        for noi in [NoiChay::ClaudeCode, NoiChay::Antigravity] {
+            let mut ch = cau_hinh(noi, MucQuyen::ChiDoc);
+            assert_eq!(co(&ch), None);
+            ch.no_luc = Some(" high ".into());
+            assert_eq!(co(&ch).as_deref(), Some("high"));
+            // Anything else never reaches the command line.
+            // Giá trị khác không bao giờ lên dòng lệnh.
+            ch.no_luc = Some("--dangerously-skip-permissions".into());
+            assert_eq!(co(&ch), None);
+            ch.no_luc = Some(String::new());
+            assert_eq!(co(&ch), None);
+        }
+        // Claude Code older than the checked build has no `--effort`.
+        // Claude Code cũ hơn bản đã kiểm chưa có `--effort`.
+        let mut cu = cau_hinh(NoiChay::ClaudeCode, MucQuyen::ChiDoc);
+        cu.no_luc = Some("max".into());
+        cu.ban = Some((2, 1, 59));
+        assert_eq!(co(&cu), None);
+        cu.ban = Some(BAN_CO_AUTO);
+        assert_eq!(co(&cu).as_deref(), Some("max"));
+    }
+
+    #[test]
+    fn cai_va_dang_nhap() {
+        assert!(lenh_cai(NoiChay::ClaudeCode).starts_with("irm https://claude.ai/install.ps1"));
+        assert!(lenh_cai(NoiChay::Antigravity).starts_with("irm https://antigravity.google/cli/install.ps1"));
+        for noi in [NoiChay::ClaudeCode, NoiChay::Antigravity] {
+            assert!(huong_dan_cai(noi).contains(lenh_cai(noi)));
+        }
+        assert_eq!(doi_so_dang_nhap(NoiChay::ClaudeCode), ["auth", "login"]);
+        assert!(doi_so_dang_nhap(NoiChay::Antigravity).is_empty());
+        let nha = Path::new("C:/n");
+        assert!(tep_cai_dat(NoiChay::ClaudeCode, nha).ends_with(".claude/settings.json"));
+        assert!(tep_cai_dat(NoiChay::Antigravity, nha).ends_with(".gemini/antigravity-cli/settings.json"));
+        assert_eq!(doc_dang_nhap("{\"loggedIn\": true, \"email\": \"x\"}
+"), Some(true));
+        assert_eq!(doc_dang_nhap("{\"loggedIn\": false}"), Some(false));
+        assert_eq!(doc_dang_nhap("Not logged in"), None);
+    }
+
+    #[test]
+    fn chay_an_tra_chu_va_dung_khi_qua_han() {
+        let cmd = ChuongTrinh { exe: PathBuf::from("cmd.exe"), dau: vec!["/c".into()] };
+        assert_eq!(chay_an(&cmd, &["echo", "1.2.3", "(x)"], 10).as_deref().map(str::trim), Some("1.2.3 (x)"));
+        assert_eq!(ban_chu(&ChuongTrinh { exe: PathBuf::from("cmd.exe"), dau: vec!["/c".into(), "echo".into(), "1.5.25".into()] }), Some("1.5.25".to_string()));
+        let bat_dau = std::time::Instant::now();
+        assert_eq!(chay_an(&cmd, &["ping", "-n", "30", "127.0.0.1"], 1), None);
+        assert!(bat_dau.elapsed() < std::time::Duration::from_secs(8));
+        assert_eq!(chay_an(&ChuongTrinh::don("khong-co-chuong-trinh-nay.exe"), &[], 1), None);
     }
 }

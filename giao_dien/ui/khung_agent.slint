@@ -1266,6 +1266,27 @@ component NoiDungAgent inherits VerticalLayout {
         }
     }
 
+    // ----- Set up the CLI (not installed yet) -----
+    // ----- Thiết lập CLI (chưa cài) -----
+    if AG.can_cai == 1 || AG.can_cai == 2: TheHoi {
+        tieu_de: AG.can_cai == 1 ? @tr("Claude Code isn't installed yet") : @tr("Antigravity CLI isn't installed yet");
+        giai_thich: AG.cli[AG.can_cai - 1].cho ? @tr("Waiting for the PowerShell window. When it is done, sign in from Settings › Agent.") : @tr("Install runs the official command in a PowerShell window; no administrator rights are needed. After that, sign in from Settings › Agent.");
+        khong: @tr("Open Settings");
+        co: @tr("Install");
+        tra_loi(cai) => {
+            AG.lenh_cli(cai ? "cai" : "mo_cai_dat", AG.can_cai - 1);
+        }
+    }
+    if AG.can_cai == 3: TheHoi {
+        tieu_de: @tr("Set up the Agent");
+        giai_thich: @tr("The Agent panel works through one of two command-line tools. Claude Code needs a Claude Pro, Max, Team or Enterprise plan, or a Console account. Antigravity CLI needs a Google account. Pick one to install; the other can be added later in Settings › Agent.");
+        khong: @tr("Install Antigravity CLI");
+        co: @tr("Install Claude Code");
+        tra_loi(claude) => {
+            AG.lenh_cli("cai", claude ? 0 : 1);
+        }
+    }
+
     // ----- Confirm enabling Full access -----
     // ----- Xác nhận bật Toàn quyền -----
     if AG.hoi_toan_quyen: Rectangle {

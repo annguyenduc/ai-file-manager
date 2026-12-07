@@ -107,7 +107,16 @@ fn duoi(ten: &str) -> String {
     ten.rsplit_once('.').map(|(_, d)| d.to_lowercase()).unwrap_or_default()
 }
 
+/// Folder Options ▸ Show preview handlers in preview pane: off leaves only the picture or icon.
+/// Folder Options ▸ Hiện phần xem trước ở khung xem trước: tắt thì chỉ còn hình hoặc biểu tượng.
+fn bat() -> bool {
+    crate::tuy_chon::bat(crate::tuy_chon::TuyChon::XemTruocTaiLieu)
+}
+
 fn kieu_cua(duong: &Path, muc: &MucTep, khong_hinh: bool) -> Option<Kieu> {
+    if !bat() {
+        return None;
+    }
     let d = duoi(&muc.ten);
     if muc.la_thu_muc {
         return (!crate::menu_phai::la_ao(duong)).then_some(Kieu::ThuMuc);
@@ -124,7 +133,7 @@ fn kieu_cua(duong: &Path, muc: &MucTep, khong_hinh: bool) -> Option<Kieu> {
 /// Whether this file shows its text, so no thumbnail is asked for.
 /// Tệp này hiện chữ, nên không xin hình thu nhỏ.
 pub fn hien_chu(duong: &Path, muc: &MucTep) -> bool {
-    !muc.la_thu_muc && DUOI_CHU.contains(&duoi(&muc.ten).as_str()) && !TT.with(|t| {
+    bat() && !muc.la_thu_muc && DUOI_CHU.contains(&duoi(&muc.ten).as_str()) && !TT.with(|t| {
         let t = t.borrow();
         t.khong && t.khoa.as_ref().is_some_and(|k| k.0 == duong)
     })

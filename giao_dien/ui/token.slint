@@ -132,6 +132,12 @@ export global Token {
     // Chữ trên nền nhấn (nút chính).
     out property <color> chu_tren_nhan: tuong_phan_cao ? hc_chu_chon : toi ? #0b0e16 : #ffffff;
     out property <color> tot: tuong_phan_cao ? hc_chu : toi ? #6fba95 : #2c6a50;
+    // Names of compressed NTFS items (encrypted ones use `tot`); Folder Options ▸ files in color.
+    // Tên mục NTFS được nén (mục mã hoá dùng `tot`); Folder Options ▸ tô màu tệp.
+    out property <color> chu_nen: tuong_phan_cao ? hc_chu : toi ? #8ab4f8 : #0b57d0;
+    public pure function mau_ten(ma: int) -> color {
+        return ma == 1 ? chu_nen : ma == 2 ? tot : chu;
+    }
     out property <color> luu_y: tuong_phan_cao ? hc_chu : toi ? #e2a648 : #915c00;
     out property <color> nguy: tuong_phan_cao ? hc_chu : toi ? #de8078 : #9b3b33;
     out property <color> tot_nhat: tuong_phan_cao ? hc_nen : toi ? #15291f : #e2efe8;
@@ -419,6 +425,9 @@ export global Token {
     out property <length> cao_o_dia: (84px) + 2 * them_dong;
     out property <length> cao_tieu_de_khoi: (40px) + them_dong;
     out property <length> co_ky_hieu_o: 28px;
+    // Windows icon on a Quick access tile (drive tiles use co_bt_tep_lon).
+    // Biểu tượng Windows trên ô Truy cập nhanh (ô ổ đĩa dùng co_bt_tep_lon).
+    out property <length> co_bt_o_ao: 40px;
     out property <length> thanh_dung_luong_o: 6px;
     // ----- Views (ui/danh_sach.slint, ui/o_xem.slint) -----
     // Rows of the "Compact" view (details, short rows) even when density is Normal.

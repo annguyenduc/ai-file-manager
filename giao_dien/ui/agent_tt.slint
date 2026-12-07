@@ -75,6 +75,21 @@ export struct TepGD {
     thu_muc: bool,
 }
 
+// One CLI of the Agent pane as Settings shows it: found or not, version, sign-in.
+// `dang_nhap`: 0 unknown, 1 signed in, 2 not signed in. `cho`: a PowerShell window started from
+// the card is still working (install, sign in, update).
+// Một CLI của khung Agent như Cài đặt hiển thị: có hay chưa, phiên bản, đăng nhập.
+// `dang_nhap`: 0 không biết, 1 đã đăng nhập, 2 chưa. `cho`: cửa sổ PowerShell mở từ thẻ
+// còn đang làm việc (cài, đăng nhập, cập nhật).
+export struct CliGD {
+    ten: string,
+    co: bool,
+    trang_thai: string,
+    chi_tiet: string,
+    dang_nhap: int,
+    cho: bool,
+}
+
 export global AG {
     // ----- Set by Rust -----
     // ----- Do Rust đặt -----
@@ -141,6 +156,21 @@ export global AG {
     in property <bool> mo_san;
     in property <bool> co_claude;
     in property <bool> co_agy;
+    // The two CLIs (0 Claude Code, 1 Antigravity CLI) for the cards in Settings › Agent.
+    // Hai CLI (0 Claude Code, 1 Antigravity CLI) cho các thẻ trong Cài đặt › Agent.
+    in property <[CliGD]> cli;
+    // Setup strip of the pane: 0 none, 1 Claude Code is chosen but missing, 2 the same for
+    // Antigravity CLI, 3 no CLI on this PC and none chosen yet (first run).
+    // Dải thiết lập của khung: 0 không, 1 đang chọn Claude Code mà chưa cài, 2 cũng vậy với
+    // Antigravity CLI, 3 máy chưa có CLI nào và chưa chọn (lần chạy đầu).
+    in property <int> can_cai;
+    // Reasoning effort sent as --effort: 0 the CLI's default, 1 low … 5 max.
+    // Mức suy luận gửi bằng --effort: 0 mặc định của CLI, 1 low … 5 max.
+    in property <int> no_luc;
+    // Exact model name per CLI (empty: use the Default / Fast / Thorough choice).
+    // Tên mô hình chính xác theo từng CLI (rỗng: dùng lựa chọn Mặc định / Nhanh / Kỹ).
+    in property <string> mo_hinh_claude;
+    in property <string> mo_hinh_agy;
 
     // ----- Input box -----
     // ----- Ô nhập -----
@@ -185,4 +215,10 @@ export global AG {
     // Pre-opens the process (on clicking the input box) so the first turn is faster.
     // Mở sẵn tiến trình (bấm vào ô nhập) để lượt đầu nhanh hơn.
     callback mo_san_phien();
+    // A button of a CLI card or of the setup strip: "cai", "dang_nhap", "cap_nhat", "mo_hinh",
+    // "tep", "do" (check, at most once per half minute), "do_lai", "mo_cai_dat"; the number is the CLI.
+    // Một nút của thẻ CLI hay của dải thiết lập: "cai", "dang_nhap", "cap_nhat", "mo_hinh",
+    // "tep", "do" (kiểm tra, nhiều nhất nửa phút một lần), "do_lai", "mo_cai_dat"; số là CLI.
+    callback lenh_cli(string, int);
+    callback dat_mo_hinh(int, string);
 }

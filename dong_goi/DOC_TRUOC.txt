@@ -187,8 +187,9 @@ a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô đ
 - Trang chủ: khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục
   đã ghim và thư mục hay dùng) rồi khối "Gần đây" (tệp mở gần đây). Ghim /
   bỏ ghim bằng chuột phải, đồng bộ với File Explorer.
-- Máy này: các thư mục quen (Desktop, Tài liệu, Tải về, Ảnh, Nhạc, Video) và
-  ổ đĩa kèm dung lượng còn trống.
+- Máy này: khối "Ổ đĩa và thiết bị" (mỗi ổ kèm biểu tượng của Windows, thanh
+  dung lượng và dòng "x GB còn trống trong tổng số y GB") và, khi có, khối
+  "Vị trí mạng". Các thư mục quen nằm ở Trang chủ và ngăn trái, như Windows 11.
 - Mở ứng dụng ở đâu: Cài đặt > Cửa sổ > Mở ứng dụng tại: Trang chủ / Máy này.
 
 b) Tìm trong thư mục
@@ -257,6 +258,17 @@ h) Kiểu xem, Hiện, Nhóm theo
 - Kiểu Chi tiết: chuột phải hàng tiêu đề để chọn cột, đổi thứ tự cột; kéo mép
   tiêu đề để đổi bề rộng; Ctrl + dấu cộng (bàn phím số) giãn vừa nội dung.
 - Bố cục, sắp xếp, nhóm được nhớ theo từng thư mục.
+- Tuỳ chọn thư mục (các công tắc của hộp Folder Options trong File Explorer)
+  nằm trong Cài đặt, ở đúng nhóm của chúng; ô tìm của Cài đặt tìm ra theo tên.
+  Chung: bấm một lần để mở mục, hiện thanh trạng thái. Giao diện: đường dẫn
+  đầy đủ trên tiêu đề tab. Tệp và thư mục: ẩn tệp hệ thống được bảo vệ, tô
+  màu tên tệp NTFS nén / mã hoá, biểu tượng loại tệp trên hình thu nhỏ, gợi ý
+  khi rê chuột (thư mục có thêm dung lượng), xem trước tài liệu, gõ trong
+  danh sách thì chọn mục hay đưa vào ô tìm. Ngăn điều hướng: ẩn ổ trống,
+  hiện chữ ổ đĩa, hiện Máy này, hiện Mạng. Tìm kiếm: không dùng chỉ mục,
+  tìm cả thư mục hệ thống, luôn tìm cả tên lẫn nội dung tệp.
+  Cài đặt > Nâng cao > Khôi phục tuỳ chọn thư mục mặc định: về mặc định của
+  Windows.
 
 i) Tab và mở lại phiên
 - Ctrl+T tab mới, Ctrl+W đóng tab, Ctrl+Tab / Ctrl+Shift+Tab chuyển vòng,
@@ -296,9 +308,22 @@ Ctrl+N         Cửa sổ mới
 8. KHUNG AGENT (CLAUDE CODE / ANTIGRAVITY CLI)
 ----------------------------------------------
 Khung bên phải, mục Agent, là một cửa sổ dòng lệnh nối thẳng với CLI thật:
-Claude Code (lệnh claude) hoặc Antigravity (lệnh agy). Ứng dụng không cài,
-không đăng nhập hộ: cài và đăng nhập riêng (chạy claude hoặc agy một lần trong
-cửa sổ dòng lệnh). Lượt dùng tính vào tài khoản của bạn.
+Claude Code (lệnh claude) hoặc Antigravity CLI (lệnh agy). Lượt dùng tính vào
+tài khoản của bạn.
+
+Thiết lập lần đầu (máy chưa có CLI nào): khung hiện "Thiết lập Agent" kèm hai
+nút, và Cài đặt > Agent có một thẻ cho mỗi CLI.
+  1. Cài đặt: mở một cửa sổ PowerShell chạy lệnh chính thức, lệnh ghi sẵn trên
+     thẻ. Claude Code: irm https://claude.ai/install.ps1 | iex
+     Antigravity CLI: irm https://antigravity.google/cli/install.ps1 | iex
+     Không cần quyền quản trị; ứng dụng tự nhận ra khi chương trình đã có.
+  2. Đăng nhập: mở "claude auth login" (làm tiếp trong trình duyệt; cần gói
+     Claude Pro, Max, Team hoặc Enterprise, hoặc tài khoản Console) hoặc mở
+     agy, ở lần chạy đầu nó đăng nhập bằng tài khoản Google.
+  3. Gõ yêu cầu vào khung.
+Thẻ còn cho biết phiên bản, đường dẫn, Claude Code đã đăng nhập hay chưa, và có
+các nút Cập nhật, Tệp cài đặt (settings.json của chính CLI), Kiểm tra lại.
+Không gì được tải về hay chạy trước khi bạn bấm nút.
 
 - CLI chạy trong thư mục đang xem, hoặc ở gốc dự án nếu thư mục đó thuộc một
   dự án có bộ não (xem dưới). Đi sang nơi khác thì phiên vẫn ở chỗ cũ; bấm
@@ -310,7 +335,10 @@ cửa sổ dòng lệnh). Lượt dùng tính vào tài khoản của bạn.
   kèm, rồi gõ việc cần làm. Agent làm trên tệp gốc, không tạo bản sao.
 - Enter gửi, Shift+Enter xuống dòng, ↑ / ↓ gọi lại câu cũ. Esc, Ctrl+C (khi
   không bôi chữ) hoặc nút Dừng dừng lượt đang chạy.
-- Chọn CLI, mô hình, mức quyền khi mở: Cài đặt > Agent.
+- Cài đặt > Agent: CLI, mô hình (Mặc định / Nhanh / Kỹ, hoặc một tên chính
+  xác gửi bằng --model), mức suy luận (--effort: low, medium, high, xhigh,
+  max), mức quyền khi mở, mở sẵn phiên cùng ứng dụng. Mọi thứ khác vẫn nằm
+  trong tệp cài đặt của chính CLI; ứng dụng không sửa tệp đó.
 
 Chọn CLI là chạy đúng lệnh của CLI đó như gõ trong cửa sổ dòng lệnh: giữ
 nguyên cài đặt, MCP, skill của bạn. Khi Claude Code cần xin phép (chạy lệnh,

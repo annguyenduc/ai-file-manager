@@ -442,6 +442,12 @@ pub fn lan_ctrl(bo: &BoDieuKhien, to: bool) {
 /// `dong_bo` (ngoài mọi lần mượn trạng thái).
 pub fn truoc_dong_bo(bo: &BoDieuKhien) {
     let Some((hien_an, kieu_md)) = voi(|tt| (tt.hien_an, tt.kieu_mac_dinh)) else { return };
+    // Folder Options ▸ Hide protected operating system files (off: they show with the hidden items).
+    // Folder Options ▸ Ẩn tệp hệ thống được bảo vệ (tắt: chúng hiện cùng các mục ẩn).
+    let hien_he_thong = !crate::tuy_chon::bat(crate::tuy_chon::TuyChon::AnTepHeThong);
+    // Folder Options ▸ Search ▸ Always search file names and contents (kept in step with src/tim_thu_muc.rs).
+    // Folder Options ▸ Search ▸ Luôn tìm cả tên tệp và nội dung (đi cùng src/tim_thu_muc.rs).
+    let tim_noi_dung = crate::tuy_chon::bat(crate::tuy_chon::TuyChon::TimNoiDung);
     let mut doi = [false; 2];
     let mut ap: Vec<(usize, PathBuf, String, XemThuMuc, u64)> = Vec::new();
     let mut luu_lai = false;
@@ -451,7 +457,7 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
         let so_ngan = if tab.chia_doi { 2 } else { 1 };
         for so in 0..so_ngan {
             let ngan = &tab.ngan[so];
-            if ngan.hien_an() != hien_an {
+            if ngan.hien_an() != hien_an || ngan.hien_he_thong() != hien_he_thong || ngan.tim_noi_dung() != tim_noi_dung {
                 doi[so] = true;
             }
             if ngan.vi_tri_ao().is_some() || ngan.dang_o_tim() || ngan.duong_dan().as_os_str().is_empty() {
@@ -495,6 +501,8 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
         for (so, d) in doi.iter().enumerate() {
             if *d {
                 tab.ngan[so].dat_hien_an(hien_an);
+                tab.ngan[so].dat_hien_he_thong(hien_he_thong);
+                tab.ngan[so].dat_tim_noi_dung(tim_noi_dung);
             }
         }
         for (so, _, khoa, x, ma) in &ap {
@@ -877,7 +885,24 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
 
     let b = bo.clone();
     gd.on_go_nhanh(move |chu| {
-        if !la_chu_go(chu.as_str()) || o_tim_ca_may(&b) {
+        if !la_chu_go(chu.as_str()) {
+            return false;
+        }
+        // Folder Options ▸ When typing into list view ▸ Automatically type into the Search Box: the
+        // character starts a search and the search box takes the keyboard (caret at the end).
+        // Folder Options ▸ Khi gõ trong danh sách ▸ Tự nhập vào ô tìm: chữ vừa gõ bắt đầu một lần tìm
+        // và ô tìm nhận bàn phím (con trỏ ở cuối).
+        if crate::tuy_chon::bat(crate::tuy_chon::TuyChon::GoVaoOTim) && chu.as_str() != " " {
+            let Some(ui) = b.ui() else { return false };
+            let gd = ui.global::<GD>();
+            let moi = format!("{}{}", gd.get_loc(), chu);
+            gd.set_loc(moi.as_str().into());
+            gd.invoke_dat_loc(moi.into());
+            let dh = ui.global::<crate::DH>();
+            dh.set_dem_cuoi_tim(dh.get_dem_cuoi_tim().wrapping_add(1));
+            return true;
+        }
+        if o_tim_ca_may(&b) {
             return false;
         }
         let bay_gio = Instant::now();

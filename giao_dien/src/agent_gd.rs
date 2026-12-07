@@ -49,7 +49,7 @@ use agent_lon::du_an::{nao_trong, ngu_canh, tim_du_an};
 use agent_lon::hoi_thoai::{self, HoiThoai, DAU_YEU_CAU};
 use agent_lon::lenh::{la_mac_dinh, tro_giup};
 use agent_lon::loi::phan_loai;
-use agent_lon::noi_chay::{co_the_doi_tep, huong_dan_cai, tim};
+use agent_lon::noi_chay::{co_the_doi_tep, huong_dan_cai, tim, NO_LUC};
 use agent_lon::{doc_lenh, BanGhi, BaoPhien, CauHinh, ChuongTrinh, KetThuc, Khoi, KieuKhoi, LenhCuc, LoiAgent, MucQuyen, NhanBao, NoiChay, Phien, SuKien};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -148,6 +148,15 @@ struct TT {
     /// Model typed with `/model` (overrides `muc`).
     /// Mô hình gõ bằng `/model` (đè `muc`).
     mo_hinh_ep: Option<String>,
+    /// Exact model name from Settings, per CLI (0 Claude Code, 1 Antigravity); empty: use `muc`.
+    /// Tên mô hình chính xác từ Cài đặt, theo từng CLI (0 Claude Code, 1 Antigravity); rỗng: dùng `muc`.
+    mo_hinh_rieng: [String; 2],
+    /// Reasoning effort from Settings: 0 the CLI's default, 1.. index + 1 into `NO_LUC`.
+    /// Mức suy luận từ Cài đặt: 0 mặc định của CLI, 1.. là vị trí + 1 trong `NO_LUC`.
+    no_luc: i32,
+    /// The user turned the agent off on purpose (no setup strip then).
+    /// Người dùng chủ động tắt agent (khi đó không hiện dải thiết lập).
+    tu_tat: bool,
     /// Model the CLI reports at startup (shown when using the default).
     /// Mô hình CLI báo khi khởi động (để hiện khi dùng mặc định).
     mo_hinh_that: String,
@@ -224,6 +233,9 @@ impl Default for TT {
             quyen: MucQuyen::ChiDoc,
             muc: 0,
             mo_hinh_ep: None,
+            mo_hinh_rieng: Default::default(),
+            no_luc: 0,
+            tu_tat: false,
             mo_hinh_that: String::new(),
             phien: None,
             the_he: 0,
@@ -295,7 +307,21 @@ impl TT {
     }
 
     fn mo_hinh(&self, noi: NoiChay) -> Option<String> {
-        self.mo_hinh_ep.clone().or_else(|| noi.mo_hinh_muc(self.muc).map(str::to_string))
+        let rieng = Some(self.mo_hinh_rieng[so_cli(noi)].clone()).filter(|m| !m.is_empty());
+        self.mo_hinh_ep.clone().or(rieng).or_else(|| noi.mo_hinh_muc(self.muc).map(str::to_string))
+    }
+
+    /// Setup strip of the pane (see `AG.can_cai`).
+    /// Dải thiết lập của khung (xem `AG.can_cai`).
+    fn can_cai(&self) -> i32 {
+        if !self.da_do || self.chuong_trinh_ep.is_some() {
+            return 0;
+        }
+        match self.noi() {
+            Some(noi) if self.chuong_trinh(noi).is_none() => so_cli(noi) as i32 + 1,
+            None if !self.tu_tat && !self.tu_dong && self.co_claude.is_none() && self.co_agy.is_none() => 3,
+            _ => 0,
+        }
     }
 
     fn co_cuoc(&self) -> bool {
@@ -306,6 +332,7 @@ impl TT {
         let mut ch = CauHinh::moi(noi, ct, thu_muc.to_path_buf());
         ch.quyen = self.quyen;
         ch.mo_hinh = self.mo_hinh(noi);
+        ch.no_luc = usize::try_from(self.no_luc - 1).ok().and_then(|i| NO_LUC.get(i)).map(|s| s.to_string());
         ch.tiep_tuc = self.ma_phien.clone();
         if let Some(d) = &self.phien_o {
             ch.nao = d.nao.clone();
@@ -664,7 +691,7 @@ fn ve() {
 pub fn cap_nhat() {
     let Some(ui) = ui() else { return };
     let ag = ui.global::<AG>();
-    let (pha, ten, trang_thai, quyen, mo_hinh, thu_muc, xem, chon, co_c, co_a, hoi) = voi(|t| {
+    let (pha, ten, trang_thai, quyen, mo_hinh, thu_muc, xem, chon, co_c, co_a, hoi, can_cai) = voi(|t| {
         let noi = t.noi();
         let ten = noi.map(|n| n.ten()).unwrap_or("");
         let giay = t.bat_dau.map(|b| b.elapsed().as_secs()).unwrap_or(0);
@@ -684,8 +711,9 @@ pub fn cap_nhat() {
             _ => None,
         };
         let co_ep = t.chuong_trinh_ep.is_some();
-        (t.pha, ten, trang_thai, t.quyen.so(), mo_hinh, thu_muc, xem, t.chon, co_ep || t.co_claude.is_some(), co_ep || t.co_agy.is_some(), t.hoi_toan_quyen)
+        (t.pha, ten, trang_thai, t.quyen.so(), mo_hinh, thu_muc, xem, t.chon, co_ep || t.co_claude.is_some(), co_ep || t.co_agy.is_some(), t.hoi_toan_quyen, t.can_cai())
     });
+    ag.set_can_cai(can_cai);
     ag.set_pha(pha);
     ag.set_ten(ten.into());
     ag.set_trang_thai(trang_thai.into());
@@ -1294,6 +1322,7 @@ fn doi_noi_trong(chon: i32) {
             t.mo_hinh_ep = None;
         }
         t.chon = chon;
+        t.tu_tat = chon == 2;
         if !cung {
             t.theo_xem();
             t.giu_muc();
@@ -1526,9 +1555,23 @@ pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
         t.quyen = MucQuyen::tu_so(cd.agent_quyen.clamp(0, 1));
         t.chuong_trinh_ep = kt.chuong_trinh.clone();
         t.tu_dong = kt.tu_dong;
+        t.tu_tat = cd.agent == Some(2);
+        // CLI options kept outside `CaiDat`: `agent_no_luc` (mac_dinh | low … max) and one exact
+        // model name per CLI.
+        // Tuỳ chọn CLI nằm ngoài `CaiDat`: `agent_no_luc` (mac_dinh | low … max) và một tên mô
+        // hình chính xác cho từng CLI.
+        let doc = crate::du_lieu::doc_cai_dat;
+        t.no_luc = doc("agent_no_luc").and_then(|v| NO_LUC.iter().position(|n| *n == v.trim())).map_or(0, |i| i as i32 + 1);
+        for (i, khoa) in KHOA_MO_HINH.iter().enumerate() {
+            t.mo_hinh_rieng[i] = doc(khoa).and_then(|v| ten_mo_hinh_hop_le(&v)).unwrap_or_default();
+        }
         t.dat_xem(thu_muc_dang_xem());
     });
     ag.set_muc(voi(|t| t.muc));
+    let (no_luc, rieng) = voi(|t| (t.no_luc, t.mo_hinh_rieng.clone()));
+    ag.set_no_luc(no_luc);
+    ag.set_mo_hinh_claude(rieng[0].as_str().into());
+    ag.set_mo_hinh_agy(rieng[1].as_str().into());
 
     ag.on_gui(|cau| gui_cau(cau.as_str()));
     ag.on_dung(|| {
@@ -1579,6 +1622,7 @@ pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
     std::thread::spawn(move || {
         let (claude, agy) = (tim(NoiChay::ClaudeCode), tim(NoiChay::Antigravity));
         let _ = slint::invoke_from_event_loop(move || {
+            crate::cai_cli::da_tim(claude.clone(), agy.clone());
             voi(|t| {
                 t.da_do = true;
                 t.co_claude = claude;
@@ -1730,15 +1774,115 @@ pub fn doi_muc(_ui: &CuaSo, muc: i32) {
     voi(|t| {
         t.muc = muc.clamp(0, 2);
         t.mo_hinh_ep = None;
-        t.mo_hinh_that.clear();
-        if t.pha == DANG_CHAY {
-            t.mo_lai_sau_luot = true;
-        } else {
-            dong_phien(t);
-            t.pha = t.pha_nghi();
+        mo_lai_vi_doi_mo_hinh(t);
+    });
+    cap_nhat();
+}
+
+/// Index of a CLI in two-element tables (0 Claude Code, 1 Antigravity).
+/// Vị trí của một CLI trong các bảng hai phần tử (0 Claude Code, 1 Antigravity).
+pub fn so_cli(noi: NoiChay) -> usize {
+    match noi {
+        NoiChay::ClaudeCode => 0,
+        NoiChay::Antigravity => 1,
+    }
+}
+
+/// Keys of the exact model names in `cai_dat.txt`, by [`so_cli`].
+/// Khoá của tên mô hình chính xác trong `cai_dat.txt`, theo [`so_cli`].
+pub const KHOA_MO_HINH: [&str; 2] = ["agent_mo_hinh_claude", "agent_mo_hinh_agy"];
+
+/// A model name that may go after `--model`: one word of letters, digits and `- _ . : / @ [ ]`,
+/// not starting with `-` (the CLI would read that as another flag). Returns it trimmed.
+/// Tên mô hình được phép đứng sau `--model`: một từ gồm chữ, số và `- _ . : / @ [ ]`, không
+/// bắt đầu bằng `-` (CLI sẽ hiểu đó là một cờ khác). Trả về tên đã bỏ khoảng trắng hai đầu.
+pub fn ten_mo_hinh_hop_le(ten: &str) -> Option<String> {
+    let ten = ten.trim();
+    let dung = !ten.is_empty()
+        && ten.len() <= 100
+        && !ten.starts_with('-')
+        && ten.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/@[]".contains(c));
+    dung.then(|| ten.to_string())
+}
+
+/// Something about the model changed in Settings: applies from the next CLI launch (resuming).
+/// Có gì đó về mô hình vừa đổi trong Cài đặt: áp từ lần mở CLI sau (nối tiếp).
+fn mo_lai_vi_doi_mo_hinh(t: &mut TT) {
+    t.mo_hinh_that.clear();
+    if t.pha == DANG_CHAY {
+        t.mo_lai_sau_luot = true;
+    } else {
+        dong_phien(t);
+        t.pha = t.pha_nghi();
+    }
+}
+
+/// Changes the reasoning effort in Settings (0 the CLI's default, 1 low … 5 max).
+/// Đổi mức suy luận trong Cài đặt (0 mặc định của CLI, 1 low … 5 max).
+pub fn doi_no_luc(muc: i32) {
+    voi(|t| {
+        t.no_luc = muc.clamp(0, NO_LUC.len() as i32);
+        mo_lai_vi_doi_mo_hinh(t);
+    });
+    cap_nhat();
+}
+
+/// Sets the exact model name of one CLI (already checked; empty clears it).
+/// Đặt tên mô hình chính xác của một CLI (đã kiểm; rỗng là bỏ).
+pub fn doi_mo_hinh_rieng(cli: usize, ten: &str) {
+    voi(|t| {
+        if let Some(o) = t.mo_hinh_rieng.get_mut(cli) {
+            *o = ten.to_string();
+            t.mo_hinh_ep = None;
+            mo_lai_vi_doi_mo_hinh(t);
         }
     });
     cap_nhat();
+}
+
+/// The programs were looked for again (Settings › Agent, or after an installer window): a CLI
+/// that has just appeared clears the "isn't installed" error, one that is gone closes its session.
+/// Vừa tìm lại các chương trình (Cài đặt › Agent, hoặc sau cửa sổ cài đặt): CLI vừa xuất hiện
+/// thì bỏ lỗi "chưa có", CLI vừa mất thì đóng phiên của nó.
+pub fn dat_chuong_trinh(claude: Option<ChuongTrinh>, agy: Option<ChuongTrinh>) {
+    let doi = voi(|t| {
+        if !t.da_do || (t.co_claude == claude && t.co_agy == agy) {
+            return false;
+        }
+        let truoc = t.noi().and_then(|n| t.chuong_trinh(n));
+        t.co_claude = claude;
+        t.co_agy = agy;
+        let sau = t.noi().and_then(|n| t.chuong_trinh(n));
+        // A turn in flight keeps its process; the next launch sees the new state.
+        // Lượt đang chạy giữ tiến trình của nó; lần mở sau sẽ thấy trạng thái mới.
+        if let (Some(noi), true) = (t.noi(), truoc != sau && t.pha != DANG_CHAY) {
+            dong_phien(t);
+            match sau {
+                Some(_) => {
+                    t.pha = t.pha_nghi();
+                    t.ban_ghi.thong_bao(
+                        &loi::trf!("{} is ready", "Đã có {}", noi.ten()),
+                        tr("If you haven't signed in yet, press Sign in in Settings › Agent. Then type your request.", "Nếu chưa đăng nhập, bấm Đăng nhập trong Cài đặt › Agent. Sau đó gõ yêu cầu."),
+                    );
+                }
+                None => {
+                    t.ban_ghi.thong_bao(&loi::trf!("{} isn't installed", "Chưa có {}", noi.ten()), &huong_dan_cai(noi));
+                    t.pha = LOI;
+                }
+            }
+        }
+        true
+    });
+    if doi {
+        hen_ve();
+        cap_nhat();
+    }
+}
+
+/// CLI chosen for the pane (0 Claude Code, 1 Antigravity, 2 Off).
+/// CLI đang chọn cho khung (0 Claude Code, 1 Antigravity, 2 Tắt).
+pub fn dang_chon() -> i32 {
+    voi(|t| t.chon)
 }
 
 /// Changes the default permission level in Settings: applies immediately if there is no conversation yet.

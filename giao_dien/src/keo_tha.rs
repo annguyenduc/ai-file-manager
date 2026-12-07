@@ -1103,12 +1103,17 @@ unsafe extern "system" fn xu_ly(hwnd: windows_sys::Win32::Foundation::HWND, msg:
             }
         }
         WM_LBUTTONUP | WM_RBUTTONUP => {
-            NHAN.with(|n| n.set(None));
+            // Still set: the press was on a row and did not turn into a drag.
+            // Còn đặt: cú nhấn nằm trên một hàng và không thành kéo.
+            let tren_hang = NHAN.with(|n| n.take()).is_some_and(|(_, _, phai, _, _)| !phai);
             if msg == WM_LBUTTONUP {
                 let kq = DefSubclassProc(hwnd, msg, wparam, lparam);
                 if let Some((ngan, hang)) = CHO_CHON.with(|c| c.take()) {
                     sau(move |bo| bo.doi_vung_chon(ngan, |n| n.bam_chon(hang, false, false)));
                 }
+                // Folder Options ▸ Single-click to open (src/noi_day.rs).
+                // Folder Options ▸ Bấm một lần để mở (src/noi_day.rs).
+                sau(move |bo| crate::noi_day::nha_chuot_tren_hang(bo, tren_hang));
                 return kq;
             }
         }

@@ -14,6 +14,8 @@
 //! - `agent_muc`: mac_dinh | nhanh | ky (model; no key: the CLI's default)
 //! - `agent_quyen`: chi_doc | sua_tep (permission level on open; Full access is never saved)
 //! - `agent_mo_san`: khong | co (start the CLI at launch; default no)
+//! - `agent_no_luc`: mac_dinh | low | medium | high | xhigh | max (`--effort`; read in `agent_gd`)
+//! - `agent_mo_hinh_claude`, `agent_mo_hinh_agy`: exact model name per CLI (`--model`; empty: none)
 //! - `hien_an`, `o_danh_dau`: khong | co (View ▸ Show ▸ Hidden items, Item check boxes; default no)
 //! - `hien_duoi`: co | khong (View ▸ Show ▸ File name extensions; default yes)
 //! - `kieu_xem`: default layout for folders without a remembered view (`xem_gd::TEN_KIEU`)
@@ -43,6 +45,8 @@
 //! - `agent_muc`: mac_dinh | nhanh | ky (mô hình; không có khoá: mặc định của CLI)
 //! - `agent_quyen`: chi_doc | sua_tep (mức quyền khi mở; Toàn quyền không bao giờ lưu)
 //! - `agent_mo_san`: khong | co (chạy sẵn CLI khi khởi động; mặc định không)
+//! - `agent_no_luc`: mac_dinh | low | medium | high | xhigh | max (`--effort`; đọc trong `agent_gd`)
+//! - `agent_mo_hinh_claude`, `agent_mo_hinh_agy`: tên mô hình chính xác theo CLI (`--model`; rỗng: không)
 //! - `hien_an`, `o_danh_dau`: khong | co (Xem ▸ Hiện ▸ Mục ẩn, Ô đánh dấu; mặc định không)
 //! - `hien_duoi`: co | khong (Xem ▸ Hiện ▸ Đuôi tên tệp; mặc định có)
 //! - `kieu_xem`: bố cục mặc định của thư mục chưa nhớ kiểu xem (`xem_gd::TEN_KIEU`)
@@ -409,8 +413,10 @@ fn doi_ngon_ngu(ui: &CuaSo, lua_chon: LuaChon) {
     gd.set_ngon_ngu(lua_chon.so());
     gd.set_ghi_chu_win_e(lien_ket::ghi_chu_win_e(lien_ket::ban_windows()).into());
     crate::phim_tat::khoi_tao(ui);
+    crate::tuy_chon::len_giao_dien(ui);
     crate::dieu_huong::dat_ten_bo_loc(ui);
     agent_gd::doi_ngon_ngu(ui);
+    crate::cai_cli::doi_ngon_ngu();
     if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
         // Navigation pane, column names and group rows, then reload the panes (types, status bar, Home, This PC).
         // Ngăn điều hướng, tên cột và dòng nhóm, rồi tải lại các ngăn (loại tệp, thanh trạng thái, Trang chủ, Máy này).
@@ -541,6 +547,15 @@ pub fn doi(ui: &CuaSo, khoa: &str, gia_tri: i32) {
             agent_gd::doi_quyen_mac_dinh(ui, v);
             ghi(khoa, AGENT_QUYEN[v as usize]);
         }
+        // Reasoning effort (`--effort`): 0 the CLI's default, then the values of `NO_LUC`.
+        // Mức suy luận (`--effort`): 0 mặc định của CLI, sau đó là các giá trị của `NO_LUC`.
+        "agent_no_luc" => {
+            let muc = agent_lon::noi_chay::NO_LUC;
+            let v = gia_tri.clamp(0, muc.len() as i32);
+            ui.global::<AG>().set_no_luc(v);
+            agent_gd::doi_no_luc(v);
+            ghi(khoa, if v == 0 { "mac_dinh" } else { muc[v as usize - 1] });
+        }
         "agent_mo_san" => {
             ui.global::<AG>().set_mo_san(gia_tri == 1);
             ghi(khoa, CO_KHONG[(gia_tri == 1) as usize]);
@@ -597,7 +612,8 @@ pub fn doi(ui: &CuaSo, khoa: &str, gia_tri: i32) {
 
 /// Commands of the Settings page that are not a choice: "dat_lai_kieu_xem" (forget every folder's
 /// view), "dat_lai_bo_cuc" (pane widths back to default), "mo_du_lieu" (open the data folder),
-/// "trang_chu:<lệnh>" (Home switches / Clear history, see `BoDieuKhien::lenh_trang_chu`).
+/// "trang_chu:<lệnh>" (Home switches / Clear history, see `BoDieuKhien::lenh_trang_chu`),
+/// "tuy_chon_mac_dinh" (folder options back to default, `tuy_chon.rs`).
 /// Lệnh của trang Cài đặt không phải lựa chọn: "dat_lai_kieu_xem" (quên kiểu xem của mọi thư mục),
 /// "dat_lai_bo_cuc" (bề rộng các ngăn về mặc định), "mo_du_lieu" (mở thư mục dữ liệu),
 /// "trang_chu:<lệnh>" (công tắc Trang chủ / Xoá lịch sử, xem `BoDieuKhien::lenh_trang_chu`).
@@ -628,6 +644,10 @@ pub fn lenh(ui: &CuaSo, lenh: &str) {
             gd.set_ngan_trai_gon(false);
             luu_bo_cuc(ui);
             bao(tr("Pane layout was reset.", "Đã đặt lại bố cục các ngăn."));
+        }
+        "tuy_chon_mac_dinh" => {
+            crate::tuy_chon::ve_mac_dinh(ui);
+            bao(tr("Folder options are back to their defaults.", "Các tuỳ chọn thư mục đã về mặc định."));
         }
         "mo_du_lieu" => match du_lieu::thu_muc() {
             Some(tm) if !crate::che_do::la_tu_dong() => {

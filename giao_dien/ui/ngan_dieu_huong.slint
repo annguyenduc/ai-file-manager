@@ -48,10 +48,21 @@ component MucDieuHuong inherits Rectangle {
         padding-right: root.gon ? 0px : Token.k3;
         spacing: Token.k3;
         alignment: root.gon ? center : stretch;
-        BieuTuong {
+        // The Windows icon of the entry, like File Explorer's navigation pane; its glyph until the icon arrives.
+        // Biểu tượng Windows của mục, như ngăn điều hướng của File Explorer; ký tự của nó tới khi hình về.
+        Rectangle {
             width: Token.co_bt;
-            ky_hieu: KyHieu.theo_so(root.muc.bieu_tuong);
-            color: root.dang_o ? Token.nhan : Token.chu_2;
+            horizontal-stretch: 0;
+            if root.muc.hinh.width == 0: BieuTuong {
+                width: Token.co_bt;
+                ky_hieu: KyHieu.theo_so(root.muc.bieu_tuong);
+                color: root.dang_o ? Token.nhan : Token.chu_2;
+            }
+            if root.muc.hinh.width > 0: Image {
+                width: Token.co_bt_tep;
+                height: Token.co_bt_tep;
+                source: root.muc.hinh;
+            }
         }
 
         if !root.gon: VerticalLayout {
@@ -203,13 +214,13 @@ component HangCay inherits Rectangle {
         Rectangle {
             width: Token.co_bt + Token.k1;
             horizontal-stretch: 0;
-            if root.nut.ky_hieu >= 0: BieuTuong {
+            if root.nut.ky_hieu >= 0 && root.nut.hinh.width == 0: BieuTuong {
                 x: 0;
                 width: Token.co_bt;
                 ky_hieu: KyHieu.theo_so(root.nut.ky_hieu);
                 color: root.dang_o ? Token.nhan : Token.chu_2;
             }
-            if root.nut.ky_hieu < 0: Image {
+            if root.nut.ky_hieu < 0 || root.nut.hinh.width > 0: Image {
                 x: 0;
                 width: Token.co_bt_tep;
                 height: Token.co_bt_tep;

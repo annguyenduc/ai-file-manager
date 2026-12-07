@@ -214,23 +214,29 @@ fn hinh_thu_muc() -> Image {
     h
 }
 
-/// File icons arrived from the background thread: give the folder rows their icon if they had none.
-/// Biểu tượng tệp vừa về từ luồng nền: gắn biểu tượng cho các hàng thư mục nếu chúng chưa có.
+/// File icons arrived from the background thread: gives the folder rows their icon if they had
+/// none, and the navigation entries (Home, This PC, drives…) their own Windows icon.
+/// Biểu tượng tệp vừa về từ luồng nền: gắn biểu tượng cho các hàng thư mục nếu chúng chưa có, và
+/// gắn biểu tượng riêng của Windows cho các mục điều hướng (Trang chủ, Máy này, ổ đĩa…).
 pub fn khi_co_bieu_tuong() {
-    if voi(|c| c.hinh_thu_muc.is_some() || c.nut.is_empty()) {
+    if voi(|c| c.nut.is_empty()) {
         return;
     }
-    let h = hinh_thu_muc();
-    if h.size().width == 0 {
-        return;
-    }
+    let thieu_thu_muc = voi(|c| c.hinh_thu_muc.is_none());
+    let h = if thieu_thu_muc { hinh_thu_muc() } else { Image::default() };
     voi(|c| {
-        for i in 0..c.mo_hinh.row_count() {
-            if let Some(mut r) = c.mo_hinh.row_data(i) {
-                if r.ky_hieu < 0 {
-                    r.hinh = h.clone();
-                    c.mo_hinh.set_row_data(i, r);
-                }
+        for i in 0..c.nut.len().min(c.mo_hinh.row_count()) {
+            // Only rows that can still be missing an icon are read back from the model.
+            // Chỉ đọc lại từ mô hình những hàng còn có thể thiếu hình.
+            let dieu_huong = c.nut[i].ky_hieu >= 0;
+            if !dieu_huong && !thieu_thu_muc {
+                continue;
+            }
+            let Some(mut r) = c.mo_hinh.row_data(i).filter(|r| r.hinh.size().width == 0) else { continue };
+            let moi = if dieu_huong { crate::bieu_tuong_tep::rieng_cua(&c.nut[i].duong).unwrap_or_default() } else { h.clone() };
+            if moi.size().width > 0 {
+                r.hinh = moi;
+                c.mo_hinh.set_row_data(i, r);
             }
         }
     });
@@ -245,7 +251,7 @@ fn hang_gd(n: &Nut, hinh: &Image) -> NutCayGD {
         co_con: n.co_con != Some(false),
         dang_tai: n.dang_tai,
         ky_hieu: n.ky_hieu,
-        hinh: if n.ky_hieu < 0 { hinh.clone() } else { Image::default() },
+        hinh: if n.ky_hieu < 0 { hinh.clone() } else { crate::bieu_tuong_tep::rieng_cua(&n.duong).unwrap_or_default() },
         nhom: n.nhom,
         da_dung: n.da_dung,
         mo_ta: n.mo_ta.as_str().into(),

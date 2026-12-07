@@ -50,6 +50,25 @@ fn la_bam_dup(so_ngan: i32, hang: i32, co_phim: bool) -> bool {
     dup
 }
 
+thread_local! {
+    /// Single-click mode: the row (pane, row) pressed without Ctrl / Shift, waiting for the release.
+    /// Chế độ bấm một lần: hàng (ngăn, hàng) vừa nhấn không kèm Ctrl / Shift, đang chờ nhả nút.
+    static CHO_MO: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The left button was released over the list. `con_tren_hang`: the press was on a row and no drag
+/// started. Single-click mode opens the pressed row; otherwise nothing.
+/// Nút trái vừa nhả trên danh sách. `con_tren_hang`: cú nhấn nằm trên một hàng và không thành kéo.
+/// Chế độ bấm một lần thì mở hàng vừa nhấn; không thì thôi.
+pub fn nha_chuot_tren_hang(b: &BoDieuKhien, con_tren_hang: bool) {
+    let cho = CHO_MO.with(|c| c.take());
+    if let (Some((so_ngan, hang)), true) = (cho, con_tren_hang) {
+        if crate::tuy_chon::bat(crate::tuy_chon::TuyChon::BamMotLan) {
+            mo_hang(b, so_ngan, hang);
+        }
+    }
+}
+
 /// Opens row `hang` of pane `so_ngan` (folder: enter it; file: open with Windows).
 /// Mở mục thứ `hang` của ngăn `so_ngan` (thư mục: vào; tệp: mở bằng Windows).
 fn mo_hang(b: &BoDieuKhien, so_ngan: i32, hang: i32) {
@@ -158,7 +177,14 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     noi!(gd, bo, on_bam_hang, |b, so_ngan, hang, ctrl, shift| {
         // Second click on the same item within the Windows double-click time: open the item.
         // Lần nhấn thứ hai vào cùng mục trong thời gian bấm đúp của Windows: mở mục.
-        if la_bam_dup(so_ngan, hang, ctrl || shift) {
+        // Folder Options ▸ Single-click to open: the item opens when the button is released without
+        // a drag (`nha_chuot_tren_hang`, called by the window subclass in src/keo_tha.rs); a press with
+        // Ctrl / Shift (or on the check box) only selects.
+        // Folder Options ▸ Bấm một lần để mở: mục mở khi nhả nút mà không kéo (`nha_chuot_tren_hang`,
+        // do subclass cửa sổ ở src/keo_tha.rs gọi); nhấn kèm Ctrl / Shift (hoặc vào ô đánh dấu) chỉ chọn.
+        let mot_lan = crate::tuy_chon::bat(crate::tuy_chon::TuyChon::BamMotLan);
+        CHO_MO.with(|c| c.set((mot_lan && !ctrl && !shift).then_some((so_ngan, hang))));
+        if !mot_lan && la_bam_dup(so_ngan, hang, ctrl || shift) {
             mo_hang(&b, so_ngan, hang);
             return;
         }

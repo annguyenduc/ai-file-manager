@@ -50,6 +50,23 @@ export struct HangTep {
     // Thư mục ở các kiểu biểu tượng: ảnh đầu tiên của nó, vẽ phía trước một thư mục (src/dai_dien.rs).
     hinh_con: image,
     co_hinh_con: bool,
+    // Name color (Folder Options: encrypted or compressed NTFS files in color): 0 normal, 1 compressed, 2 encrypted.
+    // Màu tên (Folder Options: tô màu tệp NTFS nén hoặc mã hoá): 0 thường, 1 nén, 2 mã hoá.
+    mau_ten: int,
+    // The thumbnail carries the small file type icon in its corner (Folder Options: file icon on thumbnails).
+    // Hình thu nhỏ có biểu tượng loại tệp nhỏ ở góc (Folder Options: biểu tượng tệp trên hình thu nhỏ).
+    bt_goc: bool,
+}
+
+// One folder option of the Settings page (src/tuy_chon.rs): id, Settings group, name, note, glyph, value.
+// Một tuỳ chọn thư mục của trang Cài đặt (src/tuy_chon.rs): mã, nhóm Cài đặt, tên, dòng chú, ký tự, giá trị.
+export struct TuyChonGD {
+    ma: int,
+    nhom: int,
+    ten: string,
+    chu_thich: string,
+    ky_hieu: string,
+    bat: bool,
 }
 
 // One Details column (src/xem_gd.rs): 1 date modified, 2 type, 3 size,
@@ -157,6 +174,11 @@ export struct LoiTatGD {
     // 0 nhà, 1 màn hình nền, 2 tải về, 3 tài liệu, 4 ảnh, 5 ổ đĩa, 6 nhạc, 7 video,
     // 8 thư mục, 9 máy này, 10 tệp.
     bieu_tuong: int,
+    // The entry's own Windows icon (what File Explorer draws); empty until it arrives, the glyph
+    // of `bieu_tuong` is drawn meanwhile.
+    // Biểu tượng riêng của Windows cho mục (đúng hình File Explorer vẽ); trống tới khi có, trong
+    // lúc đó vẽ ký tự của `bieu_tuong`.
+    hinh: image,
     // 0 Home, 1 pinned folder (Quick access), 2 drive (indented under This PC),
     // 3 common folder, 4 This PC.
     // 0 Trang chủ, 1 thư mục ghim (Truy cập nhanh), 2 ổ đĩa (thụt dưới Máy này),
@@ -202,8 +224,10 @@ export struct NutCayGD {
     // Vẽ mũi tên mở / đóng (false khi đã biết không có thư mục con).
     co_con: bool,
     dang_tai: bool,
-    // Glyph (KyHieu.theo_so) of a navigation entry; -1: ordinary folder, drawn with `hinh`.
-    // Ký hiệu (KyHieu.theo_so) của một mục điều hướng; -1: thư mục thường, vẽ bằng `hinh`.
+    // Glyph (KyHieu.theo_so) of a navigation entry, drawn only while `hinh` is empty; -1: ordinary
+    // folder. `hinh` is the Windows icon of the row.
+    // Ký hiệu (KyHieu.theo_so) của một mục điều hướng, chỉ vẽ khi `hinh` còn trống; -1: thư mục
+    // thường. `hinh` là biểu tượng Windows của hàng.
     ky_hieu: int,
     hinh: image,
     nhom: int,
@@ -640,6 +664,17 @@ export global GD {
     in property <bool> tc_gan_day: true;
     in property <bool> tc_hay_dung: true;
     in property <bool> tc_office: true;
+    // Folder options (src/tuy_chon.rs): the switch list, a switch flipped (id, value), and the ones the UI binds to.
+    // Tuỳ chọn thư mục (src/tuy_chon.rs): danh sách công tắc, một công tắc vừa gạt (mã, giá trị), và các tuỳ chọn giao diện gắn vào.
+    in property <[TuyChonGD]> tuy_chon;
+    callback doi_tuy_chon(int, bool);
+    in property <bool> tc_thanh_trang_thai: true;
+    in property <bool> tc_goi_y_muc: true;
+    // The pop-up description (third argument) just started for the folder row named so (name, location):
+    // the app measures the folder in the background and adds lines to that tooltip (src/goi_y_muc.rs).
+    // Mô tả khi rê chuột (tham số thứ ba) vừa bắt đầu cho hàng thư mục có tên đó (tên, vị trí):
+    // ứng dụng đo thư mục ở luồng nền rồi thêm dòng vào tooltip đó (src/goi_y_muc.rs).
+    callback do_thu_muc(string, string, string);
     // Opens (or switches to) the Settings tab.
     // Mở (hoặc chuyển tới) tab Cài đặt.
     callback mo_trang_cai_dat();

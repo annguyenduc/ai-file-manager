@@ -2,8 +2,9 @@
 //
 // - Home: a "Quick access" section (folder tiles, small pin on the right of pinned tiles)
 //   then a "Recent" section (rows like the Details list, with a Location column).
-// - This PC: a "Folders" section (six familiar folders) then "Devices and drives" (drive tiles
-//   with a capacity bar and the text "x GB free of y GB").
+// - This PC: "Devices and drives" (drive tiles with the Windows drive icon, a capacity bar and the
+//   text "x GB free of y GB"), then "Network locations" when a network drive is mapped. The known
+//   folders are not repeated here (File Explorer 11 dropped that section).
 //
 // Items of the first section come before items of the second in `hang` (pre-sorted by Rust,
 // `ngan.so_khoi_dau` is the number of first-section items shown). Tiles are laid out in a grid
@@ -12,8 +13,9 @@
 //
 // - Trang chủ: khối "Truy cập nhanh" (ô thư mục, ghim nhỏ bên phải ô đã ghim)
 //   rồi khối "Gần đây" (hàng như danh sách chi tiết, có cột Vị trí).
-// - Máy này: khối "Thư mục" (sáu thư mục quen) rồi "Ổ đĩa và thiết bị" (ô ổ đĩa
-//   có thanh dung lượng và câu "x GB trống / y GB").
+// - Máy này: "Thiết bị và ổ đĩa" (ô ổ đĩa có biểu tượng ổ của Windows, thanh dung lượng và câu
+//   "x GB còn trống trong tổng số y GB"), rồi "Vị trí mạng" khi có ổ mạng đã gán. Các thư mục quen
+//   không lặp lại ở đây (File Explorer 11 đã bỏ khối đó).
 //
 // Mục của khối đầu đứng trước mục của khối sau trong `hang` (Rust xếp sẵn,
 // `ngan.so_khoi_dau` là số mục khối đầu đang hiện). Ô xếp lưới giãn đều theo bề
@@ -28,10 +30,13 @@ import { GD, HangTep, NganGD } from "trang_thai.slint";
 import { DH } from "dieu_huong_tt.slint";
 import { Cot, HangDanhSach } from "hang_tep.slint";
 
-// One tile: a folder (Quick access, Folders) or a drive.
-// Một ô: thư mục (Truy cập nhanh, Thư mục) hoặc ổ đĩa.
+// One tile: a folder (Quick access) or a drive, with its own Windows icon like File Explorer.
+// Một ô: thư mục (Truy cập nhanh) hoặc ổ đĩa, mang đúng biểu tượng của Windows như File Explorer.
 component OAo inherits Rectangle {
     in property <HangTep> du_lieu;
+    // Icon size: drives are drawn larger, like Explorer's drive tiles.
+    // Cỡ biểu tượng: ổ đĩa vẽ to hơn, như ô ổ đĩa của Explorer.
+    in property <length> co_hinh: Token.co_bt_o_ao;
     in property <bool> dang_chon;
     callback bam(bool, bool);
     callback mo();
@@ -66,22 +71,24 @@ component OAo inherits Rectangle {
         padding-left: Token.k3;
         padding-right: Token.k3;
         spacing: Token.k3;
-        // App glyph (familiar folders, drives) or the large Windows icon.
-        // Ký hiệu của ứng dụng (thư mục quen, ổ đĩa) hoặc biểu tượng lớn của Windows.
-        if root.du_lieu.ky_hieu >= 0: BieuTuong {
-            width: Token.co_bt_lon;
-            ky_hieu: KyHieu.theo_so(root.du_lieu.ky_hieu);
-            font-size: Token.co_ky_hieu_o;
-            color: Token.nhan;
-        }
-        if root.du_lieu.ky_hieu < 0: VerticalLayout {
+        // The large Windows icon of the folder or drive (Desktop, Downloads, the system drive… have
+        // their own). The app glyph only stands in while there is no picture at all.
+        // Biểu tượng lớn của Windows cho thư mục hoặc ổ đĩa (Màn hình nền, Tải về, ổ hệ thống… có
+        // biểu tượng riêng). Ký hiệu của ứng dụng chỉ thế chỗ khi chưa có hình nào.
+        if root.du_lieu.hinh.width > 0: VerticalLayout {
             alignment: center;
             Image {
-                width: Token.co_bt_lon;
-                height: Token.co_bt_lon;
+                width: root.co_hinh;
+                height: root.co_hinh;
                 source: root.du_lieu.hinh;
                 image-fit: contain;
             }
+        }
+        if root.du_lieu.hinh.width == 0 && root.du_lieu.ky_hieu >= 0: BieuTuong {
+            width: root.co_hinh;
+            ky_hieu: KyHieu.theo_so(root.du_lieu.ky_hieu);
+            font-size: Token.co_ky_hieu_o;
+            color: Token.nhan;
         }
 
         VerticalLayout {
@@ -239,7 +246,13 @@ export component TrangAo inherits Rectangle {
     property <length> rong_o: (root.rong_khung - 2 * root.le - (root.so_cot - 1) * root.khe_o) / root.so_cot;
     property <int> n_dau: min(root.ngan.so_khoi_dau, root.hang.length);
     property <int> n_sau: root.hang.length - root.n_dau;
+    // Tile height of the first block (Home: folders; This PC: drives) and row / tile height of the second.
+    // Chiều cao ô của khối đầu (Trang chủ: thư mục; Máy này: ổ đĩa) và của hàng / ô khối sau.
+    property <length> cao_o_dau: root.trang_chu ? Token.cao_o_thu_muc : Token.cao_o_dia;
     property <length> cao_o_sau: root.trang_chu ? Cot.buoc_hang : Token.cao_o_dia;
+    // This PC shows "Network locations" only when there is a network drive.
+    // Máy này chỉ hiện "Vị trí mạng" khi có ổ mạng.
+    property <bool> co_khoi_sau: root.trang_chu || root.n_sau > 0;
     // First section: title then tile grid (or the empty text).
     // Khối đầu: tiêu đề rồi lưới ô (hoặc câu trống).
     property <bool> thu_dau: GD.thu_khoi_dau;
@@ -247,10 +260,10 @@ export component TrangAo inherits Rectangle {
     // "Show more" row under Recent when Windows has more recent files.
     // Hàng "Xem thêm" dưới Gần đây khi Windows còn tệp gần đây.
     property <bool> co_xem_them: root.trang_chu && GD.con_gan_day && !root.thu_sau && root.n_sau > 0;
-    property <length> cao_dau: root.thu_dau ? 0px : root.n_dau == 0 ? Token.cao_hang : ceil(root.n_dau / root.so_cot) * (Token.cao_o_thu_muc + root.khe_o);
+    property <length> cao_dau: root.thu_dau ? 0px : root.n_dau == 0 ? Token.cao_hang : ceil(root.n_dau / root.so_cot) * (root.cao_o_dau + root.khe_o);
     property <length> y_tieu_de_sau: Token.cao_tieu_de_khoi + root.cao_dau + Token.k4;
     property <length> y_sau: root.y_tieu_de_sau + Token.cao_tieu_de_khoi;
-    property <length> cao_sau: root.thu_sau ? 0px
+    property <length> cao_sau: root.thu_sau || !root.co_khoi_sau ? 0px
         : root.n_sau == 0 ? Token.cao_hang
         : root.trang_chu ? root.n_sau * Cot.buoc_hang
         : ceil(root.n_sau / root.so_cot) * (Token.cao_o_dia + root.khe_o);
@@ -267,13 +280,13 @@ export component TrangAo inherits Rectangle {
     }
     function y_cua(i: int) -> length {
         if (i < root.n_dau) {
-            return Token.cao_tieu_de_khoi + floor(i / root.so_cot) * (Token.cao_o_thu_muc + root.khe_o);
+            return Token.cao_tieu_de_khoi + floor(i / root.so_cot) * (root.cao_o_dau + root.khe_o);
         }
         let j = i - root.n_dau;
         return root.trang_chu ? root.y_sau + j * Cot.buoc_hang : root.y_sau + floor(j / root.so_cot) * (Token.cao_o_dia + root.khe_o);
     }
     function cao_cua(i: int) -> length {
-        return i < root.n_dau ? Token.cao_o_thu_muc : root.cao_o_sau;
+        return i < root.n_dau ? root.cao_o_dau : root.cao_o_sau;
     }
     // Keyboard selection: scroll so the item is fully in view.
     // Chọn bằng bàn phím: cuộn cho mục nằm trọn trong tầm nhìn.
@@ -318,7 +331,7 @@ export component TrangAo inherits Rectangle {
             x: root.le;
             y: 0;
             width: root.rong_khung - 2 * root.le;
-            text: root.trang_chu ? @tr("Quick access") : @tr("Folders");
+            text: root.trang_chu ? @tr("Quick access") : @tr("Devices and drives");
             so: root.ngan.dang_tai ? -1 : root.n_dau;
             thu: root.thu_dau;
             doi => {
@@ -330,14 +343,14 @@ export component TrangAo inherits Rectangle {
             x: root.le;
             y: Token.cao_tieu_de_khoi;
             width: root.rong_khung - 2 * root.le;
-            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : root.trang_chu ? @tr("No folders in Quick access yet.") : @tr("No common folders found.");
+            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : root.trang_chu ? @tr("No folders in Quick access yet.") : @tr("No drives.");
         }
 
-        TieuDeKhoi {
+        if root.co_khoi_sau: TieuDeKhoi {
             x: root.le;
             y: root.y_tieu_de_sau;
             width: root.rong_khung - 2 * root.le;
-            text: root.trang_chu ? @tr("Recent") : @tr("Devices and drives");
+            text: root.trang_chu ? @tr("Recent") : @tr("Network locations");
             so: root.ngan.dang_tai ? -1 : root.n_sau;
             thu: root.thu_sau;
             lien_ket: root.trang_chu && root.n_sau > 0 ? @tr("Clear history") : "";
@@ -370,11 +383,11 @@ export component TrangAo inherits Rectangle {
                 }
             }
         }
-        if root.n_sau == 0 && !root.thu_sau: CauTrong {
+        if root.n_sau == 0 && !root.thu_sau && root.co_khoi_sau: CauTrong {
             x: root.le;
             y: root.y_sau;
             width: root.rong_khung - 2 * root.le;
-            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : root.trang_chu ? @tr("No recently opened files yet.") : @tr("No drives.");
+            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : @tr("No recently opened files yet.");
         }
 
         for dong[i] in root.hang: Rectangle {
@@ -387,6 +400,7 @@ export component TrangAo inherits Rectangle {
             visible: i < root.n_dau ? !root.thu_dau : !root.thu_sau;
             if i < root.n_dau || !root.trang_chu: OAo {
                 du_lieu: dong;
+                co_hinh: root.trang_chu ? Token.co_bt_o_ao : Token.co_bt_tep_lon;
                 dang_chon: dong.chon;
                 bam(ctrl, shift) => {
                     GD.bam_hang(root.so, i, ctrl, shift);

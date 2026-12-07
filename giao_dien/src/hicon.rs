@@ -170,9 +170,30 @@ pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<Die
     };
     // SAFETY: SHFILEINFOW is all numbers and arrays so zeroing is valid; the string is NUL-terminated.
     // SAFETY: SHFILEINFOW toàn số và mảng nên để 0 là hợp lệ; chuỗi kết thúc bằng 0.
+    // Virtual shell locations ("::{CLSID}": Home, This PC, Recycle Bin, Network, Libraries) have no
+    // file path: Windows is asked by item id list instead.
+    // Vị trí ảo của shell ("::{CLSID}": Trang chủ, Máy này, Thùng rác, Mạng, Thư viện) không có
+    // đường dẫn tệp: hỏi Windows bằng danh sách định danh mục.
+    let la_ao = matches!(&nguon, NguonBieuTuong::Duong(d) if d.as_os_str().to_string_lossy().starts_with("::"));
+    // SAFETY: SHFILEINFOW is all numbers and arrays so zeroing is valid; the string is NUL-terminated;
+    // the id list from ILCreateFromPathW is freed once with ILFree.
+    // SAFETY: SHFILEINFOW toàn số và mảng nên để 0 là hợp lệ; chuỗi kết thúc bằng 0; danh sách định
+    // danh từ ILCreateFromPathW được thả đúng một lần bằng ILFree.
     let chi_so = unsafe {
         let mut thong_tin: SHFILEINFOW = std::mem::zeroed();
-        let ok = SHGetFileInfoW(ten_rong.as_ptr(), thuoc_tinh, &mut thong_tin, std::mem::size_of::<SHFILEINFOW>() as u32, co);
+        let co_thong_tin = std::mem::size_of::<SHFILEINFOW>() as u32;
+        let ok = if la_ao {
+            use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree};
+            let id = ILCreateFromPathW(windows::core::PCWSTR(ten_rong.as_ptr()));
+            if id.is_null() {
+                return None;
+            }
+            let ok = SHGetFileInfoW(id as *const u16, 0, &mut thong_tin, co_thong_tin, co | windows_sys::Win32::UI::Shell::SHGFI_PIDL);
+            ILFree(Some(id));
+            ok
+        } else {
+            SHGetFileInfoW(ten_rong.as_ptr(), thuoc_tinh, &mut thong_tin, co_thong_tin, co)
+        };
         if !thong_tin.hIcon.is_null() {
             DestroyIcon(thong_tin.hIcon);
         }

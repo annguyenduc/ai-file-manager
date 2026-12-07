@@ -120,6 +120,16 @@ pub struct Ngan {
     ms: Option<f64>,
     the_he: u64,
     hien_muc_an: bool,
+    /// Protected operating system files (hidden + system) are shown along with hidden items
+    /// (Folder Options ▸ "Hide protected operating system files" turned off).
+    /// Tệp hệ thống được bảo vệ (ẩn + hệ thống) hiện cùng với mục ẩn
+    /// (Folder Options ▸ đã tắt "Hide protected operating system files").
+    hien_he_thong: bool,
+    /// Search results may match by the file's text instead of its name (Folder Options ▸ Search ▸
+    /// "Always search file names and contents"; the search source does the reading).
+    /// Kết quả tìm có thể khớp nhờ chữ trong tệp thay vì tên (Folder Options ▸ Search ▸
+    /// "Luôn tìm cả tên tệp và nội dung"; nguồn tìm lo việc đọc tệp).
+    tim_noi_dung: bool,
     tim: Option<TimNgan>,
     /// Layout (`xem::kieu`), set by the UI from the directory's view mode.
     /// Bố cục (`xem::kieu`), do giao diện đặt theo kiểu xem của thư mục.
@@ -153,6 +163,8 @@ impl Ngan {
             ms: None,
             the_he: 0,
             hien_muc_an: false,
+            hien_he_thong: false,
+            tim_noi_dung: false,
             tim: None,
             kieu: xem::kieu::CHI_TIET,
             nhom: NhomTheo::Khong,
@@ -312,11 +324,11 @@ impl Ngan {
         self.muc.iter().filter(|m| self.duoc_hien(m)).count()
     }
     /// Hidden entries are shown only with "Hidden items" on; protected system files (hidden +
-    /// system) are always hidden, like File Explorer's default.
-    /// Mục ẩn chỉ hiện khi bật "Mục ẩn"; tệp hệ thống được bảo vệ (ẩn + hệ
-    /// thống) luôn giấu, như mặc định của File Explorer.
+    /// system) stay hidden even then, like File Explorer's default, unless `hien_he_thong`.
+    /// Mục ẩn chỉ hiện khi bật "Mục ẩn"; tệp hệ thống được bảo vệ (ẩn + hệ thống) khi đó
+    /// vẫn giấu, như mặc định của File Explorer, trừ khi `hien_he_thong`.
     fn duoc_hien(&self, m: &MucTep) -> bool {
-        !m.an || (self.hien_muc_an && !m.la_he_thong_an())
+        !m.an || (self.hien_muc_an && (self.hien_he_thong || !m.la_he_thong_an()))
     }
     /// Number of entries after filtering, including those in collapsed groups (status bar).
     /// Số mục sau lọc, kể cả mục trong nhóm đang thu gọn (thanh trạng thái).
@@ -339,6 +351,29 @@ impl Ngan {
         self.hien_muc_an = bat;
         let ten_tro = self.ten_tro();
         self.dung_lai_hien(ten_tro);
+    }
+    pub fn hien_he_thong(&self) -> bool {
+        self.hien_he_thong
+    }
+    /// Show / hide protected operating system files among the hidden items (Folder Options ▸ View).
+    /// Keeps the selection by name.
+    /// Hiện / giấu tệp hệ thống được bảo vệ trong số các mục ẩn (Folder Options ▸ View).
+    /// Giữ vùng chọn theo tên.
+    pub fn dat_hien_he_thong(&mut self, bat: bool) {
+        if self.hien_he_thong == bat {
+            return;
+        }
+        self.hien_he_thong = bat;
+        let ten_tro = self.ten_tro();
+        self.dung_lai_hien(ten_tro);
+    }
+    pub fn tim_noi_dung(&self) -> bool {
+        self.tim_noi_dung
+    }
+    /// Searches started from now on also accept files matched by their text (see the field).
+    /// Các lần tìm từ giờ nhận cả tệp khớp nhờ chữ bên trong (xem trường cùng tên).
+    pub fn dat_tim_noi_dung(&mut self, bat: bool) {
+        self.tim_noi_dung = bat;
     }
     pub fn kieu_xem(&self) -> u8 {
         self.kieu
@@ -758,12 +793,23 @@ impl Ngan {
     /// khỏi vùng chọn các mục không còn hiện (để lệnh tệp không bao giờ đụng
     /// mục người dùng không thấy). Neo theo hàng trỏ.
     fn dung_lai_hien(&mut self, ten_tro: Option<String>) {
-        let tv = crate::truy_van::TruyVan::phan_tich(self.loc.trim());
+        let mut tv = crate::truy_van::TruyVan::phan_tich(self.loc.trim());
+        // Names or contents: the entries of a search were already matched by the source (by name, or
+        // by reading the file), so a file is not dropped here for its name; folders still match by name.
+        // Tên hoặc nội dung: các mục của một lần tìm đã được nguồn tìm so khớp (theo tên, hoặc đọc
+        // tệp), nên ở đây không bỏ tệp vì tên; thư mục vẫn phải khớp theo tên.
+        if self.tim_noi_dung && self.tim.is_some() {
+            tv.tim_ca_noi_dung();
+        }
+        let ca_noi_dung = !tv.thay_ten.is_empty();
         self.hien = self
             .muc
             .iter()
             .enumerate()
-            .filter(|(_, m)| self.duoc_hien(m) && tv.khop(m))
+            .filter(|(_, m)| {
+                self.duoc_hien(m)
+                    && if ca_noi_dung && !m.la_thu_muc { tv.khop_bo_loc(&m.khoa, false, m.kich_thuoc, m.ngay_sua) } else { tv.khop(m) }
+            })
             .map(|(i, _)| i as u32)
             .collect();
         self.chia_nhom();
@@ -1561,7 +1607,15 @@ mod kiem_thu {
         assert_eq!((ngan.so_hien(), ngan.so_tat_ca()), (2, 2));
         assert_eq!(ngan.muc_chon().unwrap().ten, "a.txt");
         assert!(ngan.hang_cua("pagefile.sys").is_none());
+        // Folder Options ▸ "Hide protected operating system files" off: they show with the hidden items.
+        // Folder Options ▸ tắt "Hide protected operating system files": chúng hiện cùng mục ẩn.
+        ngan.dat_hien_he_thong(true);
+        assert_eq!((ngan.so_hien(), ngan.so_tat_ca()), (3, 3));
+        assert!(ngan.hang_cua("pagefile.sys").is_some());
+        assert_eq!(ngan.muc_chon().unwrap().ten, "a.txt");
         ngan.dat_hien_an(false);
+        assert_eq!(ngan.so_hien(), 1, "tắt Mục ẩn thì tệp hệ thống cũng không hiện");
+        ngan.dat_hien_he_thong(false);
         assert_eq!(ngan.so_hien(), 1);
     }
 

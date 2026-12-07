@@ -10,6 +10,33 @@ import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NenChon } from "co_ban.slint";
 import { GD, HangTep, CotGD } from "trang_thai.slint";
 import { DH } from "dieu_huong_tt.slint";
+import { GoiY } from "goi_y.slint";
+
+// Pop-up description of an item (Folder Options ▸ Show pop-up description): a file shows its type, size
+// and date modified, a folder its date created (its size is added by src/goi_y_muc.rs).
+// Mô tả khi rê chuột vào một mục (Folder Options ▸ Hiện mô tả khi rê chuột): tệp ghi loại, dung lượng
+// và ngày sửa, thư mục ghi ngày tạo (dung lượng do src/goi_y_muc.rs thêm vào).
+export global MoTaMuc {
+    public pure function la_thu_muc(d: HangTep) -> bool {
+        return d.kich_thuoc == "" && d.khoi == 0 && d.ky_hieu < 0;
+    }
+    public pure function cua(d: HangTep) -> string {
+        return d.kich_thuoc != "" ? @tr("Type: {}", d.loai) + "\n" + @tr("Size: {}", d.kich_thuoc) + (d.ngay != "" ? "\n" + @tr("Date modified: {}", d.ngay) : "") : d.ngay_tao != "" ? @tr("Date created: {}", d.ngay_tao) : d.loai;
+    }
+    // The pointer entered (`vao`) or left a row at window position (x, y_duoi); `cu` is the text this row showed.
+    // Con trỏ vừa vào (`vao`) hoặc rời một hàng ở vị trí (x, y_duoi) trong cửa sổ; `cu` là câu hàng này đã hiện.
+    public function re(d: HangTep, vao: bool, x: length, y_duoi: length, cu: string) -> string {
+        if (!vao || !GD.tc_goi_y_muc) {
+            GoiY.tat(cu);
+            return "";
+        }
+        GoiY.bat(cua(d), x, y_duoi);
+        if (d.kich_thuoc == "") {
+            GD.do_thu_muc(d.ten, d.vi_tri, cua(d));
+        }
+        return cua(d);
+    }
+}
 
 // Widths of the secondary columns.
 // Bề rộng các cột phụ.
@@ -152,6 +179,7 @@ export component HangDanhSach inherits Rectangle {
         vung := TouchArea {
             pointer-event(su_kien) => {
                 if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                    GoiY.tat(self.mo_ta);
                     root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
                 }
                 if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
@@ -165,6 +193,10 @@ export component HangDanhSach inherits Rectangle {
             }
             double-clicked => {
                 root.mo();
+            }
+            property <string> mo_ta;
+            changed has-hover => {
+                self.mo_ta = MoTaMuc.re(root.du_lieu, self.has-hover, root.absolute-position.x + self.mouse-x, root.absolute-position.y + root.height, self.mo_ta);
             }
         }
 
@@ -196,7 +228,7 @@ export component HangDanhSach inherits Rectangle {
                 horizontal-stretch: 1;
                 min-width: Token.rong_cot_ten_min - Token.co_bt_tep - Cot.cach;
                 font-size: Token.co_than;
-                color: Token.chu;
+                color: Token.mau_ten(root.du_lieu.mau_ten);
                 vertical-alignment: center;
                 overflow: elide;
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
@@ -223,6 +255,40 @@ export component HangDanhSach inherits Rectangle {
                 overflow: elide;
             }
         }
+    }
+}
+
+// Thumbnail drawn inside `co` × `co`, with the file type icon in the bottom-right corner of the picture
+// when `co_goc` (Folder Options ▸ Display file icon on thumbnails).
+// Hình thu nhỏ vẽ trong ô `co` × `co`, có biểu tượng loại tệp ở góc dưới phải của hình
+// khi `co_goc` (Folder Options ▸ Hiện biểu tượng tệp trên hình thu nhỏ).
+export component HinhNho inherits Rectangle {
+    in property <length> co;
+    in property <image> hinh;
+    in property <bool> co_goc;
+    in property <image> goc;
+    width: root.co;
+    height: root.co;
+    // Size the picture really takes inside the box (image-fit: contain).
+    // Cỡ thật của hình trong ô (image-fit: contain).
+    property <float> ti_le: root.hinh.height > 0 ? root.hinh.width / root.hinh.height : 1;
+    property <length> rong_ve: root.ti_le >= 1 ? root.co : root.co * root.ti_le;
+    property <length> cao_ve: root.ti_le >= 1 ? root.co / root.ti_le : root.co;
+    property <length> co_goc_ve: clamp(root.co / 3, Token.co_bt_tep, Token.co_bt_tep_lon);
+    Image {
+        width: root.co;
+        height: root.co;
+        source: root.hinh;
+        image-fit: contain;
+    }
+
+    if root.co_goc: Image {
+        x: (root.co + root.rong_ve) / 2 - self.width + Token.khe;
+        y: (root.co + root.cao_ve) / 2 - self.height + Token.khe;
+        width: root.co_goc_ve;
+        height: root.co_goc_ve;
+        source: root.goc;
+        image-fit: contain;
     }
 }
 
@@ -316,7 +382,8 @@ export component OLuoi inherits Rectangle {
     vung := TouchArea {
         pointer-event(su_kien) => {
             if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
-                root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
+                GoiY.tat(self.mo_ta);
+                    root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
             }
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 root.bam_phai();
@@ -330,6 +397,10 @@ export component OLuoi inherits Rectangle {
         double-clicked => {
             root.mo();
         }
+        property <string> mo_ta;
+        changed has-hover => {
+            self.mo_ta = MoTaMuc.re(root.du_lieu, self.has-hover, root.absolute-position.x + self.mouse-x, root.absolute-position.y + root.height, self.mo_ta);
+        }
     }
 
     VerticalLayout {
@@ -338,11 +409,11 @@ export component OLuoi inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             height: root.co_hinh;
-            if root.du_lieu.co_hinh: Image {
-                width: root.co_hinh;
-                height: root.co_hinh;
-                source: root.du_lieu.hinh;
-                image-fit: contain;
+            if root.du_lieu.co_hinh: HinhNho {
+                co: root.co_hinh;
+                hinh: root.du_lieu.hinh;
+                co_goc: root.du_lieu.bt_goc;
+                goc: root.du_lieu.hinh_con;
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
             if root.du_lieu.co_hinh_con: ThuMucCoAnh {
@@ -376,7 +447,7 @@ export component OLuoi inherits Rectangle {
                 height: min(parent.height, Token.cao_hai_dong_nhan);
                 text: root.du_lieu.ten;
                 font-size: Token.co_nhan;
-                color: Token.chu;
+                color: Token.mau_ten(root.du_lieu.mau_ten);
                 horizontal-alignment: center;
                 vertical-alignment: top;
                 wrap: word-wrap;

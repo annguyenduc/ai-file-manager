@@ -121,10 +121,21 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
         // Phân tích câu một lần (bộ lọc ext:, kind:, size:, date:...). Chỉ mục chỉ
         // tìm theo từ trong tên: đưa nó các từ (hay ".đuôi"), rồi lọc lại kết quả
         // bằng thông tin đọc trên đĩa. Không có từ nào thì chỉ duyệt thẳng được.
-        let tv = Arc::new(loi::TruyVan::phan_tich(&tim.truy_van));
-        // `content:` needs every file read: the name indexes cannot help, walk directly.
-        // `content:` phải đọc từng tệp: chỉ mục theo tên không giúp được, duyệt thẳng.
-        let cau_ten = if tv.noi_dung.is_empty() { tv.cau_ten() } else { None };
+        // Folder Options ▸ Search: names or contents, no index, system directories.
+        // Folder Options ▸ Search: tên hoặc nội dung, không dùng chỉ mục, thư mục hệ thống.
+        use crate::tuy_chon::{bat, TuyChon};
+        let mut tv = loi::TruyVan::phan_tich(&tim.truy_van);
+        if bat(TuyChon::TimNoiDung) {
+            tv.tim_ca_noi_dung();
+        }
+        let tv = Arc::new(tv);
+        let bo_thu_muc_he_thong = !bat(TuyChon::TimHeThong);
+        // `content:` (or names-or-contents) needs every file read: the name indexes cannot help, walk
+        // directly. The same when the user turned the index off for folder searches.
+        // `content:` (hay tên-hoặc-nội-dung) phải đọc từng tệp: chỉ mục theo tên không giúp được, duyệt
+        // thẳng. Cũng vậy khi người dùng đã tắt chỉ mục cho việc tìm trong thư mục.
+        let dung_chi_muc = tv.noi_dung.is_empty() && tv.thay_ten.is_empty() && !bat(TuyChon::TimKhongChiMuc);
+        let cau_ten = tv.cau_ten();
         let loc = tv.can_loc_them().then(|| tv.clone());
         // With extra filters, ask the index for more (most may be filtered out).
         // Có lọc thêm thì xin chỉ mục nhiều hơn (phần lớn có thể bị lọc bỏ).
@@ -138,6 +149,7 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
                 bo_cap_dau: tim.bo_cap_dau,
                 gioi_han: GIOI_HAN_KET_QUA,
                 loc: Some(tv.clone()),
+                bo_thu_muc_he_thong,
                 ..Default::default()
             };
             let mut truoc = 0usize;
@@ -166,7 +178,7 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
             return;
         }
         let trong_c = thu_muc.to_str().is_some_and(|s| s.len() >= 2 && s[..2].eq_ignore_ascii_case("C:"));
-        if let Some(cau) = &cau_ten {
+        if let Some(cau) = cau_ten.as_ref().filter(|_| dung_chi_muc) {
             // 1. Fast index.
             // 1. Chỉ mục nhanh.
             if trong_c {
@@ -195,6 +207,7 @@ fn chay_voi(yc: YeuCauLietKe, chi_muc: Option<Arc<tim::ChiMuc>>, hau_to: Option<
             bo_cap_dau: tim.bo_cap_dau,
             gioi_han: GIOI_HAN_KET_QUA,
             loc: Some(tv.clone()),
+            bo_thu_muc_he_thong,
             ..Default::default()
         };
         tim::tim_thu_muc::tim_trong_thu_muc(&thu_muc, cau_ten.as_deref().unwrap_or(""), &tc, &co, |dot| {

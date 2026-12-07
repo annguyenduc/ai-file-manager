@@ -415,12 +415,40 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             let ngan = gd.get_ngan_hoat_dong();
             gd.invoke_bam_hang(ngan, so.first().copied().unwrap_or(0), so.get(1) == Some(&1), so.get(2) == Some(&1));
         }
+        // The left button is released over the row just pressed with "bam-hang" (what the window
+        // subclass reports with a real mouse; Folder Options ▸ Single-click to open).
+        // Nút trái được nhả trên hàng vừa nhấn bằng "bam-hang" (điều subclass cửa sổ báo khi dùng
+        // chuột thật; Folder Options ▸ Bấm một lần để mở).
+        "nha-hang" => {
+            if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
+                crate::noi_day::nha_chuot_tren_hang(&bo, true);
+            }
+        }
         "chon-het" => gd.invoke_chon_het(),
         // Settings: "cai-dat:chat_lieu=2", "cai-dat:mat_do=2"... (like clicking in the Settings panel).
         // Cài đặt: "cai-dat:chat_lieu=2", "cai-dat:mat_do=2"... (như bấm trong bảng Cài đặt).
         "cai-dat" => {
             let (khoa, v) = gia_tri.split_once('=').unwrap_or((gia_tri, "0"));
             gd.invoke_doi_cai_dat(khoa.trim().into(), v.trim().parse().unwrap_or(0));
+        }
+        // Folder options: "tuy-chon:bam_mot_lan=co" (like flipping the switch on the Settings page).
+        // Tuỳ chọn thư mục: "tuy-chon:bam_mot_lan=co" (như gạt công tắc ở trang Cài đặt).
+        "tuy-chon" => {
+            let (khoa, v) = gia_tri.split_once('=').unwrap_or((gia_tri, "co"));
+            let ok = crate::tuy_chon::doi_theo_khoa(ui, khoa.trim(), v.trim() == "co");
+            println!("[tuy_chon] {}={} ok={}", khoa.trim(), v.trim(), u8::from(ok));
+        }
+        // Agent CLI cards: "cli-thieu:0" shows Claude Code as not installed (1: Antigravity CLI);
+        // "lenh-cli:cai,0" presses a card button (in unattended mode the command is only printed).
+        // Thẻ CLI của Agent: "cli-thieu:0" coi Claude Code là chưa cài (1: Antigravity CLI);
+        // "lenh-cli:cai,0" bấm một nút của thẻ (ở chế độ tự chạy lệnh chỉ được in ra).
+        "cli-thieu" => crate::cai_cli::gia_thieu(so.max(0) as usize),
+        // "thu-terminal:<PowerShell>": opens the cards' PowerShell window for real (hidden desktop only).
+        // "thu-terminal:<PowerShell>": mở thật cửa sổ PowerShell của các thẻ (chỉ trên màn hình ẩn).
+        "thu-terminal" => println!("[thu_terminal] {:?}", crate::cai_cli::thu_terminal(gia_tri)),
+        "lenh-cli" => {
+            let (viec, cli) = gia_tri.split_once(',').unwrap_or((gia_tri, "0"));
+            ui.global::<crate::AG>().invoke_lenh_cli(viec.trim().into(), cli.trim().parse().unwrap_or(0));
         }
         "bang-cai-dat" => gd.set_hien_cai_dat(!gd.get_hien_cai_dat()),
         // Settings page: open it, select a group, type into its search box.

@@ -13,7 +13,8 @@ import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NenChon } from "co_ban.slint";
 import { GD, HangTep, CotChonGD } from "trang_thai.slint";
-import { ODanhDau, ODoiTen, ThuMucCoAnh } from "hang_tep.slint";
+import { ODanhDau, ODoiTen, ThuMucCoAnh, HinhNho, MoTaMuc } from "hang_tep.slint";
+import { GoiY } from "goi_y.slint";
 import { DH } from "dieu_huong_tt.slint";
 
 // Header of one group: arrow (expand / collapse), name, item count, line to the end of the row.
@@ -99,6 +100,7 @@ component NenO inherits Rectangle {
     vung := TouchArea {
         pointer-event(su_kien) => {
             if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
+                GoiY.tat(self.mo_ta);
                 root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
             }
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
@@ -110,6 +112,10 @@ component NenO inherits Rectangle {
         }
         double-clicked => {
             root.mo();
+        }
+        property <string> mo_ta;
+        changed has-hover => {
+            self.mo_ta = MoTaMuc.re(root.du_lieu, self.has-hover, root.absolute-position.x + self.mouse-x, root.absolute-position.y + root.height, self.mo_ta);
         }
     }
 
@@ -130,11 +136,11 @@ export component OVua inherits NenO {
         HorizontalLayout {
             alignment: center;
             height: Token.co_bt_tep_lon;
-            if !root.du_lieu.co_hinh_con: Image {
-                width: Token.co_bt_tep_lon;
-                height: Token.co_bt_tep_lon;
-                source: root.du_lieu.hinh;
-                image-fit: contain;
+            if !root.du_lieu.co_hinh_con: HinhNho {
+                co: Token.co_bt_tep_lon;
+                hinh: root.du_lieu.hinh;
+                co_goc: root.du_lieu.bt_goc;
+                goc: root.du_lieu.hinh_con;
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
             // Folder with its first picture (src/dai_dien.rs).
@@ -149,7 +155,7 @@ export component OVua inherits NenO {
         if !root.dang_doi_ten: Text {
             text: root.du_lieu.ten;
             font-size: Token.co_nhan;
-            color: Token.chu;
+            color: Token.mau_ten(root.du_lieu.mau_ten);
             horizontal-alignment: center;
             wrap: word-wrap;
             overflow: elide;
@@ -210,7 +216,7 @@ export component ONho inherits NenO {
             text: root.du_lieu.ten;
             horizontal-stretch: 1;
             font-size: Token.co_than;
-            color: Token.chu;
+            color: Token.mau_ten(root.du_lieu.mau_ten);
             vertical-alignment: center;
             overflow: elide;
             opacity: root.du_lieu.an ? Token.mo_an : 1;
@@ -261,7 +267,7 @@ export component OTile inherits NenO {
             if !root.dang_doi_ten: Text {
                 text: root.du_lieu.ten;
                 font-size: Token.co_than;
-                color: Token.chu;
+                color: Token.mau_ten(root.du_lieu.mau_ten);
                 overflow: elide;
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
@@ -322,11 +328,11 @@ export component ONoiDung inherits NenO {
                 alignment: center;
                 HorizontalLayout {
                     alignment: center;
-                    Image {
-                        width: root.du_lieu.co_hinh ? Token.co_hinh_noi_dung : Token.co_bt_tep_lon;
-                        height: root.du_lieu.co_hinh ? Token.co_hinh_noi_dung : Token.co_bt_tep_lon;
-                        source: root.du_lieu.hinh;
-                        image-fit: contain;
+                    HinhNho {
+                        co: root.du_lieu.co_hinh ? Token.co_hinh_noi_dung : Token.co_bt_tep_lon;
+                        hinh: root.du_lieu.hinh;
+                        co_goc: root.du_lieu.bt_goc;
+                        goc: root.du_lieu.hinh_con;
                         opacity: root.du_lieu.an ? Token.mo_an : 1;
                     }
                 }
@@ -340,7 +346,7 @@ export component ONoiDung inherits NenO {
             if !root.dang_doi_ten: Text {
                 text: root.du_lieu.ten;
                 font-size: Token.co_than;
-                color: Token.chu;
+                color: Token.mau_ten(root.du_lieu.mau_ten);
                 overflow: elide;
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }

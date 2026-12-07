@@ -177,6 +177,16 @@ fn duong_muc(thu_muc: &Path, m: &loi::MucTep) -> Option<PathBuf> {
 /// biết tên và vị trí hiện ra, nên tìm mục đó ở ngăn hoạt động rồi ngăn kia.
 /// Chỉ thư mục (và ổ đĩa) mới mở tab nền.
 fn mo_muc_tab_nen(bo: &BoDieuKhien, ten: &str, vi_tri: &str) {
+    if let Some(d) = thu_muc_cua_hang(bo, ten, vi_tri) {
+        mo_tab_nen(bo, d);
+    }
+}
+
+/// Path of the folder shown as the row named `ten` (location `vi_tri` for search results) in the
+/// visible panes; `None` when the row is a file or is not found.
+/// Đường dẫn của thư mục đang hiện thành hàng tên `ten` (vị trí `vi_tri` với kết quả tìm) ở các ngăn
+/// đang hiện; `None` khi hàng là tệp hoặc không tìm thấy.
+pub fn thu_muc_cua_hang(bo: &BoDieuKhien, ten: &str, vi_tri: &str) -> Option<PathBuf> {
     let tim_thay = {
         let t = bo.trang_thai.borrow();
         let tab = t.tab_hien();
@@ -195,15 +205,12 @@ fn mo_muc_tab_nen(bo: &BoDieuKhien, ten: &str, vi_tri: &str) {
             })
         })
     };
-    let duong = match tim_thay {
+    match tim_thay {
         Some(d) => d,
         // Whole-PC search results: the row carries its parent folder.
         // Kết quả tìm cả máy: hàng có thư mục chứa.
         None if !vi_tri.is_empty() => Some(Path::new(vi_tri).join(ten)).filter(|d| d.is_dir()),
         None => None,
-    };
-    if let Some(d) = duong {
-        mo_tab_nen(bo, d);
     }
 }
 

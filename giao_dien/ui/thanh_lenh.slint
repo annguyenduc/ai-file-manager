@@ -697,6 +697,25 @@ export component ThanhLenh inherits HorizontalLayout {
                         }
                     }
                 }
+
+                Rectangle {
+                    height: Token.k2;
+                    Rectangle {
+                        height: Token.net;
+                        background: Token.vien;
+                    }
+                }
+
+                // Like "Options" at the end of File Explorer's "…" menu: the folder options.
+                // Như "Options" ở cuối bảng "…" của File Explorer: các tuỳ chọn thư mục.
+                MucBat {
+                    ky_hieu: KyHieu.cai_dat;
+                    chu: @tr("Options");
+                    bam => {
+                        GD.nhom_cai_dat = 2;
+                        GD.mo_trang_cai_dat();
+                    }
+                }
             }
         }
     }

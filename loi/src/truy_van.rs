@@ -589,9 +589,28 @@ pub struct TruyVan {
     /// `content:` đã gập: chữ trong tệp chứa đủ từng giá trị (cuộc tìm đọc trên đĩa,
     /// `tim::noi_dung`; `khop` không xét). Thư mục không bao giờ khớp.
     pub noi_dung: Vec<String>,
+    /// "Always search file names and contents" (Folder Options ▸ Search): the plain words and
+    /// phrases, which a file may also match by having them all in its text instead of its name.
+    /// Empty: names only. Filled by [`TruyVan::tim_ca_noi_dung`]; `khop` does not check it.
+    /// "Luôn tìm cả tên tệp và nội dung" (Folder Options ▸ Search): các từ thường và cụm, mà một
+    /// tệp cũng khớp khi có đủ chúng trong chữ của tệp thay vì trong tên. Trống: chỉ xét tên.
+    /// Do [`TruyVan::tim_ca_noi_dung`] điền; `khop` không xét.
+    pub thay_ten: Vec<String>,
 }
 
 impl TruyVan {
+    /// Turns on "names or contents": a file whose name does not match still matches when its text
+    /// has every plain word and phrase. Does nothing when the query names no word, or already
+    /// uses `name:` / `content:` (the user said where to look).
+    /// Bật "tên hoặc nội dung": tệp có tên không khớp vẫn khớp khi chữ của tệp có đủ mọi từ và
+    /// cụm. Không làm gì khi câu tìm không có từ nào, hoặc đã dùng `name:` / `content:` (người
+    /// dùng đã nói rõ tìm ở đâu).
+    pub fn tim_ca_noi_dung(&mut self) {
+        if self.ten.is_empty() && self.noi_dung.is_empty() {
+            self.thay_ten = self.tu.iter().chain(self.cum.iter()).cloned().collect();
+        }
+    }
+
     /// Parse using the machine's calendar right now.
     /// Phân tích theo lịch của máy lúc này.
     pub fn phan_tich(cau: &str) -> TruyVan {
@@ -725,12 +744,18 @@ impl TruyVan {
     /// Match an entry from raw data: folded name, is directory, size, modified date (unix seconds).
     /// So một mục bằng dữ liệu thô: tên đã gập, là thư mục, cỡ, ngày sửa (giây unix).
     pub fn khop_tho(&self, khoa: &str, la_thu_muc: bool, kich_thuoc: u64, ngay_sua: Option<i64>) -> bool {
-        if !self.tu.iter().all(|t| khoa.contains(t.as_str())) {
-            return false;
-        }
-        if !self.cum.iter().chain(self.ten.iter()).all(|t| khoa.contains(t.as_str())) {
-            return false;
-        }
+        self.khop_ten(khoa) && self.khop_bo_loc(khoa, la_thu_muc, kich_thuoc, ngay_sua)
+    }
+
+    /// The name part of [`TruyVan::khop_tho`]: every word, phrase and `name:` value is in the name.
+    /// Phần tên của [`TruyVan::khop_tho`]: mọi từ, cụm và giá trị `name:` đều có trong tên.
+    pub fn khop_ten(&self, khoa: &str) -> bool {
+        self.tu.iter().chain(self.cum.iter()).chain(self.ten.iter()).all(|t| khoa.contains(t.as_str()))
+    }
+
+    /// Everything of [`TruyVan::khop_tho`] except the name: extension, kind, size, date.
+    /// Mọi điều kiện của [`TruyVan::khop_tho`] trừ phần tên: đuôi, loại, cỡ, ngày.
+    pub fn khop_bo_loc(&self, khoa: &str, la_thu_muc: bool, kich_thuoc: u64, ngay_sua: Option<i64>) -> bool {
         if !self.noi_dung.is_empty() && la_thu_muc {
             return false;
         }
@@ -849,6 +874,18 @@ mod kiem_thu {
         assert!(!q.khop(&muc("Biên bản.docx", false, 1, None)));
         assert_eq!(TruyVan::phan_tich("Báo cáo"), TruyVan { tu: vec!["bao".into(), "cao".into()], ..Default::default() });
         assert!(TruyVan::phan_tich("   ").rong());
+        // "Names or contents": plain words and phrases; `name:` or `content:` turn it off.
+        // "Tên hoặc nội dung": từ thường và cụm; có `name:` hay `content:` thì không bật.
+        let mut ca = TruyVan::phan_tich("Hợp \"đồng thuê\" ext:docx");
+        ca.tim_ca_noi_dung();
+        assert_eq!(ca.thay_ten, ["hop", "dong thue"]);
+        assert!(!ca.khop_ten("bien ban.docx") && ca.khop_bo_loc("bien ban.docx", false, 1, None));
+        assert!(!ca.khop_bo_loc("bien ban.pdf", false, 1, None));
+        for cau in ["name:hop", "hop content:coc", "ext:docx"] {
+            let mut k = TruyVan::phan_tich(cau);
+            k.tim_ca_noi_dung();
+            assert!(k.thay_ten.is_empty(), "{cau}");
+        }
         // content: (and noidung:) is kept folded; a folder never matches it.
         // content: (và noidung:) giữ dạng đã gập; thư mục không bao giờ khớp.
         let nd = TruyVan::phan_tich("content:\"Hợp đồng\" noidung:Cọc");

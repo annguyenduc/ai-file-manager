@@ -262,7 +262,7 @@ export component BangCaiDat inherits Rectangle {
                 ten: @tr("Agent panel CLI");
                 muc: ["Claude Code", "Antigravity", @tr("Off")];
                 chon: AG.chon;
-                chu_thich: AG.chon == 0 && !AG.co_claude ? @tr("The claude command wasn't found on this PC. Install it and sign in separately.") : AG.chon == 1 && !AG.co_agy ? @tr("The agy command wasn't found on this PC. Install it and sign in separately.") : AG.chon == 2 ? @tr("The Agent panel doesn't run any CLI.") : @tr("The Agent panel runs this CLI in the open folder. Install it and sign in separately.");
+                chu_thich: AG.chon == 0 && !AG.co_claude ? @tr("Claude Code isn't installed on this PC yet. Install it and sign in from All settings › Agent.") : AG.chon == 1 && !AG.co_agy ? @tr("Antigravity CLI isn't installed on this PC yet. Install it and sign in from All settings › Agent.") : AG.chon == 2 ? @tr("The Agent panel doesn't run any CLI.") : @tr("The Agent panel runs this CLI in the open folder, with the account you signed in to it.");
                 doi(i) => {
                     GD.doi_cai_dat("agent_lon", i);
                 }

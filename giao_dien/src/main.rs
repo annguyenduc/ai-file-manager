@@ -20,6 +20,7 @@
 mod agent_gd;
 mod bang_tam;
 mod bieu_tuong_tep;
+mod cai_cli;
 mod cai_dat;
 mod cay_thu_muc;
 mod chi_tiet;
@@ -34,6 +35,7 @@ mod dieu_khien;
 mod do_luong;
 mod du_lieu;
 mod dung_luong;
+mod goi_y_muc;
 mod hicon;
 mod he_thong_mau;
 mod hinh_xem;
@@ -63,6 +65,7 @@ mod tim_thu_muc;
 mod trang_ao;
 mod theo_doi;
 mod tu_do;
+mod tuy_chon;
 mod xem_gd;
 
 slint::include_modules!();
@@ -183,12 +186,14 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     cai_dat::ap_ngon_ngu(cai_dat.ngon_ngu);
     he_thong_mau::chon_phong(&ui);
     cai_dat::ap_dung_dau(&ui, &cai_dat);
+    tuy_chon::khoi_dau(&ui);
     let nhan = he_thong_mau::ap_dung(&ui, cai_dat.nhan_ehd);
     he_thong_mau::ap_dung_tiep_can(&ui);
     if tu_dong {
         println!("mau_nhan={} goc={} sang={} toi={}", nhan.nguon, he_thong_mau::hex(nhan.goc), he_thong_mau::hex(nhan.sang), he_thong_mau::hex(nhan.toi));
     }
     cai_dat::noi(&ui);
+    tuy_chon::noi(&ui);
     cua_so_khung::noi(&ui);
     if let Some((rong, cao)) = tham_so.kich_thuoc {
         ui.window().set_size(slint::LogicalSize::new(rong, cao));
@@ -239,6 +244,7 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     // Tabs (Ctrl+Tab, Ctrl+number, drag, middle-click), address bar, search filter, shortcuts (F1).
     // Tab (Ctrl+Tab, Ctrl+số, kéo, chuột giữa), ô địa chỉ, bộ lọc tìm, phím tắt (F1).
     dieu_huong::noi(&ui, &bo);
+    goi_y_muc::noi(&ui, &bo);
     keo_tab::noi(&ui, &bo);
     xem_gd::noi(&ui, &bo);
     // Right-click (Windows context menu), Shift+F10, Menu key.
@@ -247,6 +253,7 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     quy_tac_gd::khoi_tao(&ui);
     // Large agent: only locates the program (runs nothing); the session opens when the user needs it.
     // Agent lớn: chỉ tìm chương trình (không chạy gì); phiên mở khi người dùng cần.
+    cai_cli::noi(&ui);
     agent_gd::khoi_tao(
         &ui,
         &cai_dat,

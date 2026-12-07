@@ -10,7 +10,7 @@
 import { Palette } from "std-widgets.slint";
 import { Token } from "token.slint";
 import { GoiY, LopGoiY } from "goi_y.slint";
-import { GD, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD } from "trang_thai.slint";
+import { GD, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD, TuyChonGD } from "trang_thai.slint";
 import { ThanhTieuDe } from "thanh_tieu_de.slint";
 import { HangDieuHuong } from "hang_dieu_huong.slint";
 import { ThanhLenh } from "thanh_lenh.slint";
@@ -26,8 +26,9 @@ import { DH } from "dieu_huong_tt.slint";
 import { LopDieuHuong } from "lop_dieu_huong.slint";
 import { MenuChuotPhai } from "menu_chuot_phai.slint";
 
-export { GD, Token, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD }
+export { GD, Token, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD, TuyChonGD }
 export { AG } from "agent_tt.slint";
+export { GoiY }
 export { DH, MucDs, PhimTatGD } from "dieu_huong_tt.slint";
 
 
@@ -466,7 +467,9 @@ export component CuaSo inherits Window {
                 }
             }
 
-            ThanhTrangThai { }
+            // Folder Options ▸ Show status bar.
+            // Folder Options ▸ Hiện thanh trạng thái.
+            if GD.tc_thanh_trang_thai: ThanhTrangThai { }
         }
 
         if GD.thong_bao != "": ThongBao {

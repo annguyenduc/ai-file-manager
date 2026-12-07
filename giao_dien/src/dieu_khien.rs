@@ -228,6 +228,18 @@ fn so_ao(ao: Option<ViTriAo>) -> i32 {
     }
 }
 
+/// Tab title: the folder name, or its full path with Folder Options ▸ "Display the full path in
+/// the title bar" (virtual pages and libraries keep their names).
+/// Tên tab: tên thư mục, hoặc cả đường dẫn khi bật Folder Options ▸ "Hiện đường dẫn đầy đủ"
+/// (trang ảo và thư viện vẫn giữ tên).
+fn tieu_de_tab(tab: &loi::tab::Tab) -> String {
+    let ngan = &tab.ngan[0];
+    if crate::tuy_chon::bat(crate::tuy_chon::TuyChon::DuongDanDayDu) && ngan.vi_tri_ao().is_none() && !loi::vi_tri_ao::la_thu_vien(ngan.duong_dan()) {
+        return ngan.duong_dan().to_string_lossy().into_owned();
+    }
+    tab.tieu_de()
+}
+
 fn ngan_gd(ngan: &Ngan, so_cot: usize) -> NganGD {
     let (chon_dong, nhom_truoc) = match ngan.chon() {
         Some(h) if !ngan.cac_nhom().is_empty() => ngan.dong_cua_hang(h, so_cot).map_or((-1, 0), |(d, n)| (d as i32, n as i32)),
@@ -274,11 +286,16 @@ fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
     // Quick access group (pinned, known folders, Recycle Bin) in the order the user dragged.
     // Cụm Truy cập nhanh (đã ghim, thư mục quen, Thùng rác) theo thứ tự người dùng đã kéo.
     let nhanh = he_thong::xep_loi_tat(ghim.iter().cloned().chain(quen).collect(), &crate::cai_dat::thu_tu_loi_tat());
+    // Folder Options ▸ Navigation pane ▸ Show This PC (with its drives) / Show Network.
+    // Folder Options ▸ Ngăn điều hướng ▸ Hiện Máy này (kèm các ổ đĩa) / Hiện Mạng.
+    use crate::tuy_chon::{bat, TuyChon};
+    let (hien_may_nay, hien_mang) = (bat(TuyChon::HienMayNay), bat(TuyChon::HienMang));
+    let o_dia = if hien_may_nay { he_thong::o_dia(doc_nhan) } else { Vec::new() };
     dau.into_iter()
         .chain(nhanh)
-        .chain(may_nay)
-        .chain(he_thong::o_dia(doc_nhan))
-        .chain(he_thong::loi_tat_cuoi(crate::cai_dat::hien_thu_vien()))
+        .chain(may_nay.into_iter().filter(|_| hien_may_nay))
+        .chain(o_dia)
+        .chain(he_thong::loi_tat_cuoi(crate::cai_dat::hien_thu_vien()).into_iter().filter(|l| hien_mang || l.bieu_tuong != he_thong::BieuTuongLoiTat::Mang))
         .map(|l| {
             let (da_dung, mo_ta) = match l.bieu_tuong {
                 he_thong::BieuTuongLoiTat::ODia => dung_luong::cua_o(&l.duong_dan).unwrap_or((-1.0, String::new())),
@@ -288,6 +305,7 @@ fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
                 ten: l.ten.into(),
                 duong_dan: chuoi(&l.duong_dan),
                 bieu_tuong: l.bieu_tuong as i32,
+                hinh: bieu_tuong_tep::rieng_cua(&l.duong_dan).unwrap_or_default(),
                 nhom: l.nhom as i32,
                 da_dung,
                 mo_ta: mo_ta.into(),
@@ -331,6 +349,9 @@ impl BoDieuKhien {
             if let Some(bo) = yeu.upgrade() {
                 bo.dat_lai_hang();
                 bo.dong_bo();
+            }
+            if let Some(bo) = yeu.upgrade() {
+                bo.gan_hinh_loi_tat();
             }
             crate::cay_thu_muc::khi_co_bieu_tuong();
         });
@@ -500,6 +521,18 @@ impl BoDieuKhien {
     pub fn dung_lai_loi_tat(&self) {
         let ds = dung_loi_tat(&self.ghim.borrow(), self.cho_mo_tep);
         self.dat_loi_tat(ds);
+    }
+
+    /// New icons arrived: gives the navigation entries still drawn with a glyph their Windows icon.
+    /// Có biểu tượng mới: gắn biểu tượng Windows cho các mục điều hướng còn đang vẽ bằng ký tự.
+    fn gan_hinh_loi_tat(&self) {
+        for i in 0..self.loi_tat_gd.row_count() {
+            let Some(mut l) = self.loi_tat_gd.row_data(i).filter(|l| l.hinh.size().width == 0) else { continue };
+            if let Some(h) = bieu_tuong_tep::rieng_cua(Path::new(l.duong_dan.as_str())) {
+                l.hinh = h;
+                self.loi_tat_gd.set_row_data(i, l);
+            }
+        }
     }
 
     /// Sets the navigation entries (flat list) and the roots of the folder tree, only on change.
@@ -784,7 +817,7 @@ impl BoDieuKhien {
         let gd = ui.global::<GD>();
         let trang_thai = self.trang_thai.borrow();
 
-        dat_neu_khac(&self.tab_gd, trang_thai.cac_tab().iter().map(|t| TabGD { tieu_de: t.tieu_de().into(), ao: so_ao(t.ngan_hd().vi_tri_ao()) }).collect());
+        dat_neu_khac(&self.tab_gd, trang_thai.cac_tab().iter().map(|t| TabGD { tieu_de: tieu_de_tab(t).into(), ao: so_ao(t.ngan_hd().vi_tri_ao()) }).collect());
         gd.set_tab_hien(trang_thai.vi_tri_tab() as i32);
 
         let tab = trang_thai.tab_hien();

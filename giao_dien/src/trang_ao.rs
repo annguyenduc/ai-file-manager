@@ -441,8 +441,8 @@ fn muc_ao(ten: String, la_thu_muc: bool, duong: PathBuf, vi_tri: String, khoi: u
     m
 }
 
-/// "120 GB free of 476 GB" (small numbers get one decimal, comma separator).
-/// "120 GB trống / 476 GB" (số nhỏ có một chữ số lẻ, dấu phẩy).
+/// "120 GB free of 476 GB", the wording of File Explorer's drive tiles (small numbers get one decimal).
+/// "120 GB còn trống trong tổng số 476 GB", đúng câu ở ô ổ đĩa của File Explorer (số nhỏ có một chữ số lẻ).
 pub fn cau_dung_luong(trong: u64, tong: u64) -> String {
     let vi = loi::ngon_ngu::la_tieng_viet();
     let gb = |b: u64| {
@@ -455,27 +455,29 @@ pub fn cau_dung_luong(trong: u64, tong: u64) -> String {
             format!("{x:.0}")
         }
     };
-    loi::trf!("{} GB free of {} GB", "{} GB trống / {} GB", gb(trong), gb(tong))
+    loi::trf!("{} GB free of {} GB", "{} GB còn trống trong tổng số {} GB", gb(trong), gb(tong))
 }
 
-/// "This PC" page: Folders (in Explorer's order) then Devices and drives.
-/// Trang "Máy này": Thư mục (thứ tự như Explorer) rồi Ổ đĩa và thiết bị.
+/// This PC, like File Explorer 11: "Devices and drives" (local drives, first block) then "Network
+/// locations" (mapped network drives, second block). The known folders are no longer listed here:
+/// they live in Quick access on Home and in the navigation pane.
+/// Máy này, như File Explorer 11: "Thiết bị và ổ đĩa" (ổ trên máy, khối đầu) rồi "Vị trí mạng" (ổ
+/// mạng đã gán, khối sau). Các thư mục quen không còn liệt kê ở đây: chúng nằm ở Truy cập nhanh
+/// của Trang chủ và ở ngăn điều hướng.
 fn may_nay(rieng_tu: bool) -> Vec<MucTep> {
-    let thu_tu = [BieuTuongLoiTat::ManHinhNen, BieuTuongLoiTat::TaiLieu, BieuTuongLoiTat::TaiVe, BieuTuongLoiTat::Nhac, BieuTuongLoiTat::Anh, BieuTuongLoiTat::Video];
-    let quen = he_thong::thu_muc_quen_thuoc();
-    let mut ra: Vec<MucTep> = thu_tu
-        .iter()
-        .filter_map(|bt| quen.iter().find(|q| q.bieu_tuong == *bt))
-        .map(|q| muc_ao(q.ten.clone(), true, q.duong_dan.clone(), String::new(), KHOI_DAU, q.bieu_tuong))
-        .collect();
+    let mut ra: Vec<MucTep> = Vec::new();
     for o in he_thong::o_dia(!rieng_tu) {
-        let mut m = muc_ao(o.ten, true, o.duong_dan.clone(), String::new(), KHOI_SAU, BieuTuongLoiTat::ODia);
+        let khoi = if he_thong::la_o_mang(&o.duong_dan) { KHOI_SAU } else { KHOI_DAU };
+        let mut m = muc_ao(o.ten, true, o.duong_dan.clone(), String::new(), khoi, BieuTuongLoiTat::ODia);
         if let (Some(p), Some((trong, tong))) = (m.phu.as_mut(), crate::dung_luong::so_lieu(&o.duong_dan)) {
             p.da_dung = (1.0 - trong as f64 / tong as f64) as f32;
             p.mo_ta = cau_dung_luong(trong, tong);
         }
         ra.push(m);
     }
+    // The UI lays the first block out before the second (stable: drive letters keep their order).
+    // Giao diện xếp khối đầu trước khối sau (ổn định: các chữ ổ giữ nguyên thứ tự).
+    ra.sort_by_key(|m| m.phu.as_ref().map_or(KHOI_DAU, |p| p.khoi));
     ra
 }
 
@@ -597,8 +599,8 @@ mod kiem_thu {
     fn cau_dung_luong_de_doc() {
         loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
         let g = 1024u64 * 1024 * 1024;
-        assert_eq!(cau_dung_luong(120 * g, 476 * g), "120 GB trống / 476 GB");
-        assert_eq!(cau_dung_luong(g / 2, 32 * g), "0,5 GB trống / 32 GB");
+        assert_eq!(cau_dung_luong(120 * g, 476 * g), "120 GB còn trống trong tổng số 476 GB");
+        assert_eq!(cau_dung_luong(g / 2, 32 * g), "0,5 GB còn trống trong tổng số 32 GB");
         // English on this thread only.
         // Tiếng Anh chỉ trên luồng này.
         loi::ngon_ngu::dat_cho_luong(Some(loi::ngon_ngu::NgonNgu::En));
@@ -634,7 +636,10 @@ mod kiem_thu {
         }));
         assert_eq!(kq.ghim.unwrap().len(), 0);
         let may = liet_ke(ViTriAo::MayNay, true);
-        assert!(may.muc.iter().any(|m| m.phu.as_ref().unwrap().khoi == KHOI_SAU && m.phu.as_ref().unwrap().duong.to_string_lossy().ends_with(":\\")));
+        // Only drives, the local ones in the first block (no known folders, like File Explorer 11).
+        // Chỉ có ổ đĩa, ổ trên máy ở khối đầu (không còn thư mục quen, như File Explorer 11).
+        assert!(may.muc.iter().all(|m| m.phu.as_ref().unwrap().duong.to_string_lossy().ends_with(":\\")));
+        assert!(may.muc.iter().any(|m| m.phu.as_ref().unwrap().khoi == KHOI_DAU));
         // The first block always comes before the second (the UI lays out tiles in this order).
         // Khối đầu luôn đứng trước khối sau (giao diện xếp ô theo thứ tự này).
         let khoi: Vec<u8> = may.muc.iter().map(|m| m.phu.as_ref().unwrap().khoi).collect();

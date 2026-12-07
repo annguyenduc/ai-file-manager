@@ -162,7 +162,7 @@ Silent uninstall (administrator command prompt): `"C:\Program Files\QuanLyTep\go
 
 **Navigation pane** — drag an item of the Quick access group to reorder it; right-click to go back to the default order.
 
-**Home and This PC** — Home shows Windows Quick access (pinned and frequent folders, synced with File Explorer; pin / unpin with right-click) and Recent files. This PC shows the known folders (Desktop, Documents, Downloads, Pictures, Music, Videos) and drives with free space. Choose the start page in Settings › Window › Open the app at.
+**Home and This PC** — Home shows Windows Quick access (pinned and frequent folders, synced with File Explorer; pin / unpin with right-click) and Recent files. This PC shows *Devices and drives* (each drive with its Windows icon, a usage bar and "x GB free of y GB") and, when there are any, *Network locations*; the known folders are on Home and in the navigation pane, as in Windows 11. Both pages and the navigation pane use the same icons File Explorer shows. Choose the start page in Settings › Window › Open the app at.
 
 **Search** — Ctrl+F, Ctrl+E or F3. The pill on the left of the box switches between *Folder* (the current folder and all its subfolders) and *This PC* (by name on the selected drives — gear icon in the box). Esc clears the box and returns to the folder. The funnel button has three columns — Type, Date modified, Size; clicking one writes the condition into the box. You can also type conditions yourself, separated by spaces:
 
@@ -187,6 +187,8 @@ Lower-case text ignores Vietnamese accents: `ban ve` finds `Bản vẽ`.
 **Name conflicts when pasting, dropping or moving to the other pane** — like File Explorer: "Replace the files in the destination", "Skip these files" or "Let me decide for each file" (two-column list; tick both and the incoming copy gets " (2)"). Folders with the same name are merged. Replaced files go to the Recycle Bin first, so this can be undone; on drives without a Recycle Bin (USB, network) only Skip or Keep both are offered. New items with a taken name get " (2)".
 
 **ZIP** — select items, "…" › Compress to ZIP file (creates the .zip next to them and starts renaming). Select a .zip, "…" › Extract all (each archive into a new folder of the same name next to it). Both can be undone.
+
+**Folder options** — the switches of File Explorer's Folder Options live in Settings, in the group they belong to; the search box of Settings finds them by name. *General*: single-click to open an item (Ctrl / Shift still select), show the status bar. *Appearance*: full path in the tab title. *Files and folders*: hide protected operating system files, colour the names of compressed or encrypted NTFS files, file-type icon on thumbnails, pop-up description for items (type, size, dates; for folders also their size), preview documents in the preview pane, typing in the list selects the item or goes to the search box. *Navigation pane*: hide empty drives, show drive letters, show This PC, show Network. *Search*: don't use the index for file names, include system folders, always search file names and contents. Settings › Advanced › *Restore default folder options* puts them all back to the Windows defaults. Not carried over because they do not apply here: always show menus, separate process, sharing wizard, sync provider notifications.
 
 **Views** — the View button: Details, Compact details, Large / Medium / Small icons, List, Tiles; Ctrl+Shift+1…8 like File Explorer; Ctrl+mouse wheel changes size. View › Show: item check boxes, file name extensions, hidden items, details pane. Sort › Group by: none, name, date modified, type, size; click a group header to collapse it. In Details, right-click the header to choose and reorder columns, drag header edges to resize, Ctrl+numpad plus fits all columns. Layout, sorting and grouping are remembered per folder.
 
@@ -217,13 +219,21 @@ Press F1 (or "?" at the top of Settings) for the full list. Most used:
 
 ## Agent panel (Claude Code / Antigravity CLI)
 
-The *Agent* section of the right-hand pane is a terminal window connected straight to the real CLI: Claude Code (command `claude`) or Antigravity (command `agy`). The app does not install them or sign in for you — install and sign in once yourself (run `claude` or `agy` in a terminal). Usage counts against your own account.
+The *Agent* section of the right-hand pane is a terminal window connected straight to the real CLI: Claude Code (command `claude`) or Antigravity CLI (command `agy`). Usage counts against your own account.
+
+**First-time setup** — on a PC with neither CLI the panel shows *Set up the Agent* with two buttons, and Settings › Agent has one card per CLI:
+
+1. **Install** opens a PowerShell window that runs the official command, shown on the card first: `irm https://claude.ai/install.ps1 | iex` for Claude Code, `irm https://antigravity.google/cli/install.ps1 | iex` for Antigravity CLI. No administrator rights are needed, and the app notices by itself when the program is there.
+2. **Sign in** opens `claude auth login` (finish in the browser; a Claude Pro, Max, Team or Enterprise plan or a Console account is required) or starts `agy`, which signs in with your Google account on its first run.
+3. Type your request in the panel.
+
+The card also shows the version, the path, whether Claude Code is signed in, and has *Update*, *Settings file* (the CLI's own `settings.json`, in Notepad) and *Check again*. Nothing is downloaded or run before you press a button.
 
 - The CLI runs in the folder you are viewing, or at the project root when that folder belongs to a project with a brain (below). Moving elsewhere does not move the session; click "Switch (/cd)" to do that. The current conversation is put aside and comes back when you switch back.
 - *Conversations (n)* lists what Claude Code and Antigravity CLI did in that folder; pick one to review and continue it. *+ New* starts another. Antigravity IDE conversations are not listed.
 - Drop files or folders (from the app or File Explorer) on the panel to attach them, then say what to do. The agent works on the original files; nothing is copied.
 - Enter sends, Shift+Enter adds a new line, ↑ / ↓ recall earlier prompts. Esc, Ctrl+C (with no text selected) or the Stop button stops the running turn.
-- Choose the CLI, model and permission level at open: Settings › Agent.
+- Settings › Agent: the CLI, the model (Default / Fast / Thorough, or an exact name sent as `--model`), the reasoning effort (`--effort`: low, medium, high, xhigh, max), the permission level at open, and whether a session starts with the app. Everything else stays in the CLI's own settings file, which the app never edits; free-form extra arguments are left out on purpose, because they could bypass the permission levels.
 
 Choosing a CLI runs exactly that CLI, as if typed in a terminal: your settings, MCP servers and skills stay as they are. When Claude Code needs permission (run a command, look outside the working folder…), the panel shows "Allow …?" with three buttons: *Allow*, *Allow for this session* (no more asks for the same kind of action until the session closes; not written to Claude Code's settings) and *Deny*. Claude Code sessions in the panel have the PowerShell tool turned on (`CLAUDE_CODE_USE_POWERSHELL_TOOL=1`) so Windows commands run directly; if you have set that variable yourself, your value is kept.
 
@@ -462,7 +472,7 @@ Gỡ không giao diện (cửa sổ lệnh quản trị): `"C:\Program Files\Qua
 
 ## Dùng hằng ngày
 
-**Trang chủ và Máy này**: Trang chủ có khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục đã ghim và hay dùng, đồng bộ với File Explorer; ghim / bỏ ghim bằng chuột phải) và khối "Gần đây". Máy này có các thư mục quen (Desktop, Tài liệu, Tải về, Ảnh, Nhạc, Video) và ổ đĩa kèm dung lượng còn trống. Chọn nơi mở ứng dụng ở Cài đặt › Cửa sổ › Mở ứng dụng tại.
+**Trang chủ và Máy này**: Trang chủ có khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục đã ghim và hay dùng, đồng bộ với File Explorer; ghim / bỏ ghim bằng chuột phải) và khối "Gần đây". Máy này có khối "Ổ đĩa và thiết bị" (mỗi ổ kèm biểu tượng của Windows, thanh dung lượng và dòng "x GB còn trống trong tổng số y GB") và, khi có, khối "Vị trí mạng"; các thư mục quen nằm ở Trang chủ và ngăn trái, như Windows 11. Cả hai trang và ngăn trái dùng đúng biểu tượng File Explorer đang hiện. Chọn nơi mở ứng dụng ở Cài đặt › Cửa sổ › Mở ứng dụng tại.
 
 **Tìm**: Ctrl+F, Ctrl+E hoặc F3. Viên bên trái ô chọn chế độ *Thư mục* (thư mục đang mở VÀ mọi thư mục con) hoặc *Cả máy* (theo tên trên các ổ đã chọn, bánh răng trong ô). Esc xoá ô tìm, về thư mục. Nút phễu có ba cột Loại, Ngày sửa, Cỡ; bấm một ô thì ứng dụng ghi điều kiện vào ô tìm. Gõ tay cũng được, ghép nhiều điều kiện bằng dấu cách:
 
@@ -487,6 +497,8 @@ Chữ thường không cần dấu: `ban ve` vẫn tìm ra `Bản vẽ`.
 **Trùng tên khi dán, thả, chuyển sang ngăn kia**: hỏi như File Explorer: "Thay các tệp ở đích", "Bỏ qua các tệp này" hoặc "Để tôi chọn từng tệp" (bảng hai cột; đánh dấu cả hai thì bản mang tới thêm " (2)"). Thư mục cùng tên thì gộp. Thay vẫn hoàn tác được vì bản ở đích vào Thùng rác trước; ổ không có Thùng rác (USB, ổ mạng) thì chỉ bỏ qua hoặc giữ cả hai. Tạo mới trùng tên thì tự thêm " (2)".
 
 **Nén / giải nén ZIP**: chọn mục, "…" › Nén thành tệp ZIP (tạo .zip cạnh các mục và vào đổi tên ngay). Chọn tệp .zip, "…" › Giải nén tất cả (mỗi tệp giải vào thư mục mới cùng tên, cạnh nó). Cả hai hoàn tác được.
+
+**Tuỳ chọn thư mục**: các công tắc của hộp Folder Options trong File Explorer nằm trong Cài đặt, ở đúng nhóm của chúng; ô tìm của Cài đặt tìm ra theo tên. *Chung*: bấm một lần để mở mục (Ctrl / Shift vẫn là chọn), hiện thanh trạng thái. *Giao diện*: đường dẫn đầy đủ trên tiêu đề tab. *Tệp và thư mục*: ẩn tệp hệ thống được bảo vệ, tô màu tên tệp NTFS được nén hoặc mã hoá, biểu tượng loại tệp trên hình thu nhỏ, gợi ý khi rê chuột vào mục (loại, kích thước, ngày; thư mục có thêm dung lượng), xem trước tài liệu ở khung xem trước, gõ trong danh sách thì chọn mục hay đưa vào ô tìm. *Ngăn điều hướng*: ẩn ổ trống, hiện chữ ổ đĩa, hiện Máy này, hiện Mạng. *Tìm kiếm*: không dùng chỉ mục khi tìm tên tệp, tìm cả thư mục hệ thống, luôn tìm cả tên lẫn nội dung tệp. Cài đặt › Nâng cao › *Khôi phục tuỳ chọn thư mục mặc định* đưa tất cả về mặc định của Windows. Không đưa sang vì không áp dụng ở đây: luôn hiện menu, chạy tiến trình riêng, trình hướng dẫn chia sẻ, thông báo của nhà cung cấp đồng bộ.
 
 **Kiểu xem, Hiện, Nhóm theo**: nút Xem có Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô; Ctrl+Shift+1…8 như File Explorer; Ctrl + lăn chuột đổi cỡ. Xem › Hiện: ô đánh dấu, đuôi tên tệp, mục ẩn, khung bên phải. Sắp xếp › Nhóm theo: không, tên, ngày sửa, loại, kích thước; bấm tiêu đề nhóm để thu gọn / mở. Kiểu Chi tiết: chuột phải hàng tiêu đề để chọn cột, đổi thứ tự; kéo mép tiêu đề để đổi bề rộng; Ctrl + dấu cộng (bàn phím số) giãn vừa nội dung. Bố cục, sắp xếp, nhóm được nhớ theo từng thư mục.
 
@@ -516,11 +528,19 @@ Bấm F1 (hoặc nút "?" ở đầu bảng Cài đặt) để xem đủ mọi p
 
 ## Khung Agent (Claude Code / Antigravity CLI)
 
-Mục *Agent* ở khung bên phải là một cửa sổ dòng lệnh nối thẳng với CLI thật: Claude Code (lệnh `claude`) hoặc Antigravity (lệnh `agy`). Ứng dụng không cài, không đăng nhập hộ: cài và đăng nhập riêng (chạy `claude` hoặc `agy` một lần trong cửa sổ dòng lệnh). Lượt dùng tính vào tài khoản của bạn.
+Mục *Agent* ở khung bên phải là một cửa sổ dòng lệnh nối thẳng với CLI thật: Claude Code (lệnh `claude`) hoặc Antigravity CLI (lệnh `agy`). Lượt dùng tính vào tài khoản của bạn.
+
+**Thiết lập lần đầu**: trên máy chưa có CLI nào, khung hiện *Thiết lập Agent* kèm hai nút, và Cài đặt › Agent có một thẻ cho mỗi CLI:
+
+1. **Cài đặt** mở một cửa sổ PowerShell chạy lệnh chính thức, lệnh được ghi sẵn trên thẻ: `irm https://claude.ai/install.ps1 | iex` cho Claude Code, `irm https://antigravity.google/cli/install.ps1 | iex` cho Antigravity CLI. Không cần quyền quản trị, và ứng dụng tự nhận ra khi chương trình đã có.
+2. **Đăng nhập** mở `claude auth login` (làm tiếp trong trình duyệt; cần gói Claude Pro, Max, Team hoặc Enterprise, hoặc tài khoản Console) hoặc mở `agy`, ở lần chạy đầu nó đăng nhập bằng tài khoản Google.
+3. Gõ yêu cầu vào khung.
+
+Thẻ còn cho biết phiên bản, đường dẫn, Claude Code đã đăng nhập hay chưa, và có các nút *Cập nhật*, *Tệp cài đặt* (tệp `settings.json` của chính CLI, mở bằng Notepad), *Kiểm tra lại*. Không gì được tải về hay chạy trước khi bạn bấm nút.
 
 - CLI chạy trong thư mục của ngăn đang dùng lúc mở phiên (ghi ở đầu khung). Đi sang thư mục khác thì phiên vẫn ở thư mục cũ; bấm "Chuyển (/cd)" để đổi.
 - Enter gửi, Shift+Enter xuống dòng, ↑ / ↓ gọi lại câu cũ. Esc, Ctrl+C (khi không bôi chữ) hoặc nút Dừng dừng lượt đang chạy.
-- Chọn CLI, mô hình, mức quyền khi mở: Cài đặt › Agent.
+- Cài đặt › Agent: CLI, mô hình (Mặc định / Nhanh / Kỹ, hoặc một tên chính xác gửi bằng `--model`), mức suy luận (`--effort`: low, medium, high, xhigh, max), mức quyền khi mở, và có mở sẵn phiên cùng ứng dụng hay không. Mọi thứ khác vẫn nằm trong tệp cài đặt của chính CLI, ứng dụng không bao giờ sửa tệp đó; ô nhập đối số tuỳ ý được chủ động bỏ ra, vì có thể vượt qua các mức quyền.
 
 Chọn CLI là chạy đúng lệnh của CLI đó như gõ trong cửa sổ dòng lệnh: giữ nguyên cài đặt, MCP, skill của bạn. Khi Claude Code cần xin phép (chạy lệnh, xem thư mục ngoài thư mục làm việc…), khung hiện "Cho phép …?" kèm ba nút: *Cho phép*, *Cho phép cả phiên* (không hỏi lại việc giống vậy tới khi đóng phiên, không ghi vào cài đặt của Claude Code), *Từ chối*. Phiên Claude Code trong khung bật sẵn công cụ PowerShell (`CLAUDE_CODE_USE_POWERSHELL_TOOL=1`) để lệnh Windows chạy thẳng; bạn đã tự đặt biến này thì giữ theo bạn.
 

@@ -94,6 +94,7 @@ impl Model for MoHinhNgan {
             .flatten()
             .and_then(|(p, _, _)| hinh_xem::hinh_cua(&p));
         let phu = muc.phu.as_deref();
+        let goc = co_hinh && bt_goc(muc);
         Some(HangTep {
             ten: loi::muc::ten_hien(&muc.ten, muc.la_thu_muc, xem_gd::hien_duoi(), xem_gd::duoi_biet).into(),
             ngay: dinh_dang::ngay_sua_muc(muc).into(),
@@ -117,8 +118,12 @@ impl Model for MoHinhNgan {
                 .unwrap_or_default()
                 .into(),
             thuoc_tinh: muc.chu_thuoc_tinh().into(),
-            hinh_con: hinh_con.clone().unwrap_or_default(),
+            // A document thumbnail borrows `hinh_con` for the file type icon in its corner.
+            // Hình thu nhỏ của tài liệu mượn `hinh_con` cho biểu tượng loại tệp ở góc.
+            hinh_con: if goc { bieu_tuong_tep::trong_ngan(ngan, muc, true) } else { hinh_con.clone().unwrap_or_default() },
             co_hinh_con: hinh_con.is_some(),
+            mau_ten: mau_ten(muc),
+            bt_goc: goc,
             // Windows property columns: only in Details with such a column on, for files of real folders.
             // Cột thuộc tính Windows: chỉ ở kiểu Chi tiết có bật cột đó, cho tệp của thư mục thật.
             shell: if kieu == loi::xem::kieu::CHI_TIET && xem_gd::co_cot_shell() && (ngan.vi_tri_ao().is_none() || phu.is_some()) {
@@ -134,4 +139,29 @@ impl Model for MoHinhNgan {
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.bao
     }
+}
+
+/// Name color of an entry (Folder Options ▸ Show encrypted or compressed NTFS files in color):
+/// 0 normal, 1 compressed, 2 encrypted.
+/// Màu tên của một mục (Folder Options ▸ Tô màu tệp NTFS nén hoặc mã hoá): 0 thường, 1 nén, 2 mã hoá.
+fn mau_ten(muc: &loi::MucTep) -> i32 {
+    use crate::tuy_chon::{bat, TuyChon};
+    if muc.thuoc_tinh & (loi::muc::THUOC_TINH_NEN | loi::muc::THUOC_TINH_MA_HOA) == 0 || !bat(TuyChon::MauNenMaHoa) {
+        0
+    } else if muc.thuoc_tinh & loi::muc::THUOC_TINH_MA_HOA != 0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// Whether a thumbnail of this entry carries the file type icon in its corner (Folder Options ▸
+/// Display file icon on thumbnails): documents only, like File Explorer (pictures and videos never do).
+/// Hình thu nhỏ của mục này có biểu tượng loại tệp ở góc không (Folder Options ▸ Hiện biểu tượng tệp
+/// trên hình thu nhỏ): chỉ tài liệu, như File Explorer (ảnh và video thì không).
+fn bt_goc(muc: &loi::MucTep) -> bool {
+    use loi::muc::NhomLoai;
+    !muc.la_thu_muc
+        && matches!(muc.nhom, NhomLoai::VanBan | NhomLoai::BangTinh | NhomLoai::Pdf | NhomLoai::BanVe)
+        && crate::tuy_chon::bat(crate::tuy_chon::TuyChon::BieuTuongTrenHinh)
 }

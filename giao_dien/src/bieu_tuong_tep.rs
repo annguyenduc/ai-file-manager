@@ -188,9 +188,32 @@ pub fn trong_ngan(ngan: &loi::Ngan, muc: &loi::MucTep, co: impl Into<Co>) -> Ima
         // Screenshot placeholder without a path: type icon only.
         // Mục mẫu khi tự chụp, không có đường dẫn: chỉ biểu tượng loại.
         Some(p) if p.duong.as_os_str().is_empty() => theo_muc(&muc.ten, muc.la_thu_muc, co),
+        // Tiles of Home and This PC (known folders, pinned folders, drives): always the item's own
+        // Windows icon (Desktop, Downloads… have one), like File Explorer; a handful of items at most.
+        // Ô của Trang chủ và Máy này (thư mục quen, thư mục ghim, ổ đĩa): luôn lấy biểu tượng riêng
+        // của Windows (Màn hình nền, Tải về… có biểu tượng riêng), như File Explorer; nhiều nhất vài mục.
+        Some(p) if muc.la_thu_muc && p.ky_hieu >= 0 => lay((Loai::Duong(p.duong.clone(), 0), co)),
         Some(p) => cua_muc(&p.duong, muc, co),
         None => cua_muc(&ngan.duong_dan().join(&muc.ten), muc, co),
     }
+}
+
+/// The own Windows icon of a navigation entry (Home, This PC, a known folder, a drive…), or
+/// `None` while Windows has not answered yet: the caller keeps drawing its glyph meanwhile, and
+/// asks again when new icons arrive ([`dat_khi_co`]).
+/// Biểu tượng riêng của Windows cho một mục điều hướng (Trang chủ, Máy này, thư mục quen, ổ đĩa…),
+/// hoặc `None` khi Windows chưa trả lời: bên gọi vẫn vẽ ký tự của nó, và hỏi lại khi có thêm
+/// biểu tượng mới ([`dat_khi_co`]).
+pub fn rieng_cua(duong: &Path) -> Option<Image> {
+    if duong.as_os_str().is_empty() {
+        return None;
+    }
+    let k = (Loai::Duong(duong.to_path_buf(), 0), Co::Nho);
+    let co_san = DEM.with(|d| d.borrow().get(&k).cloned());
+    if co_san.is_none() {
+        gui(k);
+    }
+    co_san
 }
 
 fn lay(k: Khoa) -> Image {
@@ -286,8 +309,13 @@ fn nhan_ket_qua(ket_qua: Vec<(Khoa, Option<DiemAnh>)>) {
                     // image for a type (it would stay blank until restart).
                     // Windows không trả lời: theo mục thì về biểu tượng loại; không bao giờ lưu hình trống
                     // cho một loại (sẽ trống mãi tới khi mở lại).
+                    // (A virtual location, "::{CLSID}", has no type icon: its caller keeps its glyph.)
+                    // (Vị trí ảo, "::{CLSID}", không có biểu tượng loại: bên gọi giữ ký tự của nó.)
                     None => {
-                        if let Loai::Duong(duong, _) = &k.0 {
+                        if let Some(duong) = match &k.0 {
+                            Loai::Duong(duong, _) if !duong.as_os_str().to_string_lossy().starts_with("::") => Some(duong),
+                            _ => None,
+                        } {
                             let ten = duong.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
                             let thay = (Loai::Duoi(duoi_cua(&ten)), k.1);
                             if let Some(h) = d.get(&thay).cloned() {

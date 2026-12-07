@@ -35,8 +35,8 @@ impl fmt::Display for LoiAgent {
                 "Không tìm thấy hoặc không chạy được {ten}. Cài và đăng nhập {ten} rồi thử lại."
             )),
             LoiAgent::ChuaDangNhap => f.write_str(::loi::ngon_ngu::tr(
-                "Not signed in. Open a command prompt, run `claude` (or `agy`) once to sign in, then send again.",
-                "Chưa đăng nhập. Mở một cửa sổ dòng lệnh, chạy `claude` (hoặc `agy`) một lần để đăng nhập, rồi gửi lại.",
+                "Not signed in. Press Sign in on the CLI's card in Settings › Agent (or run `claude auth login` / `agy` in a command prompt), then send again.",
+                "Chưa đăng nhập. Bấm Đăng nhập trên thẻ của CLI trong Cài đặt › Agent (hoặc chạy `claude auth login` / `agy` trong cửa sổ dòng lệnh), rồi gửi lại.",
             )),
             LoiAgent::HetLuot => f.write_str(::loi::ngon_ngu::tr(
                 "The account is out of usage (or rate limited). Wait for the limit to reset and try again.",

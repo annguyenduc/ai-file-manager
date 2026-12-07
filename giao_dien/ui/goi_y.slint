@@ -13,12 +13,16 @@ export global GoiY {
     in-out property <length> y;
     in-out property <bool> cho;
     in-out property <bool> hien;
+    // Lines the app adds to the tooltip being shown (folder size, src/goi_y_muc.rs).
+    // Các dòng ứng dụng thêm vào tooltip đang hiện (dung lượng thư mục, src/goi_y_muc.rs).
+    in-out property <string> them;
 
     public function bat(cau: string, giua_x: length, duoi_y: length) {
         if (cau == "") {
             return;
         }
         self.chu = cau;
+        self.them = "";
         self.x = giua_x;
         self.y = duoi_y;
         self.hien = false;
@@ -47,9 +51,9 @@ export component LopGoiY inherits Rectangle {
     if GoiY.hien: Rectangle {
         property <length> rong: chu_gy.preferred-width + 2 * Token.k2;
         width: rong;
-        height: Token.cao_nho;
+        height: max(Token.cao_nho, chu_gy.preferred-height + 2 * Token.k1);
         x: max(Token.k1, min(root.width - rong - Token.k1, GoiY.x - rong / 2));
-        y: GoiY.y + Token.k2 + self.height > root.height ? GoiY.y - 3 * self.height : GoiY.y + Token.k1;
+        y: GoiY.y + Token.k2 + self.height > root.height ? GoiY.y - self.height - Token.cao_hang - Token.k1 : GoiY.y + Token.k1;
         border-radius: Token.bo_goi_y;
         background: Token.mat;
         border-width: Token.net;
@@ -58,7 +62,8 @@ export component LopGoiY inherits Rectangle {
         drop-shadow-offset-y: Token.bong_y / 2;
         drop-shadow-blur: Token.bong_mo / 2;
         chu_gy := Text {
-            text: GoiY.chu;
+            x: Token.k2;
+            text: GoiY.them == "" ? GoiY.chu : GoiY.chu + "\n" + GoiY.them;
             font-size: Token.co_nhan;
             color: Token.chu;
             vertical-alignment: center;

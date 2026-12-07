@@ -31,6 +31,7 @@ use crate::liet_ke::liet_ke_tay_day;
 use crate::win::*;
 
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
 /// Number of 100 ns intervals from 1601 to 1970.
 /// Số 100 ns từ 1601 tới 1970.
 const LECH_1601: i64 = 116_444_736_000_000_000;
@@ -55,6 +56,11 @@ pub struct TuyChonTim {
     /// Câu tìm có bộ lọc (`ext:`, `kind:`, `size:`, `date:`...): có thì dùng nó
     /// thay cho các từ của `truy_van`, lọc ngay lúc duyệt.
     pub loc: Option<std::sync::Arc<loi::TruyVan>>,
+    /// Do not go into protected system folders (hidden + system, such as `$Recycle.Bin`) even when
+    /// hidden entries are searched (Folder Options ▸ Search ▸ "Include system directories" off).
+    /// Không đi vào thư mục hệ thống được bảo vệ (ẩn + hệ thống, như `$Recycle.Bin`) kể cả khi có
+    /// tìm mục ẩn (Folder Options ▸ Search ▸ tắt "Include system directories").
+    pub bo_thu_muc_he_thong: bool,
 }
 
 impl Default for TuyChonTim {
@@ -66,6 +72,7 @@ impl Default for TuyChonTim {
             so_luong: std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8),
             nhip: Duration::from_millis(100),
             loc: None,
+            bo_thu_muc_he_thong: false,
         }
     }
 }
@@ -126,6 +133,9 @@ fn mot_muc(c: &Chung, thu_muc: &[u16], la_goc: bool, ten: &[u16], attrs: u32, th
         return;
     }
     let la_tm = attrs & FILE_ATTRIBUTE_DIRECTORY != 0;
+    if la_tm && an && c.tc.bo_thu_muc_he_thong && attrs & FILE_ATTRIBUTE_SYSTEM != 0 {
+        return;
+    }
     if la_tm && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 && the & THE_BI_DANH != 0) {
         let mut p = Vec::with_capacity(thu_muc.len() + 1 + ten.len());
         p.extend_from_slice(thu_muc);
@@ -133,7 +143,13 @@ fn mot_muc(c: &Chung, thu_muc: &[u16], la_goc: bool, ten: &[u16], attrs: u32, th
         p.extend_from_slice(ten);
         con.push(p);
     }
-    if la_goc && c.tc.bo_cap_dau {
+    // "Names or contents" (`TruyVan::thay_ten`): a file whose name does not match may still match by its text.
+    // "Tên hoặc nội dung" (`TruyVan::thay_ten`): tệp có tên không khớp vẫn có thể khớp nhờ chữ bên trong.
+    let thay_ten = c.tc.loc.as_ref().map(|t| t.thay_ten.as_slice()).filter(|t| !la_tm && !t.is_empty());
+    // Entries directly in the root are already shown by the caller, which only matched their names.
+    // Mục ngay trong gốc thì bên gọi đã hiện sẵn, mà bên gọi chỉ so theo tên.
+    let bo_goc = la_goc && c.tc.bo_cap_dau;
+    if bo_goc && thay_ten.is_none() {
         return;
     }
     let ten_s = String::from_utf16_lossy(ten);
@@ -142,7 +158,14 @@ fn mot_muc(c: &Chung, thu_muc: &[u16], la_goc: bool, ten: &[u16], attrs: u32, th
         Some(tv) => tv.khop_tho(&khoa, la_tm, if la_tm { 0 } else { co }, ngay_tu_filetime(sua)),
         None => khop_tu(&khoa, &c.tu),
     };
-    if !khop {
+    if khop && bo_goc {
+        return;
+    }
+    let doc_thay_ten = match (&c.tc.loc, thay_ten) {
+        (Some(tv), Some(tu)) if !khop && tv.khop_bo_loc(&khoa, false, co, ngay_tu_filetime(sua)) => Some(tu),
+        _ => None,
+    };
+    if !khop && doc_thay_ten.is_none() {
         return;
     }
     // Containing folder, relative to the search root ("" means directly in the root).
@@ -159,6 +182,11 @@ fn mot_muc(c: &Chung, thu_muc: &[u16], la_goc: bool, ten: &[u16], attrs: u32, th
     // `content:`: đọc tệp (ngay trên luồng duyệt này) chỉ khi mọi bộ lọc khác đã khớp.
     if let Some(tv) = c.tc.loc.as_ref().filter(|t| !t.noi_dung.is_empty()) {
         if !crate::noi_dung::tep_chua(Path::new(&duong), &tv.noi_dung) {
+            return;
+        }
+    }
+    if let Some(tu) = doc_thay_ten {
+        if !crate::noi_dung::tep_chua(Path::new(&duong), tu) {
             return;
         }
     }
@@ -424,6 +452,36 @@ mod kiem_thu {
         assert_eq!((ten(muc), tong), (vec!["bao_cao_1.txt".to_string()], 1));
         let (muc, _, _) = chay(&t.0, "", &voi("content:x ext:txt"));
         assert_eq!(ten(muc), ["bao cao goc.txt", "bao_cao_1.txt", "khac.txt"]);
+        // "Always search file names and contents": the name or the text has the words; each file once.
+        // "Luôn tìm cả tên tệp và nội dung": tên hoặc chữ trong tệp có các từ; mỗi tệp một lần.
+        let voi_ca = |cau: &str, bo_cap_dau: bool| {
+            let mut tv = loi::TruyVan::phan_tich(cau);
+            tv.tim_ca_noi_dung();
+            TuyChonTim { loc: Some(std::sync::Arc::new(tv)), bo_cap_dau, ..Default::default() }
+        };
+        // "xy" is in no name; of the files only bao_cao_1.txt holds it as readable text (the .docx
+        // here is not a real Word file, so its text cannot be read).
+        // "xy" không có trong tên nào; trong các tệp chỉ bao_cao_1.txt có chữ đó đọc được (tệp .docx
+        // ở đây không phải tệp Word thật nên không đọc được chữ).
+        let (muc, tong, _) = chay(&t.0, "", &voi_ca("xy", false));
+        assert_eq!((ten(muc), tong), (vec!["bao_cao_1.txt".to_string()], 1));
+        let (muc, _, _) = chay(&t.0, "", &voi_ca("khac", false));
+        assert_eq!(ten(muc), ["khac.txt"]);
+        let (muc, _, _) = chay(&t.0, "", &voi_ca("x ext:txt", false));
+        assert_eq!(ten(muc), ["bao cao goc.txt", "bao_cao_1.txt", "khac.txt"]);
+        // The caller already shows root entries matched by name: only those matched by text come back.
+        // Bên gọi đã hiện sẵn mục ở gốc khớp theo tên: chỉ mục ở gốc khớp theo chữ mới được trả.
+        // ("bao cao goc.txt" sits at the root and has "x" in its name: left to the caller.)
+        // ("bao cao goc.txt" nằm ở gốc và tên có chữ "x": để bên gọi hiện.)
+        let (muc, _, _) = chay(&t.0, "", &voi_ca("x", true));
+        assert_eq!(ten(muc), ["BÁO CÁO 2.docx", "bao_cao_1.txt", "khac.txt"]);
+        let (muc, _, _) = chay(&t.0, "", &voi_ca("goc", true));
+        assert!(muc.is_empty(), "mục ở gốc khớp theo tên không được trả lần nữa");
+        fs::write(t.0.join("ghi.txt"), "mot hai").unwrap();
+        let (muc, _, _) = chay(&t.0, "", &voi_ca("hai", true));
+        assert_eq!(ten(muc), ["ghi.txt"], "mục ở gốc chỉ khớp theo chữ bên trong thì phải được trả");
+        let (muc, _, _) = chay(&t.0, "", &voi_ca("ghi", true));
+        assert!(muc.is_empty());
     }
 
     #[test]
@@ -487,6 +545,20 @@ mod kiem_thu {
         assert!(muc.is_empty(), "{:?}", muc.iter().map(|m| &m.ten).collect::<Vec<_>>());
         let (muc, _, _) = chay(&t.0, "bi_mat", &TuyChonTim { hien_an: true, ..Default::default() });
         assert_eq!(muc.iter().map(|m| m.ten.as_str()).collect::<Vec<_>>(), ["bi_mat_an.txt"]);
+        // "Include system directories" off: a hidden + system folder is not entered; a hidden one still is.
+        // Tắt "Include system directories": không vào thư mục ẩn + hệ thống; thư mục chỉ ẩn thì vẫn vào.
+        let he_thong = t.0.join(r"a\he_thong");
+        fs::create_dir_all(&he_thong).unwrap();
+        fs::write(he_thong.join("bi_mat_he_thong.txt"), "x").unwrap();
+        let w = crate::win::w(&he_thong.to_string_lossy());
+        assert_ne!(unsafe { SetFileAttributesW(w.as_ptr(), 0x10 | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) }, 0);
+        let ten_cua = |tc: &TuyChonTim| {
+            let mut v: Vec<String> = chay(&t.0, "bi_mat", tc).0.into_iter().map(|m| m.ten).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(ten_cua(&TuyChonTim { hien_an: true, ..Default::default() }), ["bi_mat_an.txt", "bi_mat_he_thong.txt"]);
+        assert_eq!(ten_cua(&TuyChonTim { hien_an: true, bo_thu_muc_he_thong: true, ..Default::default() }), ["bi_mat_an.txt"]);
         if ok {
             // The link itself is still returned if its name matches.
             // Chính liên kết vẫn được trả nếu tên khớp.

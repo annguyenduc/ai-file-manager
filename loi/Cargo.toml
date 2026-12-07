@@ -14,6 +14,9 @@ features = [
     "Win32_Globalization",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    # SetThreadErrorMode: probing a drive with no disc must not pop a Windows error box (src/he_thong.rs).
+    # SetThreadErrorMode: dò ổ chưa có đĩa không được làm Windows bật hộp báo lỗi (src/he_thong.rs).
+    "Win32_System_Diagnostics_Debug",
     "Win32_System_Time",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
