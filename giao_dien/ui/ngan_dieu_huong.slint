@@ -1,11 +1,23 @@
-// Left pane (default 220 wide, resizable, collapsible to icons), ordered like File Explorer: Home; separator; folders
-// pinned to Quick access, six known folders (Desktop, Downloads, Documents,
-// Pictures, Music, Videos) and the Recycle Bin, reordered by dragging; separator; This PC with the drives indented below it (with a thin
-// capacity bar under the name). No group headers. Items 36 tall, radius 10.
-// Ngăn trái rộng 220, thứ tự như File Explorer: Trang chủ; vạch ngăn; thư mục
-// đã ghim ở Truy cập nhanh, sáu thư mục quen (Màn hình nền, Tải về, Tài liệu,
-// Ảnh, Nhạc, Video) và Thùng rác, kéo để đổi thứ tự; vạch ngăn; Máy này và các ổ đĩa thụt vào dưới nó (kèm thanh
-// dung lượng mảnh dưới tên). Không có tiêu đề nhóm. Mục cao 36, bo 10.
+// Left pane (default 220 wide, resizable, collapsible to icons), two modes that do not repeat
+// each other.
+// Quick access: the places and tools one jumps to. Home; separator; folders pinned to Quick
+// access, six known folders (Desktop, Downloads, Documents, Pictures, Music, Videos) and the
+// Recycle Bin, reordered by dragging; separator; This PC as one row (its drives are on the This PC
+// page and in the Tree); then two sections that open and close: "Performance" (processor, memory,
+// disks, network, graphics cards at a glance) and "System tools" (what right-clicking the Start
+// button or the desktop offers).
+// Tree: the whole hierarchy, drives included, for walking through folders.
+// Collapsed to icons the pane has no room for the Tree or the sections: it shows the places,
+// drives included.
+// Ngăn trái (mặc định rộng 220, kéo được, thu về biểu tượng được), hai chế độ không lặp lại nhau.
+// Truy cập nhanh: những nơi và công cụ để nhảy tới ngay. Trang chủ; vạch ngăn; thư mục đã ghim ở
+// Truy cập nhanh, sáu thư mục quen (Màn hình nền, Tải về, Tài liệu, Ảnh, Nhạc, Video) và Thùng
+// rác, kéo để đổi thứ tự; vạch ngăn; Máy này chỉ một hàng (các ổ đĩa nằm ở trang Máy này và trong
+// Cây); rồi hai khối mở ra đóng lại được: "Hiệu năng" (bộ xử lý, bộ nhớ, ổ đĩa, mạng, card đồ hoạ,
+// nhìn là biết) và "Công cụ hệ thống" (những thứ có khi bấm chuột phải vào nút Start hoặc màn
+// hình nền).
+// Cây: toàn bộ cấu trúc thư mục, gồm cả các ổ đĩa, để lần theo thư mục.
+// Khi thu về biểu tượng, ngăn không còn chỗ cho Cây hay các khối: nó hiện các nơi, gồm cả ổ đĩa.
 
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
@@ -14,7 +26,7 @@ import { NenChon, VachNgang } from "co_ban.slint";
 import { ODoiTen } from "hang_tep.slint";
 import { PhanDoan } from "phan_doan.slint";
 import { GoiY } from "goi_y.slint";
-import { GD, LoiTatGD, NutCayGD } from "trang_thai.slint";
+import { GD, LoiTatGD, NutCayGD, CongCuGD, HieuNangGD } from "trang_thai.slint";
 import { DH } from "dieu_huong_tt.slint";
 
 component MucDieuHuong inherits Rectangle {
@@ -419,6 +431,204 @@ component CayThuMuc inherits Rectangle {
     }
 }
 
+// Heading of a section below the folders (Quick access mode): click opens / closes the section.
+// Tiêu đề của một khối nằm dưới các thư mục (chế độ Truy cập nhanh): bấm để mở / đóng khối.
+component TieuDeKhoi inherits Rectangle {
+    in property <string> ten;
+    in property <bool> mo;
+    callback bam();
+    height: Token.cao_chip;
+    border-radius: Token.bo_nut;
+    background: vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: root.ten;
+    accessible-expandable: true;
+    accessible-expanded: root.mo;
+    accessible-action-default => {
+        root.bam();
+    }
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k2;
+        spacing: Token.k2;
+        Text {
+            horizontal-stretch: 1;
+            text: root.ten;
+            font-size: Token.co_nhan;
+            font-weight: Token.dam;
+            color: Token.chu_3;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: root.mo ? KyHieu.xuong_nho : KyHieu.phai_nho;
+            font-size: Token.co_bt_nho;
+            color: Token.chu_3;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// One Windows tool of "System tools": icon and name; click starts it (src/cong_cu.rs).
+// Một công cụ Windows của "Công cụ hệ thống": biểu tượng và tên; bấm là mở (src/cong_cu.rs).
+component MucCongCu inherits Rectangle {
+    in property <CongCuGD> muc;
+    callback bam();
+    height: Token.cao_nut;
+    border-radius: Token.bo_nut;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: root.muc.ten;
+    accessible-description: root.muc.goi_y;
+    accessible-action-default => {
+        root.bam();
+    }
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: root.muc.ky_hieu;
+            color: Token.chu_2;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.muc.ten;
+            font-size: Token.co_than;
+            color: Token.chu;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (root.muc.goi_y != "") {
+                if (self.has-hover) {
+                    GoiY.bat(root.muc.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+                } else {
+                    GoiY.tat(root.muc.goi_y);
+                }
+            }
+        }
+    }
+}
+
+// One row of "Performance": name, value, a thin bar (src/hieu_nang.rs); click opens Task Manager.
+// Một hàng của "Hiệu năng": tên, giá trị, một thanh mảnh (src/hieu_nang.rs); bấm là mở Trình quản
+// lý tác vụ.
+component MucHieuNang inherits Rectangle {
+    in property <HieuNangGD> muc;
+    callback bam();
+    height: Token.cao_nut;
+    border-radius: Token.bo_goi_y;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: root.muc.ten;
+    accessible-value: root.muc.gia_tri;
+    accessible-description: root.muc.goi_y;
+    accessible-action-default => {
+        root.bam();
+    }
+    VerticalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        alignment: center;
+        spacing: Token.thanh_dung_luong;
+        HorizontalLayout {
+            spacing: Token.k2;
+            Text {
+                horizontal-stretch: 1;
+                text: root.muc.ten;
+                font-size: Token.co_nhan;
+                color: Token.chu;
+                overflow: elide;
+            }
+
+            Text {
+                horizontal-stretch: 0;
+                text: root.muc.gia_tri;
+                font-size: Token.co_nhan;
+                color: Token.chu_2;
+            }
+        }
+
+        if root.muc.ti_le >= 0: Rectangle {
+            height: Token.thanh_dung_luong;
+            border-radius: Token.thanh_dung_luong / 2;
+            background: Token.mat_3;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.muc.ti_le, 0, 1);
+                border-radius: Token.thanh_dung_luong / 2;
+                background: root.muc.ti_le > 0.9 ? Token.nguy : root.muc.ti_le > 0.75 ? Token.luu_y : Token.nhan;
+                animate width {
+                    duration: Token.thoi_gian_gat;
+                    easing: ease-out;
+                }
+            }
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                GoiY.bat(root.muc.goi_y, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.muc.goi_y);
+            }
+        }
+    }
+}
+
+// The rows of "Performance". Exists only while the section is open and on screen: its timer is
+// what asks Rust for readings, so nothing is measured otherwise.
+// Các hàng của "Hiệu năng". Chỉ tồn tại khi khối đang mở và đang hiện: chính bộ hẹn giờ của nó
+// xin Rust đo, nên ngoài lúc đó không đo gì.
+component KhoiHieuNang inherits VerticalLayout {
+    spacing: Token.khe;
+    init => {
+        GD.nhip_hieu_nang();
+    }
+    Timer {
+        interval: 2s;
+        running: true;
+        triggered => {
+            GD.nhip_hieu_nang();
+        }
+    }
+
+    for muc in GD.hieu_nang: MucHieuNang {
+        muc: muc;
+        bam => {
+            GD.mo_quan_ly_tac_vu();
+        }
+    }
+    if GD.hieu_nang.length == 0: Text {
+        height: Token.cao_nut;
+        text: @tr("Measuring…");
+        font-size: Token.co_nhan;
+        color: Token.chu_3;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
 export component NganDieuHuong inherits Rectangle {
     // Folder of the active pane, to highlight the matching item.
     // Thư mục của ngăn đang hoạt động, để tô mục trùng.
@@ -472,14 +682,20 @@ export component NganDieuHuong inherits Rectangle {
         content-height: noi_dung.preferred-height;
         noi_dung := VerticalLayout {
             padding: Token.k2;
-            spacing: Token.khe;
+            // The gap between rows is part of each row: a row that is left out (a drive) leaves no gap behind.
+            // Khe giữa các hàng nằm trong chính từng hàng: hàng bị bỏ (ổ đĩa) không để lại khe nào.
+            spacing: 0px;
             alignment: start;
             for loi_tat[i] in GD.loi_tat: VerticalLayout {
                 // Separator after Home and before This PC.
                 // Vạch ngăn sau Trang chủ và trước Máy này.
                 if i > 0 && (loi_tat.nhom == 4 || loi_tat.nhom == 5 || ((loi_tat.nhom == 1 || loi_tat.nhom == 3) && GD.loi_tat[i - 1].nhom == 0)): VachNgang { }
-                Rectangle {
-                    height: Token.cao_o;
+                // Drives (group 2) only in the icon strip: with room for text they are on the
+                // This PC page and in the Tree, not repeated here.
+                // Ổ đĩa (nhóm 2) chỉ hiện ở dải biểu tượng: khi có chỗ cho chữ thì chúng nằm ở
+                // trang Máy này và trong Cây, không lặp lại ở đây.
+                if root.gon || loi_tat.nhom != 2: Rectangle {
+                    height: root.buoc_hang;
                     MucDieuHuong {
                         // The dragged row follows the mouse, the rows it passes make room.
                         // Hàng đang kéo đi theo chuột, các hàng nó đi qua nhường chỗ.
@@ -503,6 +719,43 @@ export component NganDieuHuong inherits Rectangle {
                             if (xong) {
                                 GD.xep_loi_tat(i, den);
                             }
+                        }
+                    }
+                }
+            }
+            // Below the places: the machine at a glance, then the Windows tools.
+            // Dưới các nơi: tình trạng máy nhìn nhanh, rồi tới các công cụ Windows.
+            if !root.gon: VerticalLayout {
+                spacing: Token.khe;
+                VachNgang { }
+
+                TieuDeKhoi {
+                    ten: @tr("Performance");
+                    mo: GD.mo_hieu_nang_ngan;
+                    bam => {
+                        GD.mo_hieu_nang_ngan = !GD.mo_hieu_nang_ngan;
+                        GD.luu_bo_cuc();
+                    }
+                }
+
+                if GD.mo_hieu_nang_ngan: KhoiHieuNang { }
+                VachNgang { }
+
+                TieuDeKhoi {
+                    ten: @tr("System tools");
+                    mo: GD.mo_cong_cu_ngan;
+                    bam => {
+                        GD.mo_cong_cu_ngan = !GD.mo_cong_cu_ngan;
+                        GD.luu_bo_cuc();
+                    }
+                }
+
+                if GD.mo_cong_cu_ngan: VerticalLayout {
+                    spacing: Token.khe;
+                    for cong_cu[i] in GD.cong_cu: MucCongCu {
+                        muc: cong_cu;
+                        bam => {
+                            GD.chay_cong_cu(i);
                         }
                     }
                 }

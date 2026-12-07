@@ -192,6 +192,27 @@ export struct LoiTatGD {
     mo_ta: string,
 }
 
+// One Windows tool in the "System tools" section of the navigation pane (src/cong_cu.rs):
+// name, glyph of the icon font, tooltip.
+// Một công cụ Windows trong khối "Công cụ hệ thống" của ngăn điều hướng (src/cong_cu.rs): tên, ký
+// tự của phông biểu tượng, gợi ý.
+export struct CongCuGD {
+    ten: string,
+    ky_hieu: string,
+    goi_y: string,
+}
+
+// One row of the "Performance" section of the navigation pane (src/hieu_nang.rs): name
+// ("Processor", "Disk 0 (C:)"), value ("12%"), bar 0..1 (negative: no bar), tooltip.
+// Một hàng của khối "Hiệu năng" của ngăn điều hướng (src/hieu_nang.rs): tên ("Bộ xử lý", "Ổ đĩa 0
+// (C:)"), giá trị ("12%"), thanh 0..1 (âm: không có thanh), gợi ý.
+export struct HieuNangGD {
+    ten: string,
+    gia_tri: string,
+    ti_le: float,
+    goi_y: string,
+}
+
 // One item of the Windows 11-style context menu (src/menu_moi.rs).
 // Một mục của bảng chọn chuột phải kiểu Windows 11 (src/menu_moi.rs).
 export struct MucMenuGD {
@@ -423,6 +444,19 @@ export global GD {
     // Navigation pane mode: 0 Quick access (flat list), 1 folder tree (saved like the layout).
     // Chế độ ngăn điều hướng: 0 Truy cập nhanh (danh sách phẳng), 1 cây thư mục (lưu như bố cục).
     in-out property <int> che_do_ngan: 0;
+    // Quick access mode, below the folders: the Windows tools and the machine's performance; each
+    // section open or closed (saved like the layout). chay_cong_cu(i) starts tool i;
+    // nhip_hieu_nang() asks for a reading (the section's timer); mo_quan_ly_tac_vu() opens Task Manager.
+    // Chế độ Truy cập nhanh, bên dưới các thư mục: các công cụ Windows và hiệu năng của máy; mỗi
+    // khối đang mở hay đóng (lưu như bố cục). chay_cong_cu(i) mở công cụ thứ i; nhip_hieu_nang()
+    // xin một lần đo (bộ hẹn giờ của khối); mo_quan_ly_tac_vu() mở Trình quản lý tác vụ.
+    in property <[CongCuGD]> cong_cu;
+    in property <[HieuNangGD]> hieu_nang;
+    in-out property <bool> mo_cong_cu_ngan: true;
+    in-out property <bool> mo_hieu_nang_ngan: true;
+    callback chay_cong_cu(int);
+    callback nhip_hieu_nang();
+    callback mo_quan_ly_tac_vu();
     // Folder tree rows, highlighted row (folder of the active pane), row to scroll into view
     // (applied each time cay_lan_cuon changes).
     // Các hàng cây thư mục, hàng được tô (thư mục của ngăn hoạt động), hàng cần cuộn tới
@@ -646,9 +680,8 @@ export global GD {
     // Đang kéo tệp trên khung chat (thả ra là đính kèm).
     in property <bool> keo_vao_chat;
 
-    // ----- Settings (gear button at the right end of the command bar) -----
-    // ----- Cài đặt (nút bánh răng ở góc phải thanh lệnh) -----
-    in-out property <bool> hien_cai_dat;
+    // ----- Settings (the gear button at the right end of the command bar opens the page) -----
+    // ----- Cài đặt (nút bánh răng ở góc phải thanh lệnh mở trang) -----
     // Settings page (tab "::{…settings}", ui/trang_cai_dat.slint): always show icons instead of thumbnails,
     // the tree expands to the open folder, default layout (loi::xem::kieu), Explorer's Home switches
     // (Recent files, Frequent folders, Office.com files).

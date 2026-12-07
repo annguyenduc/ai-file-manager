@@ -26,6 +26,12 @@
 //! - "dang nhap" / "đăng nhập": lỗi chưa đăng nhập;
 //! - khác: "Đã nhận: <lời nhắn>" chạy dần ba mẩu.
 //!
+//! Ngoài phiên, chương trình còn trả lời các lệnh mà thẻ CLI trong Cài đặt › Agent chạy
+//! (`--version`, `auth status --json`, `auth login`, `acp --login`, `update`, `models`,
+//! `usage --json`) và ba yêu cầu điều khiển không cần lượt nào của kiểu `claude` (`initialize`,
+//! `get_usage`, `get_settings`), tất cả bằng dữ liệu bịa: tên mô hình "Mẫu Lớn", tài khoản
+//! `ban@vi-du.vn`.
+//!
 //! `--gia <chế độ>`: `ngu` (chỉ ngủ), `chau` (mở thêm một tiến trình cháu ngủ), `lam_cha` (mở
 //! một phiên tới chính chương trình này, in `con=<pid> job=<..> cac=<pid,...>` rồi ngủ; để thử
 //! Job object giết con khi cha chết), `vo_dong` (mỗi dòng ra ghi làm hai nửa).
@@ -350,8 +356,124 @@ fn lam_cha() {
     std::thread::sleep(Duration::from_secs(3600));
 }
 
+/// The commands a CLI card runs outside a session, answered with made-up data: `--version`,
+/// `auth status`, `auth login`, `acp --login`, `update`, `models`, `usage --json`. Returns false
+/// when `args` is none of them. `AGENT_GIA_CHUA_DANG_NHAP=1`: answers as a CLI that is signed out.
+/// Các lệnh thẻ CLI chạy ngoài phiên, trả lời bằng dữ liệu bịa: `--version`, `auth status`,
+/// `auth login`, `acp --login`, `update`, `models`, `usage --json`. Trả false khi `args` không
+/// phải lệnh nào trong đó. `AGENT_GIA_CHUA_DANG_NHAP=1`: trả lời như một CLI chưa đăng nhập.
+fn lenh_thong_tin(args: &[String]) -> bool {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let chua = std::env::var_os("AGENT_GIA_CHUA_DANG_NHAP").is_some();
+    let cham = || {
+        let _ = std::io::stdout().flush();
+        std::thread::sleep(Duration::from_millis(std::env::var("AGENT_GIA_TRE_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(30)));
+    };
+    match a.as_slice() {
+        ["--version"] => println!("9.9.9 (CLI giả)"),
+        ["auth", "status", ..] => println!("{}", json!({"loggedIn": !chua, "authMethod": "claude.ai", "email": "ban@vi-du.vn", "subscriptionType": "max"})),
+        ["auth", "login", ..] | ["acp", "--login"] => {
+            println!("Opening browser to sign in…");
+            cham();
+            println!("If the browser didn't open, visit: https://vi-du.invalid/dang-nhap?ma=gia");
+            cham();
+            // "cho ma": waits for a pasted code on stdin, as a CLI without a browser would.
+            // "cho ma": chờ mã dán vào stdin, như một CLI không mở được trình duyệt.
+            if std::env::var("AGENT_GIA_DANG_NHAP").as_deref() == Ok("cho_ma") {
+                // No line end, like a real prompt: the card must show it while this waits.
+                // Không xuống dòng, như một câu hỏi thật: thẻ phải hiện nó trong lúc chương trình này chờ.
+                print!("Paste code here if prompted > ");
+                let _ = std::io::stdout().flush();
+                let mut ma = String::new();
+                if std::io::stdin().read_line(&mut ma).unwrap_or(0) == 0 || ma.trim().is_empty() {
+                    eprintln!("Login cancelled.");
+                    std::process::exit(1);
+                }
+                println!();
+                println!("Code received: {}", ma.trim());
+            }
+            println!("Login successful.");
+        }
+        ["update"] => {
+            println!("Current version: 9.9.9");
+            cham();
+            println!("Checking for updates…");
+            cham();
+            println!("\u{1b}[32mCLI giả is up to date (9.9.9)\u{1b}[0m");
+        }
+        ["models"] => {
+            if chua {
+                eprintln!("Not authenticated: please sign in.");
+                std::process::exit(1);
+            }
+            println!("Fetching available models...");
+            for (ma, ten) in [("mau-lon-high", "Mẫu Lớn (High)"), ("mau-lon-medium", "Mẫu Lớn (Medium)"), ("mau-vua-medium", "Mẫu Vừa (Medium)"), ("mau-nho-low", "Mẫu Nhỏ (Low)")] {
+                println!("{ma}\t{ten}");
+            }
+        }
+        ["usage", ..] => {
+            if chua {
+                println!("{}", json!({"status": "ERROR", "error": "Not authenticated: please sign in."}));
+                std::process::exit(1);
+            }
+            println!(
+                "{}",
+                json!({"conversation_id": "", "status": "SUCCESS", "response": "", "command": {"name": "usage", "data": {"groups": [
+                    {"name": "Mẫu Lớn", "buckets": [
+                        {"id": "lon-tuan", "window": "weekly", "remaining_fraction": 0.62, "reset_time": "2031-01-06T02:00:00Z"},
+                        {"id": "lon-5h", "window": "5h", "remaining_fraction": 0.9, "reset_time": "2031-01-01T05:00:00Z"}]},
+                    {"name": "Mẫu Vừa và Nhỏ", "buckets": [
+                        {"id": "vua-tuan", "window": "weekly", "remaining_fraction": 0.07, "reset_time": "2031-01-03T11:30:00Z"},
+                        {"id": "vua-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}}})
+            );
+        }
+        _ => return false,
+    }
+    let _ = std::io::stdout().flush();
+    true
+}
+
+/// Answers a control request of the Claude kind that needs no turn (`initialize`, `get_usage`,
+/// `get_settings`), in the shapes recorded from Claude Code 2.1.337. False: not such a line.
+/// Trả lời một yêu cầu điều khiển kiểu Claude không cần lượt nào (`initialize`, `get_usage`,
+/// `get_settings`), theo dạng ghi lại từ Claude Code 2.1.337. False: không phải dòng như thế.
+fn tra_loi_dieu_khien(dong: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(dong) else { return false };
+    if v["type"] != "control_request" {
+        return false;
+    }
+    let muc = json!(["low", "medium", "high", "xhigh", "max"]);
+    let than = match v["request"]["subtype"].as_str() {
+        Some("initialize") => json!({
+            "commands": [],
+            "models": [
+                {"value": "default", "resolvedModel": "mau-lon-2", "displayName": "Default (recommended)", "description": "Mẫu Lớn 2 · cho việc hằng ngày", "supportedEffortLevels": muc},
+                {"value": "lon", "resolvedModel": "mau-lon-2", "displayName": "Mẫu Lớn 2", "description": "Cho việc phức tạp", "supportedEffortLevels": muc},
+                {"value": "vua", "resolvedModel": "mau-vua-2", "displayName": "Mẫu Vừa 2", "description": "Gọn cho việc đơn giản", "supportedEffortLevels": ["low", "medium", "high"]},
+                {"value": "mau-nho-1", "resolvedModel": "mau-nho-1", "displayName": "Mẫu Nhỏ 1", "description": "Nhanh nhất", "overflow": true}],
+            "account": {"email": "ban@vi-du.vn", "organization": "Tổ chức mẫu", "subscriptionType": "max", "apiProvider": "firstParty"},
+            "claude_code_version": "9.9.9"}),
+        Some("get_usage") => json!({"subscription_type": "max", "rate_limits_available": true, "rate_limits": {
+            "five_hour": {"utilization": 8, "resets_at": "2031-01-01T05:00:00Z"},
+            "seven_day": {"utilization": 15, "resets_at": "2031-01-06T02:00:00Z"},
+            "limits": [
+                {"kind": "weekly_all", "group": "weekly", "percent": 15, "resets_at": "2031-01-06T02:00:00Z", "scope": null},
+                {"kind": "weekly_scoped", "group": "weekly", "percent": 94, "resets_at": "2031-01-06T02:00:00Z", "scope": {"model": {"id": null, "display_name": "Mẫu Lớn"}, "surface": null}}]}}),
+        Some("get_settings") => json!({"effective": {"model": "lon", "modelSettings": {"mau-lon-2": {"effortLevel": "high"}}}, "sources": []}),
+        _ => {
+            in_dong(json!({"type": "control_response", "response": {"subtype": "error", "request_id": v["request_id"], "error": "unsupported control request"}}));
+            return true;
+        }
+    };
+    in_dong(json!({"type": "control_response", "response": {"subtype": "success", "request_id": v["request_id"], "response": than}}));
+    true
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if lenh_thong_tin(&args) {
+        return;
+    }
     let claude = args.iter().any(|a| a == "-p");
     let che_do = args.iter().position(|a| a == "--gia").and_then(|i| args.get(i + 1).cloned()).unwrap_or_default();
     match che_do.as_str() {
@@ -408,6 +530,9 @@ fn main() {
         }
         let dong = dong.trim_end_matches(['\r', '\n']).to_string();
         if dong.trim().is_empty() {
+            continue;
+        }
+        if claude && tra_loi_dieu_khien(&dong) {
             continue;
         }
         let Some(nd) = noi_dung(claude, &dong) else {

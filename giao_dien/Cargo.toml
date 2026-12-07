@@ -85,6 +85,8 @@ features = [
     # Bảng chọn chuột phải theo chế độ sáng / tối (uxtheme, src/menu_phai.rs).
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    # Bộ đếm hiệu năng (PDH) cho khối Hiệu năng của ngăn điều hướng (src/hieu_nang.rs).
+    "Win32_System_Performance",
     "Win32_System_Pipes",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",

@@ -389,6 +389,36 @@ pub fn mo_bang_ung_dung_mac_dinh(tep: &Path) -> Result<(), String> {
     }
 }
 
+/// Asks the Windows shell to run `dich` (a program, a document, a `ms-settings:` or `https://`
+/// address) with the verb `dong_tu` ("open", or "runas" for the administrator prompt), optional
+/// arguments and working folder. Nothing is waited for.
+/// Nhờ shell của Windows chạy `dich` (một chương trình, tài liệu, địa chỉ `ms-settings:` hay
+/// `https://`) với động từ `dong_tu` ("open", hoặc "runas" để Windows hỏi quyền quản trị), kèm
+/// tham số và thư mục làm việc nếu có. Không chờ gì cả.
+pub fn chay_shell(dich: &str, tham_so: &str, dong_tu: &str, thu_muc: Option<&Path>) -> Result<(), String> {
+    let rong = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (dich_r, tham_so_r, dong_tu_r) = (rong(dich), rong(tham_so), rong(dong_tu));
+    let thu_muc_r = thu_muc.filter(|t| t.is_dir()).map(chuoi_rong);
+    // SAFETY: all strings are null-terminated and live until the call returns.
+    // SAFETY: các chuỗi đều kết thúc bằng 0 và sống tới hết lời gọi.
+    let ket_qua = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            dong_tu_r.as_ptr(),
+            dich_r.as_ptr(),
+            if tham_so.is_empty() { std::ptr::null() } else { tham_so_r.as_ptr() },
+            thu_muc_r.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
+            SW_SHOWNORMAL,
+        )
+    };
+    let ma = ket_qua as usize;
+    if ma > 32 {
+        Ok(())
+    } else {
+        Err(crate::trf!("Windows couldn't open {dich} (code {ma}).", "Windows không mở được {dich} (mã {ma})."))
+    }
+}
+
 #[cfg(test)]
 mod kiem_thu {
     use super::*;

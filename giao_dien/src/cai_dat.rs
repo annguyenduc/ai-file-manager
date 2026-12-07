@@ -11,11 +11,18 @@
 //! - `mo_tai`: trang_chu | may_nay (where the app, new tabs and Win+E open)
 //! - `agent_lon`: claude | antigravity | tat (CLI of the Agent pane; no key: Claude Code if
 //!   found, else Antigravity, neither found means off)
-//! - `agent_muc`: mac_dinh | nhanh | ky (model; no key: the CLI's default)
+//! - `agent_muc`: mac_dinh | nhanh | ky (old files only: one model preset for both CLIs; read
+//!   once at startup for a CLI that has no `agent_mo_hinh_*` key yet, never written)
 //! - `agent_quyen`: chi_doc | sua_tep (permission level on open; Full access is never saved)
 //! - `agent_mo_san`: khong | co (start the CLI at launch; default no)
-//! - `agent_no_luc`: mac_dinh | low | medium | high | xhigh | max (`--effort`; read in `agent_gd`)
-//! - `agent_mo_hinh_claude`, `agent_mo_hinh_agy`: exact model name per CLI (`--model`; empty: none)
+//! - `agent_no_luc_claude`, `agent_no_luc_agy`: mac_dinh | low | medium | high | xhigh | max
+//!   (`--effort` per CLI; read in `agent_gd`; `agent_no_luc` is the old single key, read when
+//!   the per-CLI key is missing)
+//! - `agent_mo_hinh_claude`, `agent_mo_hinh_agy`: model per CLI (`--model`; empty: the CLI's default)
+//! - `agent_no_luc_gui_claude`, `agent_no_luc_gui_agy`: `model:level chosen:level sent`, what
+//!   the CLI's card last worked out (`cai_cli`)
+//! - `ngan_hieu_nang`, `ngan_cong_cu`: co | khong (navigation pane, Quick access mode: the
+//!   Performance and System tools sections are open; default yes)
 //! - `hien_an`, `o_danh_dau`: khong | co (View ▸ Show ▸ Hidden items, Item check boxes; default no)
 //! - `hien_duoi`: co | khong (View ▸ Show ▸ File name extensions; default yes)
 //! - `kieu_xem`: default layout for folders without a remembered view (`xem_gd::TEN_KIEU`)
@@ -42,11 +49,18 @@
 //! - `mo_tai`: trang_chu | may_nay (nơi mở ứng dụng, tab mới, Win+E)
 //! - `agent_lon`: claude | antigravity | tat (CLI của khung Agent; không có khoá: Claude Code nếu
 //!   tìm thấy, không thì Antigravity, không có cả hai thì tắt)
-//! - `agent_muc`: mac_dinh | nhanh | ky (mô hình; không có khoá: mặc định của CLI)
+//! - `agent_muc`: mac_dinh | nhanh | ky (chỉ còn trong tệp cũ: một mức mô hình đặt sẵn cho cả hai
+//!   CLI; đọc một lần lúc khởi động cho CLI chưa có khoá `agent_mo_hinh_*`, không bao giờ ghi)
 //! - `agent_quyen`: chi_doc | sua_tep (mức quyền khi mở; Toàn quyền không bao giờ lưu)
 //! - `agent_mo_san`: khong | co (chạy sẵn CLI khi khởi động; mặc định không)
-//! - `agent_no_luc`: mac_dinh | low | medium | high | xhigh | max (`--effort`; đọc trong `agent_gd`)
-//! - `agent_mo_hinh_claude`, `agent_mo_hinh_agy`: tên mô hình chính xác theo CLI (`--model`; rỗng: không)
+//! - `agent_no_luc_claude`, `agent_no_luc_agy`: mac_dinh | low | medium | high | xhigh | max
+//!   (`--effort` theo từng CLI; đọc trong `agent_gd`; `agent_no_luc` là khoá chung kiểu cũ, đọc
+//!   khi thiếu khoá riêng)
+//! - `agent_mo_hinh_claude`, `agent_mo_hinh_agy`: mô hình theo từng CLI (`--model`; rỗng: mặc định của CLI)
+//! - `agent_no_luc_gui_claude`, `agent_no_luc_gui_agy`: `mô hình:mức đã chọn:mức gửi đi`, kết
+//!   quả thẻ của CLI tính được lần gần nhất (`cai_cli`)
+//! - `ngan_hieu_nang`, `ngan_cong_cu`: co | khong (ngăn điều hướng, chế độ Truy cập nhanh: khối
+//!   Hiệu năng và khối Công cụ hệ thống đang mở; mặc định có)
 //! - `hien_an`, `o_danh_dau`: khong | co (Xem ▸ Hiện ▸ Mục ẩn, Ô đánh dấu; mặc định không)
 //! - `hien_duoi`: co | khong (Xem ▸ Hiện ▸ Đuôi tên tệp; mặc định có)
 //! - `kieu_xem`: bố cục mặc định của thư mục chưa nhớ kiểu xem (`xem_gd::TEN_KIEU`)
@@ -292,7 +306,6 @@ pub fn ap_dung_dau(ui: &CuaSo, cd: &CaiDat) {
     gd.set_mo_cua_so_moi(cd.cua_so_moi);
     gd.set_mo_tai_may_nay(cd.mo_may_nay);
     let ag = ui.global::<AG>();
-    ag.set_muc(cd.agent_muc);
     ag.set_quyen_mac_dinh(cd.agent_quyen);
     ag.set_mo_san(cd.agent_mo_san);
     // Not stored in cai_dat.txt: the real state is the registry (only read here).
@@ -328,6 +341,10 @@ pub struct BoCuc {
     // Navigation pane: 0 Quick access, 1 Tree.
     // Ngăn điều hướng: 0 Truy cập nhanh, 1 Cây.
     pub che_do_ngan: i32,
+    // Quick access mode: the System tools and Performance sections are open.
+    // Chế độ Truy cập nhanh: khối Công cụ hệ thống và khối Hiệu năng đang mở.
+    pub mo_cong_cu: bool,
+    pub mo_hieu_nang: bool,
 }
 
 /// Widths outside this range are ignored (a damaged file must not make a pane vanish or eat the window).
@@ -349,6 +366,8 @@ impl BoCuc {
             thu_khoi_dau: vi_tri(&CO_KHONG, doc("thu_khoi_dau")) == Some(1),
             thu_khoi_sau: vi_tri(&CO_KHONG, doc("thu_khoi_sau")) == Some(1),
             che_do_ngan: i32::from(doc("che_do_ngan").as_deref() == Some("cay")),
+            mo_cong_cu: vi_tri(&CO_KHONG, doc("ngan_cong_cu")) != Some(0),
+            mo_hieu_nang: vi_tri(&CO_KHONG, doc("ngan_hieu_nang")) != Some(0),
         }
     }
 }
@@ -375,6 +394,8 @@ pub fn ap_bo_cuc(ui: &CuaSo) {
     gd.set_thu_khoi_dau(bc.thu_khoi_dau);
     gd.set_thu_khoi_sau(bc.thu_khoi_sau);
     gd.set_che_do_ngan(bc.che_do_ngan);
+    gd.set_mo_cong_cu_ngan(bc.mo_cong_cu);
+    gd.set_mo_hieu_nang_ngan(bc.mo_hieu_nang);
     if bc.che_do_ngan == 1 {
         crate::cay_thu_muc::khi_bat();
     }
@@ -393,6 +414,8 @@ fn luu_bo_cuc(ui: &CuaSo) {
     ghi("thu_khoi_dau", CO_KHONG[gd.get_thu_khoi_dau() as usize]);
     ghi("thu_khoi_sau", CO_KHONG[gd.get_thu_khoi_sau() as usize]);
     ghi("che_do_ngan", if gd.get_che_do_ngan() == 1 { "cay" } else { "nhanh" });
+    ghi("ngan_cong_cu", CO_KHONG[gd.get_mo_cong_cu_ngan() as usize]);
+    ghi("ngan_hieu_nang", CO_KHONG[gd.get_mo_hieu_nang_ngan() as usize]);
 }
 
 /// Sets the language for Rust texts and for the Slint @tr texts (call after the window exists).
@@ -417,6 +440,8 @@ fn doi_ngon_ngu(ui: &CuaSo, lua_chon: LuaChon) {
     crate::dieu_huong::dat_ten_bo_loc(ui);
     agent_gd::doi_ngon_ngu(ui);
     crate::cai_cli::doi_ngon_ngu();
+    crate::cong_cu::doi_ngon_ngu();
+    crate::hieu_nang::doi_ngon_ngu();
     if let Some(bo) = crate::dieu_khien::bo_hien_tai() {
         // Navigation pane, column names and group rows, then reload the panes (types, status bar, Home, This PC).
         // Ngăn điều hướng, tên cột và dòng nhóm, rồi tải lại các ngăn (loại tệp, thanh trạng thái, Trang chủ, Máy này).
@@ -535,26 +560,29 @@ pub fn doi(ui: &CuaSo, khoa: &str, gia_tri: i32) {
             agent_gd::doi_noi(ui, v);
             ghi(khoa, AGENT[v as usize]);
         }
-        "agent_muc" => {
-            let v = gia_tri.clamp(0, 2);
-            ui.global::<AG>().set_muc(v);
-            agent_gd::doi_muc(ui, v);
-            ghi(khoa, AGENT_MUC[v as usize]);
-        }
+        // Test scripts only (no control in Settings since each CLI has its own model): a preset
+        // for the CLIs that have no model chosen. Not written to disk.
+        // Chỉ cho kịch bản thử (không còn điều khiển trong Cài đặt từ khi mỗi CLI có mô hình
+        // riêng): mức đặt sẵn cho CLI chưa chọn mô hình. Không ghi xuống đĩa.
+        "agent_muc" => agent_gd::doi_muc(ui, gia_tri.clamp(0, 2)),
         "agent_quyen" => {
             let v = gia_tri.clamp(0, 1);
             ui.global::<AG>().set_quyen_mac_dinh(v);
             agent_gd::doi_quyen_mac_dinh(ui, v);
             ghi(khoa, AGENT_QUYEN[v as usize]);
         }
-        // Reasoning effort (`--effort`): 0 the CLI's default, then the values of `NO_LUC`.
-        // Mức suy luận (`--effort`): 0 mặc định của CLI, sau đó là các giá trị của `NO_LUC`.
+        // Reasoning effort (`--effort`) of both CLIs at once: 0 the CLI's default, then the values
+        // of `NO_LUC`. The cards in Settings set it per CLI (`AG.dat_no_luc`).
+        // Mức suy luận (`--effort`) của cả hai CLI cùng lúc: 0 mặc định của CLI, sau đó là các giá
+        // trị của `NO_LUC`. Các thẻ trong Cài đặt đặt riêng cho từng CLI (`AG.dat_no_luc`).
         "agent_no_luc" => {
             let muc = agent_lon::noi_chay::NO_LUC;
             let v = gia_tri.clamp(0, muc.len() as i32);
-            ui.global::<AG>().set_no_luc(v);
-            agent_gd::doi_no_luc(v);
-            ghi(khoa, if v == 0 { "mac_dinh" } else { muc[v as usize - 1] });
+            for (i, k) in agent_gd::KHOA_NO_LUC.iter().enumerate() {
+                agent_gd::doi_no_luc(i, v);
+                ghi(k, if v == 0 { "mac_dinh" } else { muc[v as usize - 1] });
+            }
+            crate::cai_cli::doi_lua_chon();
         }
         "agent_mo_san" => {
             ui.global::<AG>().set_mo_san(gia_tri == 1);
@@ -728,15 +756,19 @@ mod kiem_thu {
     #[test]
     fn bo_cuc_doc_va_bo_gia_tri_hong() {
         let bc = BoCuc::tu(|_| None);
-        assert_eq!(bc, BoCuc { hien_ngan_trai: true, ..BoCuc::default() });
+        // No file yet: the navigation pane is shown, its two Quick access sections are open.
+        // Chưa có tệp: ngăn điều hướng hiện, hai khối của chế độ Truy cập nhanh đang mở.
+        assert_eq!(bc, BoCuc { hien_ngan_trai: true, mo_cong_cu: true, mo_hieu_nang: true, ..BoCuc::default() });
         let bc = BoCuc::tu(|k| match k {
             "rong_ngan_trai" => Some("300".into()),
             "rong_khung_phai" => Some("abc".into()),
             "rong_khung_agent" => Some("99999".into()),
             "hien_ngan_trai" => Some("khong".into()),
             "ngan_trai_gon" => Some("co".into()),
+            "ngan_cong_cu" => Some("khong".into()),
             _ => None,
         });
+        assert!(!bc.mo_cong_cu && bc.mo_hieu_nang);
         assert_eq!(bc.rong_ngan_trai, Some(300.0));
         assert_eq!(bc.rong_khung_phai, None);
         assert_eq!(bc.rong_khung_agent, None);

@@ -41,14 +41,14 @@ const GIU_LOI: usize = 8000;
 const STILL_ACTIVE: u32 = 259;
 
 /// Job object; đóng tay nắm cuối cùng là mọi tiến trình trong Job bị giết.
-struct Job(HANDLE);
+pub(crate) struct Job(HANDLE);
 
 // SAFETY: tay nắm Job dùng được từ mọi luồng; các hàm Win32 gọi trên nó an toàn đồng thời.
 unsafe impl Send for Job {}
 unsafe impl Sync for Job {}
 
 impl Job {
-    fn moi() -> Option<Job> {
+    pub(crate) fn moi() -> Option<Job> {
         // SAFETY: tham số rỗng hợp lệ; cấu trúc toàn số nên để 0 là hợp lệ; kích thước khai đúng.
         unsafe {
             let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -71,7 +71,7 @@ impl Job {
         }
     }
 
-    fn gan(&self, tien_trinh: HANDLE) -> bool {
+    pub(crate) fn gan(&self, tien_trinh: HANDLE) -> bool {
         // SAFETY: hai tay nắm còn sống (tiến trình con chưa được đợi xong).
         unsafe { AssignProcessToJobObject(self.0, tien_trinh) != 0 }
     }
@@ -119,7 +119,7 @@ impl Drop for Job {
 }
 
 /// Chạy tiếp mọi luồng của một tiến trình vừa tạo ở trạng thái treo.
-fn chay_tiep(pid: u32) {
+pub(crate) fn chay_tiep(pid: u32) {
     // SAFETY: ảnh chụp luồng là tay nắm riêng, đóng ở cuối; cấu trúc khai đúng dwSize.
     unsafe {
         let anh = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
@@ -184,6 +184,18 @@ pub struct TayDung {
 }
 
 impl TayDung {
+    /// Handle for a process started elsewhere in this crate (`chay_ngam`).
+    /// Tay dừng cho một tiến trình mở ở chỗ khác trong crate này (`chay_ngam`).
+    pub(crate) fn moi(job: Option<Arc<Job>>, pid: u32, da_dung: Arc<AtomicBool>) -> TayDung {
+        TayDung { job, pid, da_dung }
+    }
+
+    /// The user asked for the stop.
+    /// Việc dừng là do người dùng yêu cầu.
+    pub fn da_dung(&self) -> bool {
+        self.da_dung.load(Ordering::SeqCst)
+    }
+
     pub fn dung(&self) {
         self.da_dung.store(true, Ordering::SeqCst);
         match &self.job {

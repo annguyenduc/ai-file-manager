@@ -142,18 +142,20 @@ struct TT {
     /// 0 Claude Code, 1 Antigravity, 2 Tắt (như phân đoạn trong Cài đặt).
     chon: i32,
     quyen: MucQuyen,
-    /// Model from Settings: 0 CLI default, 1 fast, 2 thorough.
-    /// Mô hình theo Cài đặt: 0 mặc định của CLI, 1 nhanh, 2 kỹ.
+    /// Preset from the `--agent-muc` test argument: 0 CLI default, 1 fast, 2 thorough (used only
+    /// while no model is chosen for the CLI).
+    /// Mức đặt sẵn từ tham số thử `--agent-muc`: 0 mặc định của CLI, 1 nhanh, 2 kỹ (chỉ dùng khi
+    /// chưa chọn mô hình cho CLI).
     muc: i32,
     /// Model typed with `/model` (overrides `muc`).
     /// Mô hình gõ bằng `/model` (đè `muc`).
     mo_hinh_ep: Option<String>,
-    /// Exact model name from Settings, per CLI (0 Claude Code, 1 Antigravity); empty: use `muc`.
-    /// Tên mô hình chính xác từ Cài đặt, theo từng CLI (0 Claude Code, 1 Antigravity); rỗng: dùng `muc`.
+    /// Model chosen on the CLI's card in Settings (0 Claude Code, 1 Antigravity); empty: the CLI's default.
+    /// Mô hình chọn trên thẻ của CLI trong Cài đặt (0 Claude Code, 1 Antigravity); rỗng: mặc định của CLI.
     mo_hinh_rieng: [String; 2],
-    /// Reasoning effort from Settings: 0 the CLI's default, 1.. index + 1 into `NO_LUC`.
-    /// Mức suy luận từ Cài đặt: 0 mặc định của CLI, 1.. là vị trí + 1 trong `NO_LUC`.
-    no_luc: i32,
+    /// Reasoning effort chosen on the CLI's card: 0 the CLI's default, 1.. index + 1 into `NO_LUC`.
+    /// Mức suy luận chọn trên thẻ của CLI: 0 mặc định của CLI, 1.. là vị trí + 1 trong `NO_LUC`.
+    no_luc: [i32; 2],
     /// The user turned the agent off on purpose (no setup strip then).
     /// Người dùng chủ động tắt agent (khi đó không hiện dải thiết lập).
     tu_tat: bool,
@@ -234,7 +236,7 @@ impl Default for TT {
             muc: 0,
             mo_hinh_ep: None,
             mo_hinh_rieng: Default::default(),
-            no_luc: 0,
+            no_luc: [0; 2],
             tu_tat: false,
             mo_hinh_that: String::new(),
             phien: None,
@@ -332,7 +334,10 @@ impl TT {
         let mut ch = CauHinh::moi(noi, ct, thu_muc.to_path_buf());
         ch.quyen = self.quyen;
         ch.mo_hinh = self.mo_hinh(noi);
-        ch.no_luc = usize::try_from(self.no_luc - 1).ok().and_then(|i| NO_LUC.get(i)).map(|s| s.to_string());
+        // The level the card shows, lowered to one the model accepts when the CLI listed them.
+        // Mức thẻ đang hiện, hạ xuống mức mô hình nhận khi CLI có liệt kê các mức.
+        let i = so_cli(noi);
+        ch.no_luc = crate::cai_cli::no_luc_gui(i, ch.mo_hinh.as_deref().unwrap_or_default(), self.no_luc[i]);
         ch.tiep_tuc = self.ma_phien.clone();
         if let Some(d) = &self.phien_o {
             ch.nao = d.nao.clone();
@@ -1267,8 +1272,8 @@ fn lenh_cuc(l: LenhCuc, cau: &str) {
             t.ban_ghi.thong_bao(
                 tr("Model", "Mô hình"),
                 &loi::trf!(
-                    "{chu}\n\nChange: `/model <name>`; back to default: `/model mac-dinh`. Fast / Thorough are set in Settings › Agent.",
-                    "{chu}\n\nĐổi: `/model <tên>`; về mặc định: `/model mac-dinh`. Mức Nhanh / Kỹ đặt trong Cài đặt › Agent."
+                    "{chu}\n\nChange: `/model <name>`; back to default: `/model mac-dinh`. The model for every conversation is chosen on the CLI's card in Settings › Agent.",
+                    "{chu}\n\nĐổi: `/model <tên>`; về mặc định: `/model mac-dinh`. Mô hình dùng cho mọi cuộc trò chuyện được chọn trên thẻ của CLI trong Cài đặt › Agent."
                 ),
             );
         }),
@@ -1283,7 +1288,9 @@ fn lenh_cuc(l: LenhCuc, cau: &str) {
             t.mo_hinh_that.clear();
             dong_phien(t);
             t.pha = t.pha_nghi();
-            let chu = t.mo_hinh_ep.clone().map(|m| format!("`{m}`")).unwrap_or_else(|| tr("the CLI's default", "mặc định của CLI").into());
+            // Without a `/model` name the choice on the CLI's card applies again.
+            // Không còn tên từ `/model` thì lựa chọn trên thẻ của CLI lại có hiệu lực.
+            let chu = t.noi().and_then(|n| t.mo_hinh(n)).map(|m| format!("`{m}`")).unwrap_or_else(|| tr("the CLI's default", "mặc định của CLI").into());
             t.ban_ghi.thong_bao(
                 tr("Model changed", "Đổi mô hình"),
                 &loi::trf!(
@@ -1547,31 +1554,31 @@ pub fn khoi_tao(ui: &CuaSo, cd: &CaiDat, kt: KhoiTao) {
     KHOI.with(|m| ag.set_khoi(ModelRc::from(m.clone())));
     voi(|t| {
         t.muc = match kt.muc.as_deref() {
-            Some("mac_dinh") | Some("mac-dinh") => 0,
             Some("nhanh") => 1,
             Some("ky") => 2,
-            _ => cd.agent_muc.clamp(0, 2),
+            _ => 0,
         };
         t.quyen = MucQuyen::tu_so(cd.agent_quyen.clamp(0, 1));
         t.chuong_trinh_ep = kt.chuong_trinh.clone();
         t.tu_dong = kt.tu_dong;
         t.tu_tat = cd.agent == Some(2);
-        // CLI options kept outside `CaiDat`: `agent_no_luc` (mac_dinh | low … max) and one exact
-        // model name per CLI.
-        // Tuỳ chọn CLI nằm ngoài `CaiDat`: `agent_no_luc` (mac_dinh | low … max) và một tên mô
-        // hình chính xác cho từng CLI.
+        // CLI options kept outside `CaiDat`, one of each per CLI: the model (`--model`) and the
+        // reasoning level (mac_dinh | low … max). A file written before each CLI had its own:
+        // `agent_no_luc` was one level for both, `agent_muc` (nhanh | ky) one preset for both.
+        // Tuỳ chọn CLI nằm ngoài `CaiDat`, mỗi CLI một bộ: mô hình (`--model`) và mức suy luận
+        // (mac_dinh | low … max). Tệp ghi từ trước khi mỗi CLI có bộ riêng: `agent_no_luc` là
+        // một mức cho cả hai, `agent_muc` (nhanh | ky) là một mức đặt sẵn cho cả hai.
         let doc = crate::du_lieu::doc_cai_dat;
-        t.no_luc = doc("agent_no_luc").and_then(|v| NO_LUC.iter().position(|n| *n == v.trim())).map_or(0, |i| i as i32 + 1);
-        for (i, khoa) in KHOA_MO_HINH.iter().enumerate() {
-            t.mo_hinh_rieng[i] = doc(khoa).and_then(|v| ten_mo_hinh_hop_le(&v)).unwrap_or_default();
+        for (i, noi) in [NoiChay::ClaudeCode, NoiChay::Antigravity].into_iter().enumerate() {
+            t.no_luc[i] = doc(KHOA_NO_LUC[i]).or_else(|| doc("agent_no_luc")).and_then(|v| NO_LUC.iter().position(|n| *n == v.trim())).map_or(0, |i| i as i32 + 1);
+            t.mo_hinh_rieng[i] = match doc(KHOA_MO_HINH[i]) {
+                Some(v) => ten_mo_hinh_hop_le(&v).unwrap_or_default(),
+                None if kt.muc.is_none() => noi.mo_hinh_muc(cd.agent_muc).map(str::to_string).unwrap_or_default(),
+                None => String::new(),
+            };
         }
         t.dat_xem(thu_muc_dang_xem());
     });
-    ag.set_muc(voi(|t| t.muc));
-    let (no_luc, rieng) = voi(|t| (t.no_luc, t.mo_hinh_rieng.clone()));
-    ag.set_no_luc(no_luc);
-    ag.set_mo_hinh_claude(rieng[0].as_str().into());
-    ag.set_mo_hinh_agy(rieng[1].as_str().into());
 
     ag.on_gui(|cau| gui_cau(cau.as_str()));
     ag.on_dung(|| {
@@ -1788,8 +1795,8 @@ pub fn so_cli(noi: NoiChay) -> usize {
     }
 }
 
-/// Keys of the exact model names in `cai_dat.txt`, by [`so_cli`].
-/// Khoá của tên mô hình chính xác trong `cai_dat.txt`, theo [`so_cli`].
+/// Keys of the model chosen for each CLI in `cai_dat.txt`, by [`so_cli`].
+/// Khoá của mô hình đã chọn cho từng CLI trong `cai_dat.txt`, theo [`so_cli`].
 pub const KHOA_MO_HINH: [&str; 2] = ["agent_mo_hinh_claude", "agent_mo_hinh_agy"];
 
 /// A model name that may go after `--model`: one word of letters, digits and `- _ . : / @ [ ]`,
@@ -1817,24 +1824,48 @@ fn mo_lai_vi_doi_mo_hinh(t: &mut TT) {
     }
 }
 
-/// Changes the reasoning effort in Settings (0 the CLI's default, 1 low … 5 max).
-/// Đổi mức suy luận trong Cài đặt (0 mặc định của CLI, 1 low … 5 max).
-pub fn doi_no_luc(muc: i32) {
+/// Keys of the reasoning levels in `cai_dat.txt`, by [`so_cli`].
+/// Khoá của mức suy luận trong `cai_dat.txt`, theo [`so_cli`].
+pub const KHOA_NO_LUC: [&str; 2] = ["agent_no_luc_claude", "agent_no_luc_agy"];
+
+/// Changes the reasoning effort of one CLI (0 the CLI's default, 1 low … 5 max).
+/// Đổi mức suy luận của một CLI (0 mặc định của CLI, 1 low … 5 max).
+pub fn doi_no_luc(cli: usize, muc: i32) {
     voi(|t| {
-        t.no_luc = muc.clamp(0, NO_LUC.len() as i32);
-        mo_lai_vi_doi_mo_hinh(t);
+        if let Some(o) = t.no_luc.get_mut(cli) {
+            *o = muc.clamp(0, NO_LUC.len() as i32);
+            // Only the CLI in use has a process to restart.
+            // Chỉ CLI đang dùng mới có tiến trình cần mở lại.
+            if t.noi().map(so_cli) == Some(cli) {
+                mo_lai_vi_doi_mo_hinh(t);
+            }
+        }
     });
     cap_nhat();
 }
 
-/// Sets the exact model name of one CLI (already checked; empty clears it).
-/// Đặt tên mô hình chính xác của một CLI (đã kiểm; rỗng là bỏ).
+/// Model ("" is the CLI's default) and reasoning level (0 the CLI's default) chosen for one CLI.
+/// Mô hình ("" là mặc định của CLI) và mức suy luận (0 là mặc định của CLI) đã chọn cho một CLI.
+pub fn lua_chon(cli: usize) -> (String, i32) {
+    voi(|t| (t.mo_hinh_rieng.get(cli).cloned().unwrap_or_default(), t.no_luc.get(cli).copied().unwrap_or(0)))
+}
+
+/// Program forced with `--agent-chuong-trinh` (tests: the fake CLI stands in for both CLIs).
+/// Chương trình bị ép bằng `--agent-chuong-trinh` (kiểm thử: CLI giả đứng thay cả hai CLI).
+pub fn chuong_trinh_ep() -> Option<PathBuf> {
+    voi(|t| t.chuong_trinh_ep.clone())
+}
+
+/// Sets the model of one CLI (a name already checked; empty: the CLI's default).
+/// Đặt mô hình của một CLI (tên đã kiểm; rỗng: mặc định của CLI).
 pub fn doi_mo_hinh_rieng(cli: usize, ten: &str) {
     voi(|t| {
         if let Some(o) = t.mo_hinh_rieng.get_mut(cli) {
             *o = ten.to_string();
-            t.mo_hinh_ep = None;
-            mo_lai_vi_doi_mo_hinh(t);
+            if t.noi().map(so_cli) == Some(cli) {
+                t.mo_hinh_ep = None;
+                mo_lai_vi_doi_mo_hinh(t);
+            }
         }
     });
     cap_nhat();

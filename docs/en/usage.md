@@ -21,7 +21,7 @@
 
 ## Everyday use
 
-**Navigation pane** — drag an item of the Quick access group to reorder it; right-click to go back to the default order.
+**Navigation pane** — two modes that do not repeat each other, switched at the top of the pane. *Quick access* holds the places and tools you jump to: Home, pinned and known folders (drag to reorder; right-click to go back to the default order), This PC, then two sections that open and close. *Performance* shows processor, memory, each disk, network and each graphics card at a glance, like Task Manager's Performance tab (measured only while the section is on screen; click a row to open Task Manager). *System tools* gathers what right-clicking the Start button or the desktop offers: Installed apps, Power options, Event Viewer, System, Device Manager, Network connections, Disk Management, Computer Management, Terminal (in the folder you are viewing; the Admin one makes Windows ask first), Task Manager, Windows Settings, Run, Display settings, Personalize. *Tree* is the whole folder hierarchy, drives included.
 
 **Home and This PC** — Home shows Windows Quick access (pinned and frequent folders, synced with File Explorer; pin / unpin with right-click) and Recent files. This PC shows *Devices and drives* (each drive with its Windows icon, a usage bar and "x GB free of y GB") and, when there are any, *Network locations*; the known folders are on Home and in the navigation pane, as in Windows 11. Both pages and the navigation pane use the same icons File Explorer shows. Choose the start page in Settings › General › Open the app at.
 
@@ -59,7 +59,7 @@ Lower-case text ignores Vietnamese accents: `ban ve` finds `Bản vẽ`.
 
 ## Keyboard shortcuts
 
-Press F1 (or "?" at the top of Settings) for the full list. Most used:
+Press F1 (or Settings › Advanced › Keyboard shortcuts) for the full list. Most used:
 
 | Keys | Action |
 |---|---|

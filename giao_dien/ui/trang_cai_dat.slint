@@ -4,14 +4,14 @@
 // and of its cards wear it, so areas are told apart at a glance and a search result tells its group.
 // Typing in the search box shows every matching setting from all groups. Every change applies at once
 // and is written to cai_dat.txt (src/cai_dat.rs); Home switches are File Explorer's own (shared).
-// The gear panel at the right end of the command bar stays for quick changes (Agent / CLI).
+// The gear button at the right end of the command bar is the one way in (no separate quick panel).
 // Trang Cài đặt, mở thành tab riêng (như Cài đặt của Edge / Windows): cột nhóm bên trái có ô tìm,
 // cài đặt của nhóm đang chọn bên phải dạng thẻ (tên, dòng chú, điều khiển).
 // Mỗi nhóm có một sắc nhẹ riêng (Token.mau_nhom): ô biểu tượng của nhóm, của phần đầu trang và của
 // các thẻ thuộc nhóm đều mang sắc đó, nên nhìn là phân biệt được khu vực, kết quả tìm cũng cho biết nhóm.
 // Gõ vào ô tìm thì hiện mọi cài đặt khớp ở tất cả các nhóm. Mỗi thay đổi áp ngay và ghi vào
 // cai_dat.txt (src/cai_dat.rs); công tắc Trang chủ là của chính File Explorer (dùng chung).
-// Bảng bánh răng ở góc phải thanh lệnh vẫn giữ để đổi nhanh (Agent / CLI).
+// Nút bánh răng ở góc phải thanh lệnh là lối vào duy nhất (không còn bảng nhanh riêng).
 
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
@@ -19,7 +19,7 @@ import { NutBieuTuong, NutVien, VienBao } from "co_ban.slint";
 import { PhanDoan } from "phan_doan.slint";
 import { ONhap } from "o_nhap.slint";
 import { GD } from "trang_thai.slint";
-import { AG, CliGD } from "agent_tt.slint";
+import { AG, CliGD, MoHinhGD, HanMucGD } from "agent_tt.slint";
 import { DH } from "dieu_huong_tt.slint";
 
 // Windows 11 toggle switch, with its On / Off state written on the left.
@@ -247,68 +247,6 @@ component TheDoc inherits Rectangle {
     }
 }
 
-// One CLI of the Agent pane: found or not, version, sign-in, and the buttons that install it,
-// sign in, update it and open its own settings file. Asks Rust for a check when it appears.
-// Một CLI của khung Agent: có hay chưa, phiên bản, đăng nhập, và các nút cài, đăng nhập, cập nhật,
-// mở tệp cài đặt của chính nó. Khi hiện ra thì xin Rust kiểm tra.
-component TheCli inherits TheDoc {
-    in property <int> so;
-    property <CliGD> c: AG.cli[root.so];
-    ten: root.so == 0 ? "Claude Code" : "Antigravity CLI";
-    ky_hieu: KyHieu.dong_lenh;
-    chu_thich: c.trang_thai + "\n" + c.chi_tiet;
-    kieu_bao: c.cho ? 3 : c.co ? 1 : 2;
-    chu_bao: c.cho ? @tr("Checking…") : c.co ? @tr("Installed") : @tr("Not installed");
-    init => {
-        AG.lenh_cli("do", root.so);
-    }
-    HorizontalLayout {
-        spacing: Token.k2;
-        if !root.c.co: NutVien {
-            chu: @tr("Install");
-            kieu: 0;
-            mo: root.c.cho;
-            bam => {
-                AG.lenh_cli("cai", root.so);
-            }
-        }
-        if root.c.co: NutVien {
-            chu: root.c.dang_nhap == 1 ? @tr("Sign in again") : @tr("Sign in");
-            kieu: root.c.dang_nhap == 2 ? 0 : 1;
-            mo: root.c.cho;
-            bam => {
-                AG.lenh_cli("dang_nhap", root.so);
-            }
-        }
-        if root.c.co: NutVien {
-            chu: @tr("Update");
-            mo: root.c.cho;
-            bam => {
-                AG.lenh_cli("cap_nhat", root.so);
-            }
-        }
-        if root.c.co && root.so == 1: NutVien {
-            chu: @tr("List models");
-            mo: root.c.cho;
-            bam => {
-                AG.lenh_cli("mo_hinh", root.so);
-            }
-        }
-        if root.c.co: NutVien {
-            chu: @tr("Settings file");
-            bam => {
-                AG.lenh_cli("tep", root.so);
-            }
-        }
-        NutVien {
-            chu: @tr("Check again");
-            bam => {
-                AG.lenh_cli("do_lai", root.so);
-            }
-        }
-    }
-}
-
 // Segmented choice inside a card (dimmed and inert when not available).
 // Phân đoạn chọn trong thẻ (mờ và không đổi khi không dùng được).
 component Chon inherits PhanDoan {
@@ -319,6 +257,458 @@ component Chon inherits PhanDoan {
     doi(i) => {
         if (!root.mo) {
             root.chon_moi(i);
+        }
+    }
+}
+
+// A named part of a CLI card: a small heading, then its content.
+// Một phần có tên của thẻ CLI: tiêu đề nhỏ, rồi tới nội dung.
+component PhanThe inherits VerticalLayout {
+    in property <string> ten;
+    spacing: Token.k2;
+    Text {
+        text: root.ten;
+        font-size: Token.co_nhan;
+        font-weight: Token.dam;
+        color: Token.chu_2;
+    }
+
+    @children
+}
+
+// A one-line input inside a bordered pill.
+// Ô nhập một dòng nằm trong viên thuốc có viền.
+component OVien inherits Rectangle {
+    in-out property <string> chu <=> o.chu;
+    in property <string> goi_y;
+    callback xong(string);
+    height: Token.cao_nut;
+    border-radius: Token.bo_nut;
+    background: Token.nen;
+    border-width: Token.net;
+    border-color: o.dang_go ? Token.nhan : Token.vien;
+    o := ONhap {
+        x: Token.k3;
+        width: parent.width - Token.k3 * 2;
+        goi_y: root.goi_y;
+        xong(s) => {
+            root.xong(s);
+        }
+    }
+}
+
+// One model in the list of a CLI card: name, what is sent as --model, the CLI's own description.
+// Một mô hình trong danh sách của thẻ CLI: tên, chữ gửi bằng --model, mô tả của chính CLI.
+component HangMoHinh inherits Rectangle {
+    in property <MoHinhGD> m;
+    in property <bool> chon;
+    callback bam();
+    height: root.m.mo_ta == "" ? Token.cao_nut : Token.cao_nut + Token.k4;
+    border-radius: Token.bo_goi_y;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: list-item;
+    accessible-label: root.m.ten;
+    accessible-description: root.m.mo_ta;
+    accessible-item-selected: root.chon;
+    accessible-action-default => {
+        root.bam();
+    }
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Token.k2;
+        padding-right: Token.k3;
+        spacing: Token.k2;
+        VerticalLayout {
+            alignment: center;
+            BieuTuong {
+                width: Token.co_bt;
+                ky_hieu: KyHieu.dau_chon;
+                color: Token.nhan;
+                opacity: root.chon ? 1 : 0;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Token.khe;
+            HorizontalLayout {
+                spacing: Token.k2;
+                Text {
+                    text: root.m.ten;
+                    font-size: Token.co_nut;
+                    font-weight: root.chon ? Token.dam : Token.thuong;
+                    color: Token.chu;
+                    overflow: elide;
+                }
+
+                if root.m.ma != "" && root.m.ma != root.m.ten: Text {
+                    horizontal-stretch: 1;
+                    text: root.m.ma;
+                    font-family: Token.phong_ma;
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.m.ma == "" || root.m.ma == root.m.ten: Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+
+            if root.m.mo_ta != "": Text {
+                text: root.m.mo_ta;
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// One CLI of the Agent pane, everything about it on one card: found or not, version, account,
+// the model and the reasoning level the Agent pane starts it with, what is left of the plan's
+// limits, its own settings file, and the commands that install it, sign in and update it. Those
+// run in the background; what they print shows up at the bottom of the card. Asks Rust for a
+// check when it appears.
+// Một CLI của khung Agent, mọi thứ về nó nằm trên một thẻ: có hay chưa, phiên bản, tài khoản, mô
+// hình và mức suy luận mà khung Agent dùng khi mở nó, hạn mức còn lại của gói, tệp cài đặt của
+// chính nó, và các lệnh cài, đăng nhập, cập nhật. Các lệnh đó chạy ngầm; những gì chúng in ra
+// hiện ở cuối thẻ. Khi hiện ra thì xin Rust kiểm tra.
+component TheCli inherits Rectangle {
+    in property <int> so;
+    in property <int> nhom: -1;
+    property <CliGD> c: AG.cli[root.so];
+    property <[MoHinhGD]> mo_hinh: root.so == 0 ? AG.mo_hinh_0 : AG.mo_hinh_1;
+    property <[HanMucGD]> han_muc: root.so == 0 ? AG.han_muc_0 : AG.han_muc_1;
+    // The model list is open.
+    // Danh sách mô hình đang mở.
+    property <bool> mo_ds;
+    // A command of this card is running: the other commands wait.
+    // Một lệnh của thẻ này đang chạy: các lệnh khác phải chờ.
+    property <bool> ban: c.cho || c.dang_chay;
+    border-radius: Token.bo_the;
+    background: Token.mat;
+    border-width: Token.net;
+    border-color: Token.vien;
+    accessible-role: groupbox;
+    accessible-label: root.so == 0 ? "Claude Code" : "Antigravity CLI";
+    init => {
+        AG.lenh_cli("do", root.so);
+    }
+    VerticalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k4;
+        padding-top: Token.k3;
+        padding-bottom: Token.k4;
+        spacing: Token.k4;
+        ChuThe {
+            ten: root.so == 0 ? "Claude Code" : "Antigravity CLI";
+            ky_hieu: KyHieu.dong_lenh;
+            nhom: root.nhom;
+            chu_thich: root.c.trang_thai + "\n" + root.c.chi_tiet + (root.c.tai_khoan == "" ? "" : "\n" + @tr("Account: {}", root.c.tai_khoan));
+            kieu_bao: root.c.cho || root.c.dang_hoi || root.c.dang_chay ? 3 : !root.c.co || root.c.dang_nhap == 2 ? 2 : 1;
+            chu_bao: root.c.dang_chay ? @tr("Running…") : root.c.cho || root.c.dang_hoi ? @tr("Checking…") : !root.c.co ? @tr("Not installed") : root.c.dang_nhap == 2 ? @tr("Not signed in") : root.c.dang_nhap == 1 ? @tr("Signed in") : @tr("Installed");
+        }
+
+        // ----- Commands -----
+        // ----- Các lệnh -----
+        HorizontalLayout {
+            alignment: start;
+            spacing: Token.k2;
+            if !root.c.co: NutVien {
+                chu: @tr("Install");
+                kieu: 0;
+                mo: root.ban;
+                bam => {
+                    AG.lenh_cli("cai", root.so);
+                }
+            }
+            if root.c.co: NutVien {
+                chu: root.c.dang_nhap == 1 ? @tr("Sign in again") : @tr("Sign in");
+                kieu: root.c.dang_nhap == 2 ? 0 : 1;
+                mo: root.ban;
+                bam => {
+                    AG.lenh_cli("dang_nhap", root.so);
+                }
+            }
+            if root.c.co: NutVien {
+                chu: @tr("Update");
+                mo: root.ban;
+                bam => {
+                    AG.lenh_cli("cap_nhat", root.so);
+                }
+            }
+            NutVien {
+                chu: @tr("Refresh");
+                ky_hieu: KyHieu.tai_lai;
+                goi_y: @tr("Looks for the CLI again and asks it for its version, account, models and limits.");
+                mo: root.c.dang_hoi;
+                bam => {
+                    AG.lenh_cli("do_lai", root.so);
+                }
+            }
+            if root.c.dang_chay: NutVien {
+                chu: @tr("Stop");
+                ky_hieu: KyHieu.dung;
+                kieu: 2;
+                bam => {
+                    AG.lenh_cli("dung", root.so);
+                }
+            }
+        }
+
+        // ----- Output of the background command -----
+        // ----- Đầu ra của lệnh chạy ngầm -----
+        if root.c.nhat_ky != "": PhanThe {
+            ten: root.c.dang_chay ? @tr("{} · running in the background", root.c.ten_viec) : @tr("{} · finished", root.c.ten_viec);
+            Rectangle {
+                border-radius: Token.bo_goi_y;
+                background: Token.nen;
+                border-width: Token.net;
+                border-color: Token.vien;
+                VerticalLayout {
+                    padding: Token.k3;
+                    Text {
+                        text: root.c.nhat_ky;
+                        font-family: Token.phong_ma;
+                        font-size: Token.co_nhan;
+                        color: Token.chu_2;
+                        wrap: char-wrap;
+                        accessible-role: text;
+                    }
+                }
+            }
+
+            if root.c.dang_chay: HorizontalLayout {
+                spacing: Token.k2;
+                o_gui := OVien {
+                    horizontal-stretch: 1;
+                    goi_y: @tr("The command asks for a code or an answer? Type it here");
+                    xong(s) => {
+                        AG.gui_dong_cli(root.so, s);
+                        self.chu = "";
+                    }
+                }
+
+                NutVien {
+                    chu: @tr("Send");
+                    bam => {
+                        AG.gui_dong_cli(root.so, o_gui.chu);
+                        o_gui.chu = "";
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: Token.k2;
+                if root.c.lien_ket != "": NutVien {
+                    chu: @tr("Open the link");
+                    ky_hieu: KyHieu.lien_ket;
+                    kieu: 0;
+                    goi_y: root.c.lien_ket;
+                    bam => {
+                        AG.lenh_cli("mo_lien_ket", root.so);
+                    }
+                }
+                if root.c.co && root.c.dang_nhap != 1: NutVien {
+                    chu: @tr("Sign in in a terminal window");
+                    goi_y: @tr("Opens a PowerShell window that runs the same sign-in, for when the background way does not get through.");
+                    mo: root.c.cho;
+                    bam => {
+                        AG.lenh_cli("terminal", root.so);
+                    }
+                }
+                if !root.c.dang_chay: NutVien {
+                    chu: @tr("Hide");
+                    kieu: 3;
+                    bam => {
+                        AG.lenh_cli("an_nhat_ky", root.so);
+                    }
+                }
+            }
+        }
+
+        // ----- Model -----
+        // ----- Mô hình -----
+        if root.c.co: PhanThe {
+            ten: @tr("Model");
+            HorizontalLayout {
+                alignment: start;
+                NutVien {
+                    chu: root.c.ten_mo_hinh;
+                    mui_ten: true;
+                    bam => {
+                        root.mo_ds = !root.mo_ds;
+                    }
+                }
+            }
+
+            if root.mo_ds: Rectangle {
+                border-radius: Token.bo_goi_y + Token.k1;
+                background: Token.nen;
+                border-width: Token.net;
+                border-color: Token.vien;
+                accessible-role: list;
+                accessible-label: @tr("Models");
+                VerticalLayout {
+                    padding: Token.k1;
+                    spacing: Token.khe;
+                    for m in root.mo_hinh: HangMoHinh {
+                        m: m;
+                        chon: m.ma == root.c.mo_hinh_chon;
+                        bam => {
+                            AG.dat_mo_hinh(root.so, m.ma);
+                            root.mo_ds = false;
+                        }
+                    }
+                    if root.mo_hinh.length <= 1: Text {
+                        text: root.c.dang_hoi ? @tr("Asking the CLI for its models…") : @tr("The CLI didn't list its models (not signed in, or it couldn't be asked). A name can still be typed below.");
+                        font-size: Token.co_nhan;
+                        color: Token.chu_3;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        padding: Token.k1;
+                        spacing: Token.k2;
+                        o_ten := OVien {
+                            horizontal-stretch: 1;
+                            goi_y: @tr("Another model name");
+                            xong(s) => {
+                                if (s != "") {
+                                    AG.dat_mo_hinh(root.so, s);
+                                    self.chu = "";
+                                    root.mo_ds = false;
+                                }
+                            }
+                        }
+
+                        NutVien {
+                            chu: @tr("Apply");
+                            bam => {
+                                if (o_ten.chu != "") {
+                                    AG.dat_mo_hinh(root.so, o_ten.chu);
+                                    o_ten.chu = "";
+                                    root.mo_ds = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ----- Reasoning effort -----
+        // ----- Mức suy luận -----
+        if root.c.co: PhanThe {
+            ten: @tr("Reasoning effort");
+            HorizontalLayout {
+                alignment: start;
+                Chon {
+                    muc: [@tr("Default"), @tr("Low"), @tr("Medium"), @tr("High"), @tr("Extra high"), @tr("Max")];
+                    chon: root.c.no_luc;
+                    chon_moi(i) => {
+                        AG.dat_no_luc(root.so, i);
+                    }
+                }
+            }
+
+            Text {
+                text: root.c.chu_no_luc;
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                wrap: word-wrap;
+            }
+        }
+
+        // ----- What is left of the plan's limits -----
+        // ----- Hạn mức còn lại của gói -----
+        if root.c.co: PhanThe {
+            ten: @tr("Usage left");
+            for h in root.han_muc: VerticalLayout {
+                spacing: Token.k1;
+                HorizontalLayout {
+                    spacing: Token.k2;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: h.ten;
+                        font-size: Token.co_nut;
+                        color: Token.chu;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: h.chu;
+                        font-size: Token.co_nhan;
+                        color: Token.chu_3;
+                        vertical-alignment: center;
+                    }
+                }
+
+                thanh := Rectangle {
+                    height: Token.cham;
+                    border-radius: Token.cham / 2;
+                    background: Token.mat_3;
+                    accessible-role: progress-indicator;
+                    accessible-label: h.ten;
+                    accessible-value: h.chu;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * clamp(h.con_lai, 0, 1);
+                        border-radius: Token.cham / 2;
+                        background: h.con_lai <= 0.1 ? Token.nguy : h.con_lai <= 0.25 ? Token.luu_y : Token.tot;
+                    }
+                }
+            }
+            if root.han_muc.length == 0: Text {
+                text: root.c.dang_hoi ? @tr("Asking the CLI…") : @tr("The CLI didn't report its limits (not signed in, or this version doesn't tell).");
+                font-size: Token.co_nhan;
+                color: Token.chu_3;
+                wrap: word-wrap;
+            }
+        }
+
+        // ----- The CLI's own settings file -----
+        // ----- Tệp cài đặt của chính CLI -----
+        if root.c.co: PhanThe {
+            ten: @tr("The CLI's own settings");
+            HorizontalLayout {
+                spacing: Token.k3;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: Token.khe;
+                    Text {
+                        text: root.c.cai_dat_cli;
+                        font-size: Token.co_nut;
+                        color: Token.chu;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: root.c.tep_cai_dat;
+                        font-family: Token.phong_ma;
+                        font-size: Token.co_nhan;
+                        color: Token.chu_3;
+                        wrap: char-wrap;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    NutVien {
+                        chu: @tr("Open file");
+                        bam => {
+                            AG.lenh_cli("tep", root.so);
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -447,6 +837,9 @@ export component TrangCaiDat inherits Rectangle {
 
     // Whether a setting of group `n` whose name is `chu` is shown: its group is selected, or it matches the search.
     // Một cài đặt thuộc nhóm `n`, tên `chu` có hiện không: nhóm của nó đang chọn, hoặc nó khớp ô tìm.
+    // Words the two CLI cards answer to in the Settings search.
+    // Các từ mà hai thẻ CLI khớp trong ô tìm của Cài đặt.
+    property <string> tu_khoa_cli: @tr("Model") + " " + @tr("Reasoning effort") + " " + @tr("Usage left") + " " + @tr("Sign in") + " " + @tr("Update") + " " + @tr("Install") + " " + @tr("Account: {}", "");
     function hien(n: int, chu: string) -> bool {
         return root.tim == "" ? root.nhom == n : GD.cai_dat_khop(root.cac_nhom[n].ten + " " + chu, root.tim);
     }
@@ -980,78 +1373,13 @@ export component TrangCaiDat inherits Rectangle {
                         }
                     }
                 }
-                if root.hien(6, "Claude Code"): TheCli {
+                if root.hien(6, "Claude Code " + root.tu_khoa_cli): TheCli {
                     nhom: 6;
                     so: 0;
                 }
-                if root.hien(6, "Antigravity CLI"): TheCli {
+                if root.hien(6, "Antigravity CLI " + root.tu_khoa_cli): TheCli {
                     nhom: 6;
                     so: 1;
-                }
-                if root.hien(6, @tr("Model")): TheDoc {
-                    nhom: 6;
-                    ten: @tr("Model");
-                    ky_hieu: KyHieu.hoi;
-                    chu_thich: AG.muc == 0 ? @tr("The CLI's default model (depends on your account).") : AG.muc == 1 ? @tr("A fast model that thinks less.") : @tr("A larger model that thinks harder and is slower.");
-                    Chon {
-                        muc: [@tr("Default"), @tr("Fast"), @tr("Thorough")];
-                        chon: AG.muc;
-                        chon_moi(i) => {
-                            GD.doi_cai_dat("agent_muc", i);
-                        }
-                    }
-                }
-                if root.hien(6, @tr("Exact model name")): TheDoc {
-                    nhom: 6;
-                    ten: AG.chon == 1 ? @tr("Exact model name for Antigravity CLI") : @tr("Exact model name for Claude Code");
-                    ky_hieu: KyHieu.doi_ten;
-                    chu_thich: AG.chon == 1 ? @tr("Sent to agy as --model and used instead of the Model choice. Leave it empty to use that choice. List models on the Antigravity CLI card shows the names.") : @tr("Sent to claude as --model and used instead of the Model choice. Leave it empty to use that choice. An alias (fable, opus, sonnet) or a full model name.");
-                    HorizontalLayout {
-                        property <string> goc: AG.chon == 1 ? AG.mo_hinh_agy : AG.mo_hinh_claude;
-                        spacing: Token.k2;
-                        changed goc => {
-                            o_mo_hinh.chu = self.goc;
-                        }
-                        init => {
-                            o_mo_hinh.chu = self.goc;
-                        }
-                        Rectangle {
-                            width: Token.rong_bang_chon;
-                            height: Token.cao_nut;
-                            border-radius: Token.bo_nut;
-                            background: Token.nen;
-                            border-width: Token.net;
-                            border-color: o_mo_hinh.dang_go ? Token.nhan : Token.vien;
-                            o_mo_hinh := ONhap {
-                                x: Token.k3;
-                                width: parent.width - Token.k3 * 2;
-                                goi_y: @tr("Model name");
-                                xong(s) => {
-                                    AG.dat_mo_hinh(AG.chon == 1 ? 1 : 0, s);
-                                }
-                            }
-                        }
-
-                        NutVien {
-                            chu: @tr("Apply");
-                            bam => {
-                                AG.dat_mo_hinh(AG.chon == 1 ? 1 : 0, o_mo_hinh.chu);
-                            }
-                        }
-                    }
-                }
-                if root.hien(6, @tr("Reasoning effort")): TheDoc {
-                    nhom: 6;
-                    ten: @tr("Reasoning effort");
-                    ky_hieu: KyHieu.tiep_tuc;
-                    chu_thich: AG.no_luc == 0 ? @tr("The CLI decides how hard the model thinks (its own settings apply).") : @tr("Sent to the CLI as --effort. Higher levels think longer, answer slower and use more of your plan.");
-                    Chon {
-                        muc: [@tr("Default"), @tr("Low"), @tr("Medium"), @tr("High"), @tr("Extra high"), @tr("Max")];
-                        chon: AG.no_luc;
-                        chon_moi(i) => {
-                            GD.doi_cai_dat("agent_no_luc", i);
-                        }
-                    }
                 }
                 if root.hien(6, @tr("Starting permission level")): TheDoc {
                     nhom: 6;

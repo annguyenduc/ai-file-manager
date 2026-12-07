@@ -20,11 +20,11 @@ AI File Manager giữ bố cục quen thuộc của File Explorer, thêm tab, ch
 - **Biết bạn đang ở đâu.** Phiên mở tại thư mục của ngăn đang dùng. Kéo tệp vào khung để đính kèm; hội thoại được lưu theo từng thư mục.
 - **Bạn giữ quyền kiểm soát.** Mặc định là *Chỉ đọc*: Agent không sửa tệp cho tới khi bạn nâng mức quyền. Mức *Toàn quyền* phải xác nhận mỗi lần bật và không được nhớ.
 
-| Ba mức quyền | Cài và đăng nhập CLI ngay trong Cài đặt |
+| Ba mức quyền | Mỗi CLI một thẻ: đăng nhập, mô hình, mức suy luận, hạn mức |
 |---|---|
-| ![Bảng chọn mức quyền của khung Agent](docs/images/agent-quyen.png) | ![Thẻ Claude Code và Antigravity CLI trong Cài đặt › Agent](docs/images/cai-dat-agent.png) |
+| ![Bảng chọn mức quyền của khung Agent](docs/images/agent-quyen.png) | ![Thẻ Claude Code trong Cài đặt › Agent: tài khoản, mô hình, mức suy luận, hạn mức còn lại (dữ liệu mẫu)](docs/images/cai-dat-agent.png) |
 
-Máy chưa có CLI nào thì Cài đặt › Agent có nút *Cài đặt* và *Đăng nhập* cho từng CLI. Chi tiết: [Khung Agent](docs/vi/agent.md).
+Cài đặt › Agent có một thẻ cho mỗi CLI: cài, đăng nhập, chọn mô hình và mức suy luận, xem hạn mức còn lại, tất cả ngay trên thẻ. Chi tiết: [Khung Agent](docs/vi/agent.md).
 
 ### 2. Làm việc với tệp nhanh hơn
 
@@ -95,7 +95,7 @@ The screenshots above show the Vietnamese interface; the app also runs in Englis
 - **It knows where you are.** The session opens in the active pane's folder. Drag files into the panel to attach them; conversations are saved per folder.
 - **You stay in control.** The default level is *Read only*: the agent edits no file until you raise the permission level. *Full access* must be confirmed every time it is turned on and is never remembered.
 
-On a PC with no CLI yet, Settings › Agent has *Install* and *Sign in* buttons for each CLI. Details: [Agent panel](docs/en/agent.md).
+Settings › Agent has one card per CLI: install, sign in, choose the model and reasoning effort, see what is left of your plan's limits, all on the card. Details: [Agent panel](docs/en/agent.md).
 
 ### 2. Faster work with files
 

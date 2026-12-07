@@ -937,12 +937,11 @@ impl BoDieuKhien {
         self.dong_bo();
     }
 
-    /// "All settings": switches to the Settings tab if one is open, otherwise opens it in a new tab.
-    /// "Mọi cài đặt": chuyển sang tab Cài đặt nếu đã mở, không thì mở trong tab mới.
+    /// The gear button: switches to the Settings tab if one is open, otherwise opens it in a new tab.
+    /// Nút bánh răng: chuyển sang tab Cài đặt nếu đã mở, không thì mở trong tab mới.
     pub fn mo_trang_cai_dat(&self) {
         let co = self.trang_thai.borrow().cac_tab().iter().position(|tab| tab.ngan.iter().any(|n| n.vi_tri_ao() == Some(ViTriAo::CaiDat)));
         if let Some(ui) = self.ui() {
-            ui.global::<GD>().set_hien_cai_dat(false);
             crate::cai_dat::dat_cong_tac_trang_chu(&ui);
         }
         match co {

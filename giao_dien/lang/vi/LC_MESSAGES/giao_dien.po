@@ -4,18 +4,11 @@ msgstr ""
 "Language: vi\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-
 msgid "Opacity: window background {0}%, frame {1}%, pane {2}%. Text always keeps 4.5:1 contrast."
 msgstr "Độ đục: nền cửa sổ {0}%, khung {1}%, ngăn {2}%. Chữ luôn đạt tương phản 4.5:1."
 
 msgid "Settings"
 msgstr "Cài đặt"
-
-msgid "Keyboard shortcuts (F1)"
-msgstr "Phím tắt (F1)"
-
-msgid "Close (Esc)"
-msgstr "Đóng (Esc)"
 
 msgid "Appearance"
 msgstr "Giao diện"
@@ -95,9 +88,6 @@ msgstr "Xanh EHD"
 msgid "Both are adjusted for enough contrast on surfaces."
 msgstr "Cả hai được chỉnh cho đủ tương phản trên nền mặt."
 
-msgid "Window"
-msgstr "Cửa sổ"
-
 msgid "Open new folders in"
 msgstr "Mở thư mục mới trong"
 
@@ -152,32 +142,14 @@ msgstr "Bật thì bấm đúp thư mục hay ổ đĩa sẽ mở ở đây thay
 msgid "Agent panel CLI"
 msgstr "CLI của khung Agent"
 
-
-
 msgid "The Agent panel doesn't run any CLI."
 msgstr "Khung Agent không chạy CLI nào."
-
 
 msgid "Model"
 msgstr "Mô hình"
 
 msgid "Default"
 msgstr "Mặc định"
-
-msgid "Fast"
-msgstr "Nhanh"
-
-msgid "Thorough"
-msgstr "Kỹ"
-
-msgid "The CLI's default model (depends on your account)."
-msgstr "Mô hình mặc định của CLI (theo tài khoản)."
-
-msgid "A fast model that thinks less."
-msgstr "Mô hình nhanh, nghĩ ít."
-
-msgid "A larger model that thinks harder and is slower."
-msgstr "Mô hình lớn hơn, nghĩ kỹ hơn, chậm hơn."
 
 msgid "Starting permission level"
 msgstr "Mức quyền khi mở"
@@ -238,9 +210,6 @@ msgstr "Sao chép"
 
 msgid "Paste"
 msgstr "Dán"
-
-msgid "Select All"
-msgstr "Chọn tất cả"
 
 msgid "Run this plan?"
 msgstr "Làm kế hoạch này?"
@@ -831,17 +800,11 @@ msgstr "Mở tab mới (Ctrl+T)"
 msgid "Quick access"
 msgstr "Truy cập nhanh"
 
-msgid "Folders"
-msgstr "Thư mục"
-
 msgid "Loading…"
 msgstr "Đang tải…"
 
 msgid "No folders in Quick access yet."
 msgstr "Chưa có thư mục nào ở Truy cập nhanh."
-
-msgid "No common folders found."
-msgstr "Không tìm thấy thư mục quen nào."
 
 msgid "Recent"
 msgstr "Gần đây"
@@ -888,9 +851,6 @@ msgstr "+ {} mục đã chọn"
 msgid "Tree"
 msgstr "Cây"
 
-msgid "All settings"
-msgstr "Mọi cài đặt"
-
 msgid "General"
 msgstr "Chung"
 
@@ -920,7 +880,6 @@ msgstr "Cho thư mục chưa có kiểu xem riêng. Đổi bố cục trong mộ
 
 msgid "Compact"
 msgstr "Gọn"
-
 
 msgid "Show extensions such as .docx for known file types. Unknown extensions are always shown."
 msgstr "Hiện đuôi như .docx cho các loại tệp đã biết. Đuôi lạ luôn hiện."
@@ -1114,9 +1073,6 @@ msgstr "Trang trước"
 msgid "Next page"
 msgstr "Trang sau"
 
-msgid "Antigravity CLI isn't installed on this PC yet. Install it and sign in from All settings › Agent."
-msgstr "Máy này chưa cài Antigravity CLI. Cài và đăng nhập trong Mọi cài đặt › Agent."
-
 msgid "Antigravity CLI isn't installed on this PC yet. Use its card below to install it and sign in."
 msgstr "Máy này chưa cài Antigravity CLI. Dùng thẻ của nó bên dưới để cài và đăng nhập."
 
@@ -1126,12 +1082,6 @@ msgstr "Chưa cài Antigravity CLI"
 msgid "Apply"
 msgstr "Áp dụng"
 
-msgid "Check again"
-msgstr "Kiểm tra lại"
-
-msgid "Claude Code isn't installed on this PC yet. Install it and sign in from All settings › Agent."
-msgstr "Máy này chưa cài Claude Code. Cài và đăng nhập trong Mọi cài đặt › Agent."
-
 msgid "Claude Code isn't installed on this PC yet. Use its card below to install it and sign in."
 msgstr "Máy này chưa cài Claude Code. Dùng thẻ của nó bên dưới để cài và đăng nhập."
 
@@ -1140,15 +1090,6 @@ msgstr "Chưa cài Claude Code"
 
 msgid "Date created: {}"
 msgstr "Ngày tạo: {}"
-
-msgid "Exact model name"
-msgstr "Tên mô hình chính xác"
-
-msgid "Exact model name for Antigravity CLI"
-msgstr "Tên mô hình chính xác cho Antigravity CLI"
-
-msgid "Exact model name for Claude Code"
-msgstr "Tên mô hình chính xác cho Claude Code"
 
 msgid "Extra high"
 msgstr "Rất cao"
@@ -1165,11 +1106,8 @@ msgstr "Cài Antigravity CLI"
 msgid "Install Claude Code"
 msgstr "Cài Claude Code"
 
-msgid "Install runs the official command in a PowerShell window; no administrator rights are needed. After that, sign in from Settings › Agent."
-msgstr "Nút Cài đặt chạy lệnh chính thức trong một cửa sổ PowerShell; không cần quyền quản trị. Sau đó đăng nhập trong Cài đặt › Agent."
-
-msgid "List models"
-msgstr "Danh sách mô hình"
+msgid "Install runs the official command in the background and opens Settings › Agent, where its progress shows; no administrator rights are needed. After that, sign in there."
+msgstr "Nút Cài đặt chạy ngầm lệnh chính thức và mở Cài đặt › Agent, nơi hiện tiến độ của lệnh; không cần quyền quản trị. Sau đó đăng nhập ngay tại đó."
 
 msgid "Low"
 msgstr "Thấp"
@@ -1179,9 +1117,6 @@ msgstr "Tối đa"
 
 msgid "Medium"
 msgstr "Vừa"
-
-msgid "Model name"
-msgstr "Tên mô hình"
 
 msgid "Network locations"
 msgstr "Vị trí mạng"
@@ -1198,20 +1133,8 @@ msgstr "Khôi phục tuỳ chọn thư mục mặc định"
 msgid "Search"
 msgstr "Tìm kiếm"
 
-msgid "Sent to agy as --model and used instead of the Model choice. Leave it empty to use that choice. List models on the Antigravity CLI card shows the names."
-msgstr "Gửi cho agy bằng --model và được dùng thay lựa chọn Mô hình. Để trống thì dùng lựa chọn đó. Nút Danh sách mô hình trên thẻ Antigravity CLI cho biết các tên."
-
-msgid "Sent to claude as --model and used instead of the Model choice. Leave it empty to use that choice. An alias (fable, opus, sonnet) or a full model name."
-msgstr "Gửi cho claude bằng --model và được dùng thay lựa chọn Mô hình. Để trống thì dùng lựa chọn đó. Điền bí danh (fable, opus, sonnet) hoặc tên mô hình đầy đủ."
-
-msgid "Sent to the CLI as --effort. Higher levels think longer, answer slower and use more of your plan."
-msgstr "Gửi cho CLI bằng --effort. Mức càng cao thì mô hình nghĩ càng lâu, trả lời chậm hơn và tốn nhiều lượt dùng hơn."
-
 msgid "Set up the Agent"
 msgstr "Thiết lập Agent"
-
-msgid "Settings file"
-msgstr "Tệp cài đặt"
 
 msgid "Show files and folders marked as hidden. Protected system files have their own switch below."
 msgstr "Hiện tệp và thư mục được đánh dấu ẩn. Tệp hệ thống được bảo vệ có công tắc riêng bên dưới."
@@ -1228,9 +1151,6 @@ msgstr "Khung Agent chạy CLI này trong thư mục đang mở, bằng tài kho
 msgid "The Agent panel works through one of two command-line tools. Claude Code needs a Claude Pro, Max, Team or Enterprise plan, or a Console account. Antigravity CLI needs a Google account. Pick one to install; the other can be added later in Settings › Agent."
 msgstr "Khung Agent làm việc qua một trong hai công cụ dòng lệnh. Claude Code cần gói Claude Pro, Max, Team hoặc Enterprise, hoặc tài khoản Console. Antigravity CLI cần tài khoản Google. Hãy chọn một cái để cài; cái còn lại có thể thêm sau trong Cài đặt › Agent."
 
-msgid "The CLI decides how hard the model thinks (its own settings apply)."
-msgstr "CLI tự quyết mô hình nghĩ kỹ đến đâu (theo cài đặt của chính nó)."
-
 msgid "The switches taken from File Explorer's Folder Options (General, View, Search) go back to the Windows defaults. Other settings are kept."
 msgstr "Các công tắc lấy từ Tuỳ chọn thư mục của File Explorer (Chung, Xem, Tìm kiếm) trở về mặc định của Windows. Các cài đặt khác giữ nguyên."
 
@@ -1240,11 +1160,8 @@ msgstr "Loại: {}"
 msgid "Update"
 msgstr "Cập nhật"
 
-msgid "Waiting for the PowerShell window. When it is done, sign in from Settings › Agent."
-msgstr "Đang chờ cửa sổ PowerShell. Khi xong, hãy đăng nhập trong Cài đặt › Agent."
-
-msgid "Options"
-msgstr "Tuỳ chọn"
+msgid "Installing in the background. The progress is on its card in Settings › Agent; sign in there when it is done."
+msgstr "Đang cài ngầm. Tiến độ hiện trên thẻ của nó trong Cài đặt › Agent; khi xong hãy đăng nhập tại đó."
 
 msgid "Language, where the app opens and how folders open."
 msgstr "Ngôn ngữ, nơi ứng dụng mở ra và cách mở thư mục."
@@ -1281,3 +1198,78 @@ msgstr "Đã cài"
 
 msgid "Not installed"
 msgstr "Chưa cài"
+
+msgid "Account: {}"
+msgstr "Tài khoản: {}"
+
+msgid "Another model name"
+msgstr "Tên mô hình khác"
+
+msgid "Asking the CLI for its models…"
+msgstr "Đang hỏi CLI danh sách mô hình…"
+
+msgid "Asking the CLI…"
+msgstr "Đang hỏi CLI…"
+
+msgid "Hide"
+msgstr "Ẩn"
+
+msgid "Looks for the CLI again and asks it for its version, account, models and limits."
+msgstr "Tìm lại CLI và hỏi nó phiên bản, tài khoản, danh sách mô hình và hạn mức."
+
+msgid "Models"
+msgstr "Các mô hình"
+
+msgid "Not signed in"
+msgstr "Chưa đăng nhập"
+
+msgid "Open file"
+msgstr "Mở tệp"
+
+msgid "Open the link"
+msgstr "Mở liên kết"
+
+msgid "Opens a PowerShell window that runs the same sign-in, for when the background way does not get through."
+msgstr "Mở một cửa sổ PowerShell chạy đúng lệnh đăng nhập đó, dùng khi cách chạy ngầm không qua được."
+
+msgid "Refresh"
+msgstr "Làm mới"
+
+msgid "Running…"
+msgstr "Đang chạy…"
+
+msgid "Sign in in a terminal window"
+msgstr "Đăng nhập trong cửa sổ dòng lệnh"
+
+msgid "Signed in"
+msgstr "Đã đăng nhập"
+
+msgid "The CLI didn't list its models (not signed in, or it couldn't be asked). A name can still be typed below."
+msgstr "CLI không cho danh sách mô hình (chưa đăng nhập, hoặc không hỏi được). Vẫn gõ được tên ở ô bên dưới."
+
+msgid "The CLI didn't report its limits (not signed in, or this version doesn't tell)."
+msgstr "CLI không báo hạn mức (chưa đăng nhập, hoặc bản này không cho biết)."
+
+msgid "The CLI's own settings"
+msgstr "Cài đặt của chính CLI"
+
+msgid "The command asks for a code or an answer? Type it here"
+msgstr "Lệnh hỏi mã hoặc cần trả lời? Gõ vào đây"
+
+msgid "Usage left"
+msgstr "Hạn mức còn lại"
+
+msgid "Performance"
+msgstr "Hiệu năng"
+
+msgid "System tools"
+msgstr "Công cụ hệ thống"
+
+msgid "Measuring…"
+msgstr "Đang đo…"
+
+msgid "{} · finished"
+msgstr "{} · đã xong"
+
+msgid "{} · running in the background"
+msgstr "{} · đang chạy ngầm"

@@ -13,10 +13,15 @@
 //! - [`hoi_thoai`]: hội thoại cũ của một thư mục (kho của chính hai CLI, chỉ đọc).
 //! - [`lenh`]: lệnh tại chỗ (`/claude`, `/anti`, `/quyen`, `/model`, `/cd`...).
 //! - [`loi`]: lỗi nói bằng lời thường.
+//! - [`thong_tin`]: what a CLI tells about itself without a turn (account, models, quota).
+//!   Những gì CLI tự cho biết mà không chạy lượt nào (tài khoản, mô hình, hạn mức).
+//! - [`chay_ngam`]: a card's command run hidden, its output handed over line by line.
+//!   Lệnh của thẻ chạy ẩn, đầu ra được đưa lên từng dòng.
 //!
 //! Việc tệp có hoàn tác ở crate `quy_tac`.
 
 pub mod ban_ghi;
+pub mod chay_ngam;
 pub mod dinh_dang;
 pub mod du_an;
 pub mod hoi_thoai;
@@ -25,6 +30,7 @@ pub mod loi;
 pub mod noi_chay;
 pub mod phien;
 pub mod su_kien;
+pub mod thong_tin;
 
 pub use ban_ghi::{BanGhi, Khoi, KieuKhoi, ThayDoi};
 pub use lenh::{doc_lenh, LenhCuc};

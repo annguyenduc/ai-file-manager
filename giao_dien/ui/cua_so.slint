@@ -10,7 +10,7 @@
 import { Palette } from "std-widgets.slint";
 import { Token } from "token.slint";
 import { GoiY, LopGoiY } from "goi_y.slint";
-import { GD, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD, TuyChonGD } from "trang_thai.slint";
+import { GD, HangTep, TabGD, LoiTatGD, CongCuGD, HieuNangGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD, TuyChonGD } from "trang_thai.slint";
 import { ThanhTieuDe } from "thanh_tieu_de.slint";
 import { HangDieuHuong } from "hang_dieu_huong.slint";
 import { ThanhLenh } from "thanh_lenh.slint";
@@ -18,7 +18,6 @@ import { NganDieuHuong } from "ngan_dieu_huong.slint";
 import { NganDanhSach } from "danh_sach.slint";
 import { KhungPhai } from "khung_phai.slint";
 import { BangCaiDatTim, BangMoi, BangSapXep, CotChuyen, HopXacNhan, ThanhTrangThai, ThongBao } from "phu.slint";
-import { BangCaiDat } from "bang_cai_dat.slint";
 import { BangChiTietViec, HopTrungTen } from "hop_trung_ten.slint";
 import { VienDoiKich } from "vien_doi_kich.slint";
 import { ThanhKeo } from "co_ban.slint";
@@ -26,7 +25,7 @@ import { DH } from "dieu_huong_tt.slint";
 import { LopDieuHuong } from "lop_dieu_huong.slint";
 import { MenuChuotPhai } from "menu_chuot_phai.slint";
 
-export { GD, Token, HangTep, TabGD, LoiTatGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD, TuyChonGD }
+export { GD, Token, HangTep, TabGD, LoiTatGD, CongCuGD, HieuNangGD, NganGD, ManhDiaChi, XemTruocGD, MucXemGD, BuocGD, OTimGD, DongGD, CotGD, CotChonGD, TrungTenGD, MucMoiGD, TuyChonGD }
 export { AG } from "agent_tt.slint";
 export { GoiY }
 export { DH, MucDs, PhimTatGD } from "dieu_huong_tt.slint";
@@ -233,10 +232,9 @@ export component CuaSo inherits Window {
                 GD.lenh(su_kien.modifiers.shift ? "xoa_vinh_vien" : "xoa");
                 return accept;
             }
-            if (su_kien.text == Key.Escape && (GD.hien_moi || GD.hien_sap_xep || GD.hien_cai_dat)) {
+            if (su_kien.text == Key.Escape && (GD.hien_moi || GD.hien_sap_xep)) {
                 GD.hien_moi = false;
                 GD.hien_sap_xep = false;
-                GD.hien_cai_dat = false;
                 return accept;
             }
             // Shift + arrow keys: extend the selection from the anchor item. Steps follow the pane's
@@ -507,19 +505,6 @@ export component CuaSo inherits Window {
             y: Token.cao_tieu_de + Token.cao_dieu_huong + Token.cao_lenh - Token.k1;
             cot: GD.ngan_hoat_dong == 1 ? GD.ngan_phai.cot : GD.ngan_trai.cot;
             giam: GD.ngan_hoat_dong == 1 ? GD.ngan_phai.giam : GD.ngan_trai.giam;
-        }
-
-        // Settings panel right under the gear button at the right end of the command bar: clicking outside closes it.
-        // Bảng Cài đặt ngay dưới nút bánh răng ở góc phải thanh lệnh: bấm ra ngoài thì đóng.
-        if GD.hien_cai_dat: TouchArea {
-            clicked => {
-                GD.hien_cai_dat = false;
-            }
-        }
-        if GD.hien_cai_dat: BangCaiDat {
-            x: parent.width - self.width - Token.k2;
-            y: Token.cao_tieu_de + Token.cao_dieu_huong + Token.cao_lenh - Token.k1;
-            cao_toi_da: parent.height - self.y - Token.k2;
         }
 
         // Dropdowns, address bar suggestions, the "Filter" panel, the keyboard shortcuts panel.

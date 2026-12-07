@@ -697,25 +697,6 @@ export component ThanhLenh inherits HorizontalLayout {
                         }
                     }
                 }
-
-                Rectangle {
-                    height: Token.k2;
-                    Rectangle {
-                        height: Token.net;
-                        background: Token.vien;
-                    }
-                }
-
-                // Like "Options" at the end of File Explorer's "…" menu: the folder options.
-                // Như "Options" ở cuối bảng "…" của File Explorer: các tuỳ chọn thư mục.
-                MucBat {
-                    ky_hieu: KyHieu.cai_dat;
-                    chu: @tr("Options");
-                    bam => {
-                        GD.nhom_cai_dat = 2;
-                        GD.mo_trang_cai_dat();
-                    }
-                }
             }
         }
     }
@@ -767,19 +748,21 @@ export component ThanhLenh inherits HorizontalLayout {
         }
     }
 
-    // App settings (backdrop material, density, selection border, accent color, window).
-    // Cài đặt của ứng dụng (chất liệu nền, mật độ, viền chọn, màu nhấn, cửa sổ).
+    // The one way into Settings: opens the Settings page in its tab (or switches to it), where every
+    // option of the app lives, the folder options included. Lit while that tab is the one shown.
+    // Lối duy nhất vào Cài đặt: mở trang Cài đặt trong tab của nó (hoặc chuyển sang tab đó), nơi có
+    // mọi tuỳ chọn của ứng dụng, kể cả tuỳ chọn thư mục. Sáng lên khi đang xem tab đó.
     VerticalLayout {
         alignment: center;
         horizontal-stretch: 0;
         NutBieuTuong {
             ky_hieu: KyHieu.cai_dat;
-            bat: GD.hien_cai_dat;
+            bat: GD.tab[GD.tab_hien].ao == 3;
             goi_y: @tr("Settings");
             bam => {
                 GD.hien_moi = false;
                 GD.hien_sap_xep = false;
-                GD.hien_cai_dat = !GD.hien_cai_dat;
+                GD.mo_trang_cai_dat();
             }
         }
     }

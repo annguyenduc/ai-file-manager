@@ -6,19 +6,27 @@
 
 The *Agent* section of the right-hand pane is a terminal window connected straight to the real CLI: Claude Code (command `claude`) or Antigravity CLI (command `agy`). Usage counts against your own account.
 
-**First-time setup** — on a PC with neither CLI the panel shows *Set up the Agent* with two buttons, and Settings › Agent has one card per CLI:
+**Setup, account, model** — Settings › Agent has one card per CLI, and everything is done on the card; no terminal window is opened. On a PC with neither CLI the panel shows *Set up the Agent* with two buttons that lead there.
 
-1. **Install** opens a PowerShell window that runs the official command, shown on the card first: `irm https://claude.ai/install.ps1 | iex` for Claude Code, `irm https://antigravity.google/cli/install.ps1 | iex` for Antigravity CLI. No administrator rights are needed, and the app notices by itself when the program is there.
-2. **Sign in** opens `claude auth login` (finish in the browser; a Claude Pro, Max, Team or Enterprise plan or a Console account is required) or starts `agy`, which signs in with your Google account on its first run.
+1. **Install** runs the official command in the background, shown on the card first: `irm https://claude.ai/install.ps1 | iex` for Claude Code, `irm https://antigravity.google/cli/install.ps1 | iex` for Antigravity CLI. No administrator rights are needed; what the command prints shows up on the card line by line.
+2. **Sign in** runs `claude auth login` (a Claude Pro, Max, Team or Enterprise plan or a Console account is required) or `agy acp --login` (a Google account) in the background. The card shows the command's lines, an *Open the link* button for the sign-in page, and a box to paste a code when the command asks for one. If the background way does not get through, *Sign in in a terminal window* runs the same command in a PowerShell window.
 3. Type your request in the panel.
 
-The card also shows the version, the path, whether Claude Code is signed in, and has *Update*, *Settings file* (the CLI's own `settings.json`, in Notepad) and *Check again*. Nothing is downloaded or run before you press a button.
+Each card also has:
+
+- **Status**: version, path, the signed-in account and plan; *Update* (runs `claude update` / `agy update` in the background), *Refresh*, and *Stop* while a command is running.
+- **Model**: the list the CLI itself returns, with its descriptions; another name can be typed. *The CLI's default* sends no `--model`.
+- **Reasoning effort**: Default, Low, Medium, High, Extra high, Max, sent as `--effort`. When the model does not accept the chosen level, the card says which one is sent instead.
+- **Usage left**: the 5-hour window, the week, per model group, with the reset time.
+- **The CLI's own settings**: the model and reasoning level written in the CLI's `settings.json`, and *Open file* (Notepad). The app never edits that file.
+
+The model and the reasoning effort are chosen per CLI. Nothing is downloaded or run before you press a button. The account, the model list and the limits are answered by the CLI itself each time the card appears (no usage is spent); the app does not store them, and when a CLI version does not answer, the card says so.
 
 - The CLI runs in the folder you are viewing, or at the project root when that folder belongs to a project with a brain (below). Moving elsewhere does not move the session; click "Switch (/cd)" to do that. The current conversation is put aside and comes back when you switch back.
 - *Conversations (n)* lists what Claude Code and Antigravity CLI did in that folder; pick one to review and continue it. *+ New* starts another. Antigravity IDE conversations are not listed.
 - Drop files or folders (from the app or File Explorer) on the panel to attach them, then say what to do. The agent works on the original files; nothing is copied.
 - Enter sends, Shift+Enter adds a new line, ↑ / ↓ recall earlier prompts. Esc, Ctrl+C (with no text selected) or the Stop button stops the running turn.
-- Settings › Agent: the CLI, the model (Default / Fast / Thorough, or an exact name sent as `--model`), the reasoning effort (`--effort`: low, medium, high, xhigh, max), the permission level at open, and whether a session starts with the app. Everything else stays in the CLI's own settings file, which the app never edits; free-form extra arguments are left out on purpose, because they could bypass the permission levels.
+- Settings › Agent: which CLI the panel runs, the card of each CLI (above), the permission level at open, and whether a session starts with the app. Everything else stays in the CLI's own settings file; free-form extra arguments are left out on purpose, because they could bypass the permission levels.
 
 Choosing a CLI runs exactly that CLI, as if typed in a terminal: your settings, MCP servers and skills stay as they are. When Claude Code needs permission (run a command, look outside the working folder…), the panel shows "Allow …?" with three buttons: *Allow*, *Allow for this session* (no more asks for the same kind of action until the session closes; not written to Claude Code's settings) and *Deny*. Claude Code sessions in the panel have the PowerShell tool turned on (`CLAUDE_CODE_USE_POWERSHELL_TOOL=1`) so Windows commands run directly; if you have set that variable yourself, your value is kept.
 
@@ -43,7 +51,7 @@ Local commands handled by the app:
 | `/moi` | new session |
 | `/dung` | stop the running turn |
 | `/quyen chi-doc \| sua-tep \| toan-quyen` | permission level (read only / edit files / full access) |
-| `/model <name>` | change model (`/model mac-dinh` lets the CLI choose) |
+| `/model <name>` | change model for the open conversation (`/model mac-dinh`: back to the card's choice) |
 | `/cd` | move the session to the folder you are viewing |
 | `/xoa` | clear the screen |
 | `/giup` | help |

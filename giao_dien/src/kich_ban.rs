@@ -450,7 +450,18 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
             let (viec, cli) = gia_tri.split_once(',').unwrap_or((gia_tri, "0"));
             ui.global::<crate::AG>().invoke_lenh_cli(viec.trim().into(), cli.trim().parse().unwrap_or(0));
         }
-        "bang-cai-dat" => gd.set_hien_cai_dat(!gd.get_hien_cai_dat()),
+        // Navigation pane, Quick access mode: "cong-cu:3" clicks tool 3 of System tools (only
+        // printed in unattended mode); "hieu-nang-gia" puts fixed, made-up Performance rows.
+        // Ngăn điều hướng, chế độ Truy cập nhanh: "cong-cu:3" bấm công cụ thứ 3 của Công cụ hệ
+        // thống (ở chế độ tự chạy chỉ in ra); "hieu-nang-gia" đặt các hàng Hiệu năng bịa cố định.
+        "cong-cu" => gd.invoke_chay_cong_cu(so),
+        "hieu-nang-gia" => crate::hieu_nang::dat_gia(),
+        // "cli-gui:0,text": sends a line to the running background command of a CLI card.
+        // "cli-gui:0,chữ": gửi một dòng cho lệnh đang chạy ngầm của một thẻ CLI.
+        "cli-gui" => {
+            let (cli, dong) = gia_tri.split_once(',').unwrap_or(("0", gia_tri));
+            ui.global::<crate::AG>().invoke_gui_dong_cli(cli.trim().parse().unwrap_or(0), dong.into());
+        }
         // Settings page: open it, select a group, type into its search box.
         // Trang Cài đặt: mở, chọn một nhóm, gõ vào ô tìm.
         "trang-cai-dat" => gd.invoke_mo_trang_cai_dat(),

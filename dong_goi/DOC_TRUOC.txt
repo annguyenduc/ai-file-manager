@@ -83,7 +83,7 @@ b) Bản zip QuanLyTep-1.0.0-win64.zip (không cài)
 - Xem mọi tham số:       quanlytep.exe --help
 - Đang mở sẵn một cửa sổ mà chạy lại quanlytep.exe "D:\Dự án" thì cửa sổ đang
   mở mở thư mục đó thành tab mới (như Chrome, Edge). Muốn mỗi lần một cửa sổ
-  riêng: Cài đặt (bánh răng góc phải) > Cửa sổ > Mở thư mục mới trong >
+  riêng: Cài đặt (bánh răng góc phải) > Chung > Mở thư mục mới trong >
   Cửa sổ mới.
 
 
@@ -120,7 +120,7 @@ b) Chỉ mục nhanh (chỉ có ở bản cài bằng bộ cài):
 4. MỞ THƯ MỤC BẰNG QUẢN LÝ TỆP (MẶC ĐỊNH TẮT)
 ---------------------------------------------
 Bật ở bộ cài (ô "Dùng Quản lý tệp để mở thư mục thay File Explorer") hoặc
-trong ứng dụng: Cài đặt (bánh răng) > Cửa sổ > Mở thư mục bằng Quản lý tệp >
+trong ứng dụng: Cài đặt (bánh răng) > Chung > Mở thư mục bằng Quản lý tệp >
 Bật / Tắt. Bật / tắt trong ứng dụng không cần quyền quản trị, áp ngay.
 Chỉ dùng được ở bản đã cài bằng bộ cài.
 Chỉ áp cho tài khoản của bạn (tài khoản khác trên máy vẫn dùng File Explorer).
@@ -182,8 +182,17 @@ Bản zip:
 6. DÙNG HẰNG NGÀY
 -----------------
 a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô địa chỉ)
-- Ngăn trái: kéo một mục trong cụm Truy cập nhanh để đổi thứ tự; chuột phải >
-  Về thứ tự mặc định.
+- Ngăn trái có hai chế độ không lặp lại nhau (nút ở đầu ngăn). Truy cập nhanh:
+  Trang chủ, thư mục đã ghim và thư mục quen (kéo để đổi thứ tự; chuột phải >
+  Về thứ tự mặc định), Máy này, rồi hai khối mở ra đóng lại được:
+    Hiệu năng: bộ xử lý, bộ nhớ, từng ổ đĩa, mạng, từng card đồ hoạ, như thẻ
+    Hiệu năng của Trình quản lý tác vụ. Chỉ đo khi khối đang hiện; bấm một
+    hàng để mở Trình quản lý tác vụ.
+    Công cụ hệ thống: những thứ có khi bấm chuột phải vào nút Start hoặc màn
+    hình nền (Trình quản lý thiết bị, Quản lý đĩa, Terminal tại thư mục đang
+    xem, Trình quản lý tác vụ, Cài đặt màn hình...). Terminal (quản trị) thì
+    Windows hỏi trước.
+  Cây: toàn bộ cấu trúc thư mục, gồm cả các ổ đĩa.
 - Trang chủ: khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục
   đã ghim và thư mục hay dùng) rồi khối "Gần đây" (tệp mở gần đây). Ghim /
   bỏ ghim bằng chuột phải, đồng bộ với File Explorer.
@@ -290,7 +299,7 @@ j) Ô địa chỉ
 
 7. PHÍM TẮT
 -----------
-Bấm F1 (hoặc nút "?" ở đầu bảng Cài đặt) để xem bảng đủ mọi phím tắt.
+Bấm F1 (hoặc Cài đặt > Nâng cao > Phím tắt) để xem bảng đủ mọi phím tắt.
 Hay dùng nhất:
 Ctrl+Shift+N   Thư mục mới          F2   Đổi tên (Enter đồng ý, Esc thôi)
 Ctrl+X / C / V Cắt / Chép / Dán (dùng chung bảng tạm với File Explorer)
@@ -311,19 +320,32 @@ Khung bên phải, mục Agent, là một cửa sổ dòng lệnh nối thẳng 
 Claude Code (lệnh claude) hoặc Antigravity CLI (lệnh agy). Lượt dùng tính vào
 tài khoản của bạn.
 
-Thiết lập lần đầu (máy chưa có CLI nào): khung hiện "Thiết lập Agent" kèm hai
-nút, và Cài đặt > Agent có một thẻ cho mỗi CLI.
-  1. Cài đặt: mở một cửa sổ PowerShell chạy lệnh chính thức, lệnh ghi sẵn trên
-     thẻ. Claude Code: irm https://claude.ai/install.ps1 | iex
+Thiết lập, tài khoản, mô hình: Cài đặt > Agent có một thẻ riêng cho mỗi CLI,
+mọi việc làm ngay trên thẻ, không mở cửa sổ dòng lệnh nào. Máy chưa có CLI nào
+thì khung hiện "Thiết lập Agent" kèm hai nút dẫn tới đó.
+  1. Cài đặt: chạy ngầm lệnh chính thức, lệnh ghi sẵn trên thẻ.
+     Claude Code: irm https://claude.ai/install.ps1 | iex
      Antigravity CLI: irm https://antigravity.google/cli/install.ps1 | iex
-     Không cần quyền quản trị; ứng dụng tự nhận ra khi chương trình đã có.
-  2. Đăng nhập: mở "claude auth login" (làm tiếp trong trình duyệt; cần gói
-     Claude Pro, Max, Team hoặc Enterprise, hoặc tài khoản Console) hoặc mở
-     agy, ở lần chạy đầu nó đăng nhập bằng tài khoản Google.
+     Không cần quyền quản trị; những gì lệnh in ra hiện từng dòng trên thẻ.
+  2. Đăng nhập: chạy ngầm "claude auth login" (cần gói Claude Pro, Max, Team
+     hoặc Enterprise, hoặc tài khoản Console) hoặc "agy acp --login" (tài
+     khoản Google). Thẻ hiện các dòng của lệnh, nút "Mở liên kết" cho trang
+     đăng nhập và một ô để dán mã khi lệnh hỏi. Không qua được thì bấm "Đăng
+     nhập trong cửa sổ dòng lệnh" để chạy đúng lệnh đó trong PowerShell.
   3. Gõ yêu cầu vào khung.
-Thẻ còn cho biết phiên bản, đường dẫn, Claude Code đã đăng nhập hay chưa, và có
-các nút Cập nhật, Tệp cài đặt (settings.json của chính CLI), Kiểm tra lại.
-Không gì được tải về hay chạy trước khi bạn bấm nút.
+Mỗi thẻ còn có:
+  - Trạng thái: phiên bản, đường dẫn, tài khoản và gói; các nút Cập nhật,
+    Làm mới, và Dừng khi một lệnh đang chạy.
+  - Mô hình: danh sách do chính CLI trả về, hoặc gõ một tên khác. "Mặc định
+    của CLI" là không gửi --model.
+  - Mức suy luận: Mặc định, Thấp, Vừa, Cao, Rất cao, Tối đa (gửi bằng
+    --effort). Mô hình không nhận mức đã chọn thì thẻ ghi mức sẽ gửi thay.
+  - Hạn mức còn lại: kỳ 5 giờ, tuần, theo nhóm mô hình, kèm giờ tính lại.
+  - Cài đặt của chính CLI: mô hình, mức suy luận trong settings.json của CLI,
+    nút Mở tệp. Ứng dụng không sửa tệp này.
+Mô hình và mức suy luận chọn riêng cho từng CLI. Không gì được tải về hay chạy
+trước khi bạn bấm nút. Tài khoản, mô hình, hạn mức do chính CLI trả lời mỗi
+lần thẻ hiện ra (không tốn lượt dùng); ứng dụng không lưu chúng.
 
 - CLI chạy trong thư mục đang xem, hoặc ở gốc dự án nếu thư mục đó thuộc một
   dự án có bộ não (xem dưới). Đi sang nơi khác thì phiên vẫn ở chỗ cũ; bấm
@@ -335,10 +357,9 @@ Không gì được tải về hay chạy trước khi bạn bấm nút.
   kèm, rồi gõ việc cần làm. Agent làm trên tệp gốc, không tạo bản sao.
 - Enter gửi, Shift+Enter xuống dòng, ↑ / ↓ gọi lại câu cũ. Esc, Ctrl+C (khi
   không bôi chữ) hoặc nút Dừng dừng lượt đang chạy.
-- Cài đặt > Agent: CLI, mô hình (Mặc định / Nhanh / Kỹ, hoặc một tên chính
-  xác gửi bằng --model), mức suy luận (--effort: low, medium, high, xhigh,
-  max), mức quyền khi mở, mở sẵn phiên cùng ứng dụng. Mọi thứ khác vẫn nằm
-  trong tệp cài đặt của chính CLI; ứng dụng không sửa tệp đó.
+- Cài đặt > Agent: CLI nào chạy trong khung, thẻ của từng CLI (ở trên), mức
+  quyền khi mở, mở sẵn phiên cùng ứng dụng. Mọi thứ khác vẫn nằm trong tệp
+  cài đặt của chính CLI; ứng dụng không sửa tệp đó.
 
 Chọn CLI là chạy đúng lệnh của CLI đó như gõ trong cửa sổ dòng lệnh: giữ
 nguyên cài đặt, MCP, skill của bạn. Khi Claude Code cần xin phép (chạy lệnh,

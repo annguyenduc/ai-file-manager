@@ -1,29 +1,46 @@
-//! Guided setup of the two CLIs behind the Agent pane (Claude Code, Antigravity CLI): finds them,
-//! shows version and sign-in state on the cards of Settings › Agent, and runs the official
-//! install / sign-in / update commands in a visible PowerShell window, so a new user never has
-//! to type a command. Nothing here runs with administrator rights, and nothing is downloaded
-//! until the user presses a button that shows the command first.
+//! Guided setup of the two CLIs behind the Agent pane (Claude Code, Antigravity CLI), all inside
+//! the cards of Settings › Agent: finds them, asks each one about itself (version, signed-in
+//! account, models with their reasoning levels, remaining quota, its own settings) and runs the
+//! official install / sign-in / update commands in the background, their output shown in the card
+//! line by line. No terminal window is opened; signing in can still be done in a visible
+//! PowerShell window when the background way does not get through. Nothing here runs with
+//! administrator rights, and nothing is downloaded until the user presses a button.
 //!
-//! In unattended mode (tests, screenshots) no window is ever opened: the command line that would
-//! run is printed instead.
+//! The model and the reasoning level are chosen per CLI on its own card (the choice is sent as
+//! `--model` / `--effort` when the Agent pane starts that CLI).
 //!
-//! Thiết lập có hướng dẫn cho hai CLI đứng sau khung Agent (Claude Code, Antigravity CLI): tìm
-//! chúng, hiện phiên bản và trạng thái đăng nhập trên các thẻ của Cài đặt › Agent, và chạy lệnh
-//! cài / đăng nhập / cập nhật chính thức trong một cửa sổ PowerShell nhìn thấy được, để người mới
-//! không phải gõ lệnh nào. Không gì ở đây chạy với quyền quản trị, và không gì được tải về cho
-//! tới khi người dùng bấm một nút đã ghi rõ lệnh.
+//! In unattended mode (tests, screenshots) no real CLI is asked about the account and nothing
+//! is installed: the command line that would run is printed. With `--agent-chuong-trinh` the
+//! cards talk to that program instead (the fake CLI answers with made-up data).
 //!
-//! Ở chế độ tự chạy (kiểm thử, chụp ảnh) không bao giờ mở cửa sổ: chỉ in ra dòng lệnh lẽ ra chạy.
+//! Thiết lập có hướng dẫn cho hai CLI đứng sau khung Agent (Claude Code, Antigravity CLI), tất cả
+//! nằm trong các thẻ của Cài đặt › Agent: tìm chúng, hỏi từng CLI về chính nó (phiên bản, tài
+//! khoản đang đăng nhập, các mô hình kèm mức suy luận, hạn mức còn lại, cài đặt của chính nó) và
+//! chạy ngầm lệnh cài / đăng nhập / cập nhật chính thức, đầu ra hiện từng dòng ngay trong thẻ.
+//! Không mở cửa sổ dòng lệnh nào; riêng đăng nhập vẫn làm được trong một cửa sổ PowerShell nhìn
+//! thấy khi cách chạy ngầm không qua được. Không gì ở đây chạy với quyền quản trị, và không gì
+//! được tải về cho tới khi người dùng bấm nút.
+//!
+//! Mô hình và mức suy luận được chọn riêng cho từng CLI ngay trên thẻ của nó (lựa chọn được gửi
+//! bằng `--model` / `--effort` khi khung Agent mở CLI đó).
+//!
+//! Ở chế độ tự chạy (kiểm thử, chụp ảnh) không CLI thật nào bị hỏi về tài khoản và không cài gì:
+//! chỉ in ra dòng lệnh lẽ ra chạy. Có `--agent-chuong-trinh` thì các thẻ nói chuyện với chương
+//! trình đó (CLI giả trả lời bằng dữ liệu bịa).
 
-use crate::agent_gd::{self, so_cli, KHOA_MO_HINH};
-use crate::{cai_dat, che_do, du_lieu, CliGD, CuaSo, AG, GD};
-use agent_lon::noi_chay::{ban_chu, da_dang_nhap, doi_so_dang_nhap, lenh_cai, tep_cai_dat, tim};
+use crate::agent_gd::{self, so_cli, KHOA_MO_HINH, KHOA_NO_LUC};
+use crate::{cai_dat, che_do, du_lieu, CliGD, CuaSo, HanMucGD, MoHinhGD, AG, GD};
+use agent_lon::chay_ngam::{lien_ket_trong, BaoViec, ViecNgam};
+use agent_lon::noi_chay::{ban_chu, da_dang_nhap, doi_so_dang_nhap, lenh_cai, tep_cai_dat, tim, NO_LUC};
+use agent_lon::thong_tin::{self, HanMuc, KyHan, ThongTin};
 use agent_lon::{ChuongTrinh, NoiChay};
 use loi::ngon_ngu::tr;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const CAC_NOI: [NoiChay; 2] = [NoiChay::ClaudeCode, NoiChay::Antigravity];
@@ -33,45 +50,93 @@ const TEN: [&str; 2] = ["Claude Code", "Antigravity CLI"];
 /// Cài đặt › Agent là nhóm 6 của trang Cài đặt (`ui/trang_cai_dat.slint`).
 const NHOM_AGENT: i32 = 6;
 
-/// The cards ask for a check each time they appear; one check per this long is enough.
-/// Các thẻ xin kiểm tra mỗi lần hiện ra; mỗi khoảng này kiểm một lần là đủ.
-const NGHI_GIUA_HAI_LAN_DO: Duration = Duration::from_secs(30);
+/// The cards ask for a check each time they appear; one check per this long is enough (asking
+/// a CLI about its quota talks to its server).
+/// Các thẻ xin kiểm tra mỗi lần hiện ra; mỗi khoảng này kiểm một lần là đủ (hỏi CLI về hạn mức
+/// là có nói chuyện với máy chủ của nó).
+const NGHI_GIUA_HAI_LAN_DO: Duration = Duration::from_secs(180);
+
+/// Lines of a background command kept for the card (older ones are dropped).
+/// Số dòng của một lệnh chạy ngầm được giữ cho thẻ (dòng cũ hơn bị bỏ).
+const GIU_DONG: usize = 200;
+/// Lines of it the card shows.
+/// Số dòng trong đó mà thẻ hiện.
+const HIEN_DONG: usize = 14;
+
+/// Keys of the reasoning level last worked out for each CLI, `model:level chosen:level sent`
+/// (the model is empty for the CLI's default). The Agent pane starts a CLI before the card has
+/// asked it which levels its models accept; this keeps what is sent equal to what the card said.
+/// Khoá của mức suy luận tính được gần nhất cho từng CLI, `mô hình:mức đã chọn:mức gửi đi` (mô
+/// hình rỗng là mặc định của CLI). Khung Agent mở CLI trước khi thẻ kịp hỏi nó các mô hình nhận
+/// những mức nào; khoá này giữ cho thứ gửi đi đúng như thẻ đã ghi.
+const KHOA_MUC_GUI: [&str; 2] = ["agent_no_luc_gui_claude", "agent_no_luc_gui_agy"];
+
+/// Model, level chosen (1 low … 5 max), level sent.
+/// Mô hình, mức đã chọn (1 low … 5 max), mức gửi đi.
+type MucDaTinh = (String, i32, String);
+
+fn doc_muc_da_tinh(v: &str) -> Option<MucDaTinh> {
+    let mut p = v.trim().rsplitn(3, ':');
+    let gui = p.next()?;
+    let muc = p.next()?.parse().ok()?;
+    let mo_hinh = p.next()?;
+    NO_LUC.contains(&gui).then(|| (mo_hinh.to_string(), muc, gui.to_string()))
+}
 
 /// A PowerShell window left open is watched for at most this long.
 /// Một cửa sổ PowerShell để mở được theo dõi nhiều nhất chừng này.
 const HAN_THEO_DOI: Duration = Duration::from_secs(30 * 60);
 
-/// What a PowerShell window is opened for.
-/// Việc mà một cửa sổ PowerShell được mở ra để làm.
+/// A command of a card.
+/// Một lệnh của thẻ.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Viec {
     Cai,
     DangNhap,
     CapNhat,
-    /// `agy models`: the names that fit "Exact model name".
-    /// `agy models`: các tên điền được vào "Tên mô hình chính xác".
-    MoHinh,
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct TinhTrang {
     ct: Option<ChuongTrinh>,
     ban: Option<String>,
     dang_nhap: Option<bool>,
+    /// What the CLI told about itself the last time it was asked.
+    /// Những gì CLI tự cho biết ở lần hỏi gần nhất.
+    tt: ThongTin,
+    /// See [`KHOA_MUC_GUI`].
+    /// Xem [`KHOA_MUC_GUI`].
+    muc_da_tinh: Option<MucDaTinh>,
+    /// A background thread is asking the CLI about itself right now.
+    /// Một luồng nền đang hỏi CLI về chính nó.
+    dang_hoi: bool,
     /// A PowerShell window opened from the card is still being watched.
     /// Một cửa sổ PowerShell mở từ thẻ còn đang được theo dõi.
     cho: bool,
     /// Screenshot scripts only: show the CLI as missing whatever the disk says.
     /// Chỉ cho kịch bản chụp ảnh: coi CLI là chưa có, bất kể trên đĩa thế nào.
     gia_thieu: bool,
+    /// The command running in the background (or the last one), its printed lines, the last web
+    /// address among them; `the_he` drops lines of a command that was replaced.
+    /// Lệnh đang chạy ngầm (hoặc lệnh gần nhất), các dòng nó in ra, địa chỉ web gần nhất trong
+    /// đó; `the_he` để bỏ dòng của một lệnh đã bị thay.
+    viec: Option<Viec>,
+    viec_ngam: Option<ViecNgam>,
+    nhat_ky: Vec<String>,
+    /// The line each pipe of the command has not ended yet (0 stdout, 1 stderr): a prompt.
+    /// Dòng mà mỗi ống của lệnh chưa kết thúc (0 stdout, 1 stderr): một câu hỏi đang chờ.
+    do_dang: [String; 2],
+    lien_ket: String,
+    the_he: u64,
 }
 
 thread_local! {
     static TT: RefCell<[TinhTrang; 2]> = RefCell::new(Default::default());
     static HANG: Rc<VecModel<CliGD>> = Rc::new(VecModel::default());
+    static MO_HINH: [Rc<VecModel<MoHinhGD>>; 2] = Default::default();
+    static HAN_MUC: [Rc<VecModel<HanMucGD>>; 2] = Default::default();
     static UI: RefCell<Option<slint::Weak<CuaSo>>> = const { RefCell::new(None) };
     static LAN_DO: Cell<Option<Instant>> = const { Cell::new(None) };
-    static DANG_DO: Cell<bool> = const { Cell::new(false) };
 }
 
 fn ui() -> Option<CuaSo> {
@@ -88,20 +153,44 @@ fn bao(cau: &str) {
 /// Nối các thẻ và dải thiết lập.
 pub fn noi(ui: &CuaSo) {
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
+    TT.with(|t| {
+        for (o, khoa) in t.borrow_mut().iter_mut().zip(KHOA_MUC_GUI) {
+            o.muc_da_tinh = du_lieu::doc_cai_dat(khoa).and_then(|v| doc_muc_da_tinh(&v));
+        }
+    });
     let ag = ui.global::<AG>();
     HANG.with(|m| ag.set_cli(ModelRc::from(m.clone())));
+    MO_HINH.with(|m| {
+        ag.set_mo_hinh_0(ModelRc::from(m[0].clone()));
+        ag.set_mo_hinh_1(ModelRc::from(m[1].clone()));
+    });
+    HAN_MUC.with(|m| {
+        ag.set_han_muc_0(ModelRc::from(m[0].clone()));
+        ag.set_han_muc_1(ModelRc::from(m[1].clone()));
+    });
     ag.on_lenh_cli(|viec, cli| lenh(viec.as_str(), cli));
     ag.on_dat_mo_hinh(|cli, ten| dat_mo_hinh(cli, ten.as_str()));
+    ag.on_dat_no_luc(dat_no_luc);
+    ag.on_gui_dong_cli(|cli, dong| gui_dong(cli, dong.as_str()));
+    ve();
+}
+
+/// The model or the reasoning level of a CLI changed somewhere else (`/model` does not count: it
+/// lasts one conversation).
+/// Mô hình hoặc mức suy luận của một CLI vừa đổi ở nơi khác (`/model` không tính: nó chỉ có hiệu
+/// lực trong một cuộc trò chuyện).
+pub fn doi_lua_chon() {
     ve();
 }
 
 /// The Agent pane has just looked for the programs at startup (files only, nothing was run).
 /// Khung Agent vừa tìm các chương trình lúc khởi động (chỉ xem tệp, không chạy gì).
 pub fn da_tim(claude: Option<ChuongTrinh>, agy: Option<ChuongTrinh>) {
+    let ep = agent_gd::chuong_trinh_ep().map(ChuongTrinh::don);
     TT.with(|t| {
         let mut t = t.borrow_mut();
-        t[0].ct = claude;
-        t[1].ct = agy;
+        t[0].ct = ep.clone().or(claude);
+        t[1].ct = ep.or(agy);
     });
     ve();
 }
@@ -125,7 +214,7 @@ fn duong_hien(p: &Path) -> String {
 
 /// Texts of one card: the status line and the line under it.
 /// Chữ của một thẻ: dòng trạng thái và dòng bên dưới.
-fn chu_the(noi: NoiChay, t: &TinhTrang, dang_do: bool) -> (String, String) {
+fn chu_the(noi: NoiChay, t: &TinhTrang) -> (String, String) {
     if t.cho {
         return (
             tr("Waiting for the PowerShell window…", "Đang chờ cửa sổ PowerShell…").to_string(),
@@ -133,12 +222,12 @@ fn chu_the(noi: NoiChay, t: &TinhTrang, dang_do: bool) -> (String, String) {
         );
     }
     let Some(ct) = t.ct.as_ref().filter(|_| !t.gia_thieu) else {
-        let dau = if dang_do { tr("Checking…", "Đang kiểm tra…") } else { tr("Not installed on this PC", "Chưa cài trên máy này") };
+        let dau = if t.dang_hoi { tr("Checking…", "Đang kiểm tra…") } else { tr("Not installed on this PC", "Chưa cài trên máy này") };
         return (
             dau.to_string(),
             loi::trf!(
-                "Install runs the official command in a PowerShell window, without administrator rights:\n{}",
-                "Nút Cài đặt chạy lệnh chính thức trong một cửa sổ PowerShell, không cần quyền quản trị:\n{}",
+                "Install runs the official command in the background, without administrator rights; what it prints shows up here:\n{}",
+                "Nút Cài đặt chạy ngầm lệnh chính thức, không cần quyền quản trị; những gì lệnh in ra hiện ngay tại đây:\n{}",
                 lenh_cai(noi)
             ),
         );
@@ -152,16 +241,17 @@ fn chu_the(noi: NoiChay, t: &TinhTrang, dang_do: bool) -> (String, String) {
         Some(false) => phan.push(tr("not signed in", "chưa đăng nhập").to_string()),
         None => {}
     }
-    if dang_do {
+    if t.dang_hoi {
         phan.push(tr("checking…", "đang kiểm tra…").to_string());
     }
     // The npm build is node + cli.js: the script is the part that tells the builds apart.
     // Bản npm là node + cli.js: tệp script mới là phần phân biệt các bản.
     let duong = duong_hien(ct.dau.first().map(Path::new).unwrap_or(&ct.exe));
     let them = match (noi, t.dang_nhap) {
+        (_, Some(true)) => "",
         (NoiChay::Antigravity, _) => tr(
-            "Sign in starts agy; on its first run it signs in with your Google account in the browser.",
-            "Nút Đăng nhập mở agy; ở lần chạy đầu nó đăng nhập bằng tài khoản Google trong trình duyệt.",
+            "Sign in runs agy's own sign-in in the background (a Google account, in the browser); follow the lines that appear below.",
+            "Nút Đăng nhập chạy ngầm lệnh đăng nhập của agy (tài khoản Google, trong trình duyệt); làm theo các dòng hiện ra bên dưới.",
         ),
         (NoiChay::ClaudeCode, Some(false)) => tr(
             "Press Sign in and finish in the browser. A Claude Pro, Max, Team or Enterprise plan, or a Console account, is required.",
@@ -172,83 +262,303 @@ fn chu_the(noi: NoiChay, t: &TinhTrang, dang_do: bool) -> (String, String) {
     (phan.join(" · "), if them.is_empty() { duong } else { format!("{duong}\n{them}") })
 }
 
+/// Name of a usage limit, the share left and the text beside its bar.
+/// Tên một hạn mức, phần còn lại và chữ đứng cạnh thanh của nó.
+fn hang_han_muc(h: &HanMuc) -> HanMucGD {
+    let ky = match &h.ky {
+        KyHan::NamGio => tr("5-hour window", "Kỳ 5 giờ").to_string(),
+        KyHan::Tuan => tr("Weekly", "Tuần").to_string(),
+        KyHan::Khac(s) => s.clone(),
+    };
+    let ten = if h.pham_vi.is_empty() { ky } else { format!("{ky} · {}", h.pham_vi) };
+    let mut chu = loi::trf!("{}% left", "còn {}%", (h.con_lai * 100.0).round() as i32);
+    if let Some((nam, thang, ngay, gio, phut)) = h.dat_lai.and_then(loi::he_thong::gio_dia_phuong) {
+        chu.push_str(&loi::trf!(" · resets {}", " · tính lại {}", loi::dinh_dang::ngay_gio(nam, thang, ngay, gio, phut)));
+    }
+    HanMucGD { ten: ten.into(), con_lai: h.con_lai, chu: chu.into() }
+}
+
+/// The model a choice stands for ("" is the CLI's default: the model of its own settings).
+/// Mô hình mà một lựa chọn ứng với ("" là mặc định của CLI: mô hình trong cài đặt của chính nó).
+fn mo_hinh_dang_dung<'a>(tt: &'a ThongTin, chon: &str) -> Option<&'a thong_tin::MoHinh> {
+    let ma = if !chon.is_empty() {
+        chon
+    } else if !tt.mo_hinh_cai_dat.is_empty() {
+        &tt.mo_hinh_cai_dat
+    } else {
+        "default"
+    };
+    tt.tim_mo_hinh(ma)
+}
+
+/// How the card writes the chosen model.
+/// Cách thẻ ghi mô hình đang chọn.
+fn ten_mo_hinh(tt: &ThongTin, chon: &str) -> String {
+    if !chon.is_empty() {
+        return match tt.tim_mo_hinh(chon) {
+            Some(m) if m.ten != m.ma => format!("{} ({})", m.ten, m.ma),
+            _ => chon.to_string(),
+        };
+    }
+    let mac = tr("The CLI's default", "Mặc định của CLI");
+    match (mo_hinh_dang_dung(tt, ""), tt.mo_hinh_cai_dat.is_empty()) {
+        (Some(m), false) if m.ten != m.ma => format!("{mac}: {} ({})", m.ten, m.ma),
+        (_, false) => format!("{mac}: {}", tt.mo_hinh_cai_dat),
+        (Some(m), true) if !m.that.is_empty() => format!("{mac}: {}", m.that),
+        _ => mac.to_string(),
+    }
+}
+
+/// `--effort` for the level chosen on the card (0: the CLI's default, nothing is sent): the level
+/// itself, or the nearest one the model accepts (lower first) when the CLI listed its levels.
+/// `--effort` cho mức chọn trên thẻ (0: mặc định của CLI, không gửi gì): chính mức đó, hoặc mức
+/// gần nhất mà mô hình nhận (ưu tiên mức thấp hơn) khi CLI có liệt kê các mức.
+fn muc_gui(tt: &ThongTin, chon: &str, muc: i32) -> Option<&'static str> {
+    let i = usize::try_from(muc - 1).ok().filter(|i| *i < NO_LUC.len())?;
+    let Some(nhan) = mo_hinh_dang_dung(tt, chon).map(|m| &m.no_luc).filter(|l| !l.is_empty()) else { return Some(NO_LUC[i]) };
+    let duoc = |j: &usize| nhan.iter().any(|x| x == NO_LUC[*j]);
+    (0..=i).rev().find(duoc).or_else(|| (i..NO_LUC.len()).find(duoc)).map(|j| NO_LUC[j])
+}
+
+/// `--effort` to start a CLI with, for the model and level in use (see [`muc_gui`]).
+/// `--effort` để mở một CLI, theo mô hình và mức đang dùng (xem [`muc_gui`]).
+pub fn no_luc_gui(cli: usize, mo_hinh: &str, muc: i32) -> Option<String> {
+    TT.with(|t| {
+        let t = t.borrow();
+        let o = t.get(cli)?;
+        // The CLI has not been asked in this run: what the card worked out the last time.
+        // Lần chạy này chưa hỏi CLI: dùng kết quả thẻ đã tính ở lần trước.
+        if o.tt.mo_hinh.is_empty() {
+            if let Some((_, _, gui)) = o.muc_da_tinh.as_ref().filter(|(m, c, _)| m == mo_hinh && *c == muc) {
+                return Some(gui.clone());
+            }
+        }
+        muc_gui(&o.tt, mo_hinh, muc).map(str::to_string)
+    })
+}
+
+/// Remembers the level the cards have just worked out (only when the CLI listed its models).
+/// Ghi nhớ mức mà các thẻ vừa tính được (chỉ khi CLI có liệt kê mô hình).
+fn nho_muc_gui() {
+    let lua_chon: Vec<(String, i32)> = (0..CAC_NOI.len()).map(agent_gd::lua_chon).collect();
+    let ghi: Vec<(usize, String)> = TT.with(|t| {
+        let mut t = t.borrow_mut();
+        let mut ghi = Vec::new();
+        for (i, (chon, muc)) in lua_chon.into_iter().enumerate() {
+            let o = &mut t[i];
+            if o.tt.mo_hinh.is_empty() {
+                continue;
+            }
+            let moi = muc_gui(&o.tt, &chon, muc).map(|g| (chon, muc, g.to_string()));
+            if moi != o.muc_da_tinh {
+                ghi.push((i, moi.as_ref().map(|(m, c, g)| format!("{m}:{c}:{g}")).unwrap_or_default()));
+                o.muc_da_tinh = moi;
+            }
+        }
+        ghi
+    });
+    for (i, v) in ghi {
+        cai_dat::luu(KHOA_MUC_GUI[i], &v);
+    }
+}
+
+/// The note under the reasoning levels of a card.
+/// Dòng chú dưới các mức suy luận của một thẻ.
+fn chu_no_luc(noi: NoiChay, tt: &ThongTin, chon: &str, muc: i32) -> String {
+    let mut c = if muc != 0 {
+        tr("Sent to the CLI as --effort. Higher levels think longer, answer slower and use more of your plan.", "Gửi cho CLI bằng --effort. Mức cao suy luận lâu hơn, trả lời chậm hơn và tốn hạn mức hơn.").to_string()
+    } else if tt.no_luc_cai_dat.is_empty() {
+        tr("The CLI decides how hard the model thinks (its own settings apply).", "CLI tự quyết mô hình suy luận kỹ tới đâu (theo cài đặt của chính nó).").to_string()
+    } else {
+        loi::trf!("The CLI's own setting applies: {}.", "Dùng cài đặt của chính CLI: {}.", tt.no_luc_cai_dat)
+    };
+    let nhan = mo_hinh_dang_dung(tt, chon).map(|m| m.no_luc.as_slice()).unwrap_or_default();
+    if !nhan.is_empty() && nhan.len() < NO_LUC.len() {
+        c.push_str(&loi::trf!(" This model accepts: {}.", " Mô hình này nhận: {}.", nhan.join(", ")));
+        if let (Some(gui), Some(chon_muc)) = (muc_gui(tt, chon, muc), usize::try_from(muc - 1).ok().and_then(|i| NO_LUC.get(i))) {
+            if gui != *chon_muc {
+                c.push_str(&loi::trf!(" {} is sent instead.", " Sẽ gửi {} thay thế.", gui));
+            }
+        }
+    }
+    if noi == NoiChay::Antigravity && muc != 0 {
+        c.push_str(tr(
+            " Antigravity model names already carry a level (…-high): leave this on Default when you choose by name.",
+            " Tên mô hình của Antigravity đã kèm mức (…-high): hãy để Mặc định khi đã chọn theo tên.",
+        ));
+    }
+    c
+}
+
+/// What the CLI's own settings say about the model.
+/// Cài đặt của chính CLI ghi gì về mô hình.
+fn chu_cai_dat(tt: &ThongTin) -> String {
+    let mut p = Vec::new();
+    if !tt.mo_hinh_cai_dat.is_empty() {
+        p.push(format!("model = {}", tt.mo_hinh_cai_dat));
+    }
+    if !tt.no_luc_cai_dat.is_empty() {
+        p.push(format!("effortLevel = {}", tt.no_luc_cai_dat));
+    }
+    if p.is_empty() {
+        tr("No model is set there: the CLI picks one for your account.", "Trong đó chưa ghi mô hình nào: CLI tự chọn theo tài khoản của bạn.").to_string()
+    } else {
+        p.join(" · ")
+    }
+}
+
+fn ten_viec(viec: Viec) -> &'static str {
+    match viec {
+        Viec::Cai => tr("Install", "Cài đặt"),
+        Viec::DangNhap => tr("Sign in", "Đăng nhập"),
+        Viec::CapNhat => tr("Update", "Cập nhật"),
+    }
+}
+
+fn dat_neu_khac<T: Clone + PartialEq + 'static>(m: &VecModel<T>, moi: Vec<T>) {
+    if m.row_count() != moi.len() || m.iter().zip(moi.iter()).any(|(a, b)| a != *b) {
+        m.set_vec(moi);
+    }
+}
+
 fn ve() {
-    let dang_do = DANG_DO.get();
-    let hang: Vec<CliGD> = TT.with(|t| {
+    nho_muc_gui();
+    type Hang = (CliGD, Vec<MoHinhGD>, Vec<HanMucGD>);
+    let hang: Vec<Hang> = TT.with(|t| {
         let t = t.borrow();
         CAC_NOI
             .iter()
             .enumerate()
             .map(|(i, &noi)| {
-                let (trang_thai, chi_tiet) = chu_the(noi, &t[i], dang_do);
-                CliGD {
+                let o = &t[i];
+                let (trang_thai, chi_tiet) = chu_the(noi, o);
+                let (chon, muc) = agent_gd::lua_chon(i);
+                let tai_khoan = match (o.tt.tai_khoan.is_empty(), o.tt.goi.is_empty()) {
+                    (false, false) => loi::trf!("{} · {} plan", "{} · gói {}", o.tt.tai_khoan, o.tt.goi),
+                    (false, true) => o.tt.tai_khoan.clone(),
+                    (true, false) => loi::trf!("{} plan", "gói {}", o.tt.goi),
+                    (true, true) => String::new(),
+                };
+                let dau = o.nhat_ky.len().saturating_sub(HIEN_DONG);
+                let mut nhat_ky: Vec<&str> = o.nhat_ky[dau..].iter().map(String::as_str).collect();
+                nhat_ky.extend(o.do_dang.iter().map(String::as_str).filter(|d| !d.is_empty()));
+                let gd = CliGD {
                     ten: TEN[i].into(),
-                    co: t[i].ct.is_some() && !t[i].gia_thieu,
+                    co: o.ct.is_some() && !o.gia_thieu,
                     trang_thai: trang_thai.into(),
                     chi_tiet: chi_tiet.into(),
-                    dang_nhap: match t[i].dang_nhap {
+                    dang_nhap: match o.dang_nhap {
                         Some(true) => 1,
                         Some(false) => 2,
                         None => 0,
                     },
-                    cho: t[i].cho,
-                }
+                    cho: o.cho,
+                    tai_khoan: tai_khoan.into(),
+                    ten_mo_hinh: ten_mo_hinh(&o.tt, &chon).into(),
+                    chu_no_luc: chu_no_luc(noi, &o.tt, &chon, muc).into(),
+                    mo_hinh_chon: chon.into(),
+                    no_luc: muc,
+                    cai_dat_cli: chu_cai_dat(&o.tt).into(),
+                    tep_cai_dat: duong_hien(&tep_cai_dat(noi, &loi::he_thong::thu_muc_nha())).into(),
+                    dang_hoi: o.dang_hoi,
+                    dang_chay: o.viec_ngam.as_ref().is_some_and(|v| v.con_song()),
+                    ten_viec: o.viec.map(ten_viec).unwrap_or_default().into(),
+                    nhat_ky: nhat_ky.join("\n").into(),
+                    lien_ket: o.lien_ket.as_str().into(),
+                };
+                // First row: the CLI's default ("" sends no --model), described by what the CLI
+                // says its default is; the CLI's own "default" entry is that same row.
+                // Hàng đầu: mặc định của CLI ("" là không gửi --model), mô tả bằng chính lời CLI
+                // nói về mặc định của nó; mục "default" của CLI chính là hàng này.
+                let mac = mo_hinh_dang_dung(&o.tt, "");
+                let mut mo_hinh = vec![MoHinhGD {
+                    ma: "".into(),
+                    ten: tr("The CLI's default", "Mặc định của CLI").into(),
+                    mo_ta: mac.map(|m| if m.mo_ta.is_empty() { m.that.as_str() } else { m.mo_ta.as_str() }).unwrap_or_default().into(),
+                }];
+                mo_hinh.extend(o.tt.mo_hinh.iter().filter(|m| m.ma != "default").map(|m| MoHinhGD { ma: m.ma.as_str().into(), ten: m.ten.as_str().into(), mo_ta: m.mo_ta.as_str().into() }));
+                (gd, mo_hinh, o.tt.han_muc.iter().map(hang_han_muc).collect())
             })
             .collect()
     });
+    let mut cli = Vec::with_capacity(hang.len());
+    for (i, (gd, mo_hinh, han_muc)) in hang.into_iter().enumerate() {
+        MO_HINH.with(|m| dat_neu_khac(&m[i], mo_hinh));
+        HAN_MUC.with(|m| dat_neu_khac(&m[i], han_muc));
+        cli.push(gd);
+    }
     HANG.with(|m| {
-        if m.row_count() == hang.len() {
-            for (i, h) in hang.into_iter().enumerate() {
+        if m.row_count() == cli.len() {
+            for (i, h) in cli.into_iter().enumerate() {
                 if m.row_data(i).as_ref() != Some(&h) {
                     m.set_row_data(i, h);
                 }
             }
         } else {
-            m.set_vec(hang);
+            m.set_vec(cli);
         }
     });
 }
 
-/// Looks for both CLIs again on a background thread and asks each for its version and sign-in
-/// state (two short hidden runs per CLI). `ep`: also when a check has just been done.
-/// Tìm lại cả hai CLI ở luồng nền và hỏi từng cái phiên bản, trạng thái đăng nhập (hai lần chạy
-/// ẩn ngắn cho mỗi CLI). `ep`: làm cả khi vừa kiểm tra xong.
+/// The program a card talks to: the one forced on the command line (tests), else the one found.
+/// Chương trình mà một thẻ nói chuyện: chương trình bị ép ở dòng lệnh (kiểm thử), không thì
+/// chương trình tìm được.
+fn tim_ct(noi: NoiChay, ep: Option<&PathBuf>) -> Option<ChuongTrinh> {
+    ep.map(|p| ChuongTrinh::don(p.clone())).or_else(|| tim(noi))
+}
+
+/// Looks for both CLIs again and asks each about itself, one background thread per CLI (version,
+/// sign-in, models, quota, its settings: a few hidden runs, several seconds). `ep`: also when a
+/// check has just been done.
+/// Tìm lại cả hai CLI và hỏi từng cái về chính nó, mỗi CLI một luồng nền (phiên bản, đăng nhập,
+/// mô hình, hạn mức, cài đặt của nó: vài lần chạy ẩn, mất mấy giây). `ep`: làm cả khi vừa kiểm
+/// tra xong.
 pub fn do_lai(ep: bool) {
-    if DANG_DO.get() || (!ep && LAN_DO.get().is_some_and(|l| l.elapsed() < NGHI_GIUA_HAI_LAN_DO)) {
+    let dang_hoi = TT.with(|t| t.borrow().iter().any(|o| o.dang_hoi));
+    if dang_hoi || (!ep && LAN_DO.get().is_some_and(|l| l.elapsed() < NGHI_GIUA_HAI_LAN_DO)) {
         return;
     }
     LAN_DO.set(Some(Instant::now()));
-    DANG_DO.set(true);
+    // A self-test without a data folder runs no outside program at all. Other unattended runs
+    // ask a real CLI only for its version and sign-in state: no account data on a screenshot.
+    // Lần tự thử không có thư mục dữ liệu thì không chạy chương trình ngoài nào. Các lần tự chạy
+    // khác chỉ hỏi CLI thật phiên bản và trạng thái đăng nhập: không đưa dữ liệu tài khoản lên ảnh chụp.
+    let ct_ep = agent_gd::chuong_trinh_ep();
+    let tu_dong = che_do::la_tu_dong();
+    let muc_hoi = match (tu_dong, du_lieu::thu_muc().is_some(), ct_ep.is_some()) {
+        (true, false, _) => 0,
+        (true, true, false) => 1,
+        _ => 2,
+    };
+    TT.with(|t| t.borrow_mut().iter_mut().for_each(|o| o.dang_hoi = true));
     ve();
-    // A self-test without a data folder runs no outside program at all.
-    // Lần tự thử không có thư mục dữ liệu thì không chạy chương trình ngoài nào.
-    let hoi_that = !(che_do::la_tu_dong() && du_lieu::thu_muc().is_none());
-    std::thread::spawn(move || {
-        let kq: Vec<(Option<ChuongTrinh>, Option<String>, Option<bool>)> = CAC_NOI
-            .iter()
-            .map(|&noi| {
-                let ct = tim(noi);
-                match (&ct, hoi_that) {
-                    (Some(c), true) => (ct.clone(), ban_chu(c), da_dang_nhap(noi, c)),
-                    _ => (ct, None, None),
-                }
-            })
-            .collect();
-        let _ = slint::invoke_from_event_loop(move || {
-            DANG_DO.set(false);
-            let ct: Vec<Option<ChuongTrinh>> = TT.with(|t| {
-                let mut t = t.borrow_mut();
-                for (i, (ct, ban, dang_nhap)) in kq.into_iter().enumerate() {
-                    t[i].ct = ct.filter(|_| !t[i].gia_thieu);
-                    t[i].ban = ban;
-                    t[i].dang_nhap = dang_nhap;
-                }
-                t.iter().map(|x| x.ct.clone()).collect()
+    let nha = loi::he_thong::thu_muc_nha();
+    for (i, &noi) in CAC_NOI.iter().enumerate() {
+        let (ct_ep, nha) = (ct_ep.clone(), nha.clone());
+        std::thread::spawn(move || {
+            let ct = tim_ct(noi, ct_ep.as_ref());
+            let (ban, tt) = match (&ct, muc_hoi) {
+                (Some(c), 2) => (ban_chu(c), thong_tin::hoi(noi, c, &nha)),
+                (Some(c), 1) => (ban_chu(c), ThongTin { dang_nhap: da_dang_nhap(noi, c), ..ThongTin::default() }),
+                _ => (None, ThongTin::default()),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                let ct: Vec<Option<ChuongTrinh>> = TT.with(|t| {
+                    let mut t = t.borrow_mut();
+                    let o = &mut t[i];
+                    o.dang_hoi = false;
+                    let co = ct.is_some() && !o.gia_thieu;
+                    o.ct = ct.filter(|_| co);
+                    o.ban = ban.filter(|_| co);
+                    o.dang_nhap = tt.dang_nhap.filter(|_| co);
+                    o.tt = if co { tt } else { ThongTin::default() };
+                    t.iter().map(|x| x.ct.clone()).collect()
+                });
+                agent_gd::dat_chuong_trinh(ct[0].clone(), ct[1].clone());
+                ve();
             });
-            agent_gd::dat_chuong_trinh(ct[0].clone(), ct[1].clone());
-            ve();
         });
-    });
+    }
 }
 
 /// Screenshot scripts: show one CLI as not installed (the pane and the cards follow).
@@ -261,6 +571,7 @@ pub fn gia_thieu(cli: usize) {
         o.ct = None;
         o.ban = None;
         o.dang_nhap = None;
+        o.tt = ThongTin::default();
         Some(t.iter().map(|x| x.ct.clone()).collect())
     });
     if let Some(ct) = ct {
@@ -268,6 +579,236 @@ pub fn gia_thieu(cli: usize) {
         ve();
     }
 }
+
+// ---------------------------------------------------------------- commands run in the background
+// ---------------------------------------------------------------- lệnh chạy ngầm
+
+/// Program and arguments of a card's command, and the line the card shows for it. `None`: the
+/// command needs the CLI and it is not installed.
+/// Chương trình và đối số của một lệnh của thẻ, và dòng mà thẻ hiện cho lệnh đó. `None`: lệnh cần
+/// CLI mà CLI chưa cài.
+pub fn lenh_ngam(noi: NoiChay, viec: Viec, ct: Option<&ChuongTrinh>) -> Option<(PathBuf, Vec<OsString>, String)> {
+    let cua_cli = |doi_so: &[&str]| {
+        let ct = ct?;
+        let ds: Vec<OsString> = ct.dau.iter().cloned().chain(doi_so.iter().map(OsString::from)).collect();
+        Some((ct.exe.clone(), ds, format!("{} {}", noi.lenh(), doi_so.join(" "))))
+    };
+    match (viec, noi) {
+        (Viec::Cai, _) => {
+            let goc = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
+            let exe = goc.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+            // UTF-8 output and no progress bar: the lines are read through a pipe, not a console.
+            // Đầu ra UTF-8 và không thanh tiến độ: các dòng được đọc qua ống, không qua cửa sổ dòng lệnh.
+            let lenh = format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; {}", lenh_cai(noi));
+            Some((exe, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &lenh].iter().map(OsString::from).collect(), lenh_cai(noi).to_string()))
+        }
+        (Viec::DangNhap, NoiChay::ClaudeCode) => cua_cli(&["auth", "login"]),
+        // agy signs in on its first interactive run; `acp --login` is its sign-in without the full-screen UI.
+        // agy đăng nhập ở lần chạy tương tác đầu tiên; `acp --login` là lệnh đăng nhập của nó không cần giao diện toàn màn hình.
+        (Viec::DangNhap, NoiChay::Antigravity) => cua_cli(&["acp", "--login"]),
+        (Viec::CapNhat, _) => cua_cli(&["update"]),
+    }
+}
+
+fn them_dong(o: &mut TinhTrang, dong: String) {
+    if let Some(lk) = lien_ket_trong(&dong) {
+        o.lien_ket = lk.to_string();
+    }
+    o.nhat_ky.push(dong);
+    if o.nhat_ky.len() > GIU_DONG {
+        let thua = o.nhat_ky.len() - GIU_DONG;
+        o.nhat_ky.drain(..thua);
+    }
+}
+
+/// Runs one command of a card in the background; its lines go to the card.
+/// Chạy ngầm một lệnh của thẻ; các dòng nó in ra đi vào thẻ.
+fn chay_ngam(noi: NoiChay, viec: Viec) {
+    let i = so_cli(noi);
+    let (ban, ct) = TT.with(|t| {
+        let t = t.borrow();
+        (t[i].cho || t[i].viec_ngam.as_ref().is_some_and(|v| v.con_song()), t[i].ct.clone().filter(|_| !t[i].gia_thieu))
+    });
+    if ban {
+        bao(tr("A command of this CLI is still running. Wait for it or press Stop.", "Một lệnh của CLI này còn đang chạy. Hãy chờ nó xong hoặc bấm Dừng."));
+        return;
+    }
+    if viec == Viec::Cai && ct.is_some() {
+        bao(&loi::trf!("{} is already installed.", "{} đã được cài rồi.", TEN[i]));
+        do_lai(true);
+        return;
+    }
+    let Some((exe, doi_so, hien)) = lenh_ngam(noi, viec, ct.as_ref()) else {
+        bao(&loi::trf!("{} isn't installed yet. Press Install first.", "Chưa cài {}. Hãy bấm Cài đặt trước.", TEN[i]));
+        return;
+    };
+    // Unattended: nothing is installed, and a real CLI is never signed in or updated.
+    // Tự chạy: không cài gì, và không bao giờ đăng nhập hay cập nhật một CLI thật.
+    if che_do::la_tu_dong() && (viec == Viec::Cai || agent_gd::chuong_trinh_ep().is_none()) {
+        println!("[cai_cli] {:?} {}: {}", viec, TEN[i], hien);
+        return;
+    }
+    let the_he = TT.with(|t| {
+        let mut t = t.borrow_mut();
+        let o = &mut t[i];
+        o.the_he += 1;
+        o.viec = Some(viec);
+        o.viec_ngam = None;
+        o.lien_ket.clear();
+        o.do_dang = Default::default();
+        o.nhat_ky = vec![format!("> {hien}")];
+        o.the_he
+    });
+    let nhan = Arc::new(move |b: BaoViec| {
+        let _ = slint::invoke_from_event_loop(move || nhan_viec(noi, viec, the_he, b));
+    });
+    match ViecNgam::mo(&exe, &doi_so, &loi::he_thong::thu_muc_nha(), nhan) {
+        Ok(v) => TT.with(|t| t.borrow_mut()[i].viec_ngam = Some(v)),
+        Err(e) => {
+            TT.with(|t| them_dong(&mut t.borrow_mut()[i], loi::trf!("Couldn't start: {}", "Không chạy được: {}", e)));
+            bao(&loi::trf!("Couldn't run {}: {}", "Không chạy được {}: {}", hien, e));
+        }
+    }
+    ve();
+}
+
+/// A line or the end of the command started by [`chay_ngam`].
+/// Một dòng hoặc lúc kết thúc của lệnh do [`chay_ngam`] mở.
+fn nhan_viec(noi: NoiChay, viec: Viec, the_he: u64, b: BaoViec) {
+    let i = so_cli(noi);
+    let xong = TT.with(|t| {
+        let mut t = t.borrow_mut();
+        let o = &mut t[i];
+        if o.the_he != the_he {
+            return None;
+        }
+        match b {
+            BaoViec::Dong(d) => {
+                them_dong(o, d);
+                Some(None)
+            }
+            BaoViec::DoDang { ong, chu } => {
+                if let Some(lk) = lien_ket_trong(&chu) {
+                    o.lien_ket = lk.to_string();
+                }
+                if let Some(d) = o.do_dang.get_mut(ong as usize) {
+                    *d = chu;
+                }
+                Some(None)
+            }
+            BaoViec::Thoat { ma, da_dung } => {
+                o.viec_ngam = None;
+                o.do_dang = Default::default();
+                let cuoi = match (da_dung, ma) {
+                    (true, _) => tr("Stopped.", "Đã dừng.").to_string(),
+                    (false, Some(0)) => tr("Done.", "Xong.").to_string(),
+                    (false, Some(m)) => loi::trf!("Ended with an error (code {}).", "Kết thúc có lỗi (mã {}).", m),
+                    (false, None) => tr("Ended.", "Đã kết thúc.").to_string(),
+                };
+                them_dong(o, cuoi);
+                Some(Some((ma == Some(0) && !da_dung, da_dung)))
+            }
+        }
+    });
+    match xong {
+        None => {}
+        Some(None) => ve(),
+        Some(Some((tot, da_dung))) => {
+            match (viec, tot) {
+                _ if da_dung => {}
+                (Viec::Cai, true) => {
+                    // First CLI on a PC that had none: the pane starts using it.
+                    // CLI đầu tiên trên máy chưa có cái nào: khung bắt đầu dùng nó.
+                    if tim(noi).is_some() && agent_gd::dang_chon() == 2 {
+                        if let Some(ui) = ui() {
+                            cai_dat::doi(&ui, "agent_lon", i as i32);
+                        }
+                    }
+                    bao(&loi::trf!("{} finished installing. Next step: press Sign in.", "Đã cài xong {}. Bước tiếp theo: bấm Đăng nhập.", TEN[i]));
+                }
+                (Viec::DangNhap, true) => bao(&loi::trf!("{}: the sign-in command finished.", "{}: lệnh đăng nhập đã chạy xong.", TEN[i])),
+                (Viec::CapNhat, true) => bao(&loi::trf!("{}: the update command finished.", "{}: lệnh cập nhật đã chạy xong.", TEN[i])),
+                (_, false) => bao(&loi::trf!(
+                    "{}: the command ended with an error. Read its lines on the card.",
+                    "{}: lệnh kết thúc có lỗi. Hãy đọc các dòng của nó trên thẻ.",
+                    TEN[i]
+                )),
+            }
+            ve();
+            do_lai(true);
+        }
+    }
+}
+
+/// Stops the card's running command.
+/// Dừng lệnh đang chạy của thẻ.
+fn dung_viec(cli: usize) {
+    TT.with(|t| {
+        if let Some(v) = t.borrow().get(cli).and_then(|o| o.viec_ngam.as_ref()) {
+            v.dung();
+        }
+    });
+}
+
+/// Writes a line typed on the card to the running command (a pasted sign-in code). The line
+/// itself is not copied into the card.
+/// Ghi một dòng gõ trên thẻ vào lệnh đang chạy (mã đăng nhập dán vào). Chính dòng đó không được
+/// chép lên thẻ.
+fn gui_dong(cli: i32, dong: &str) {
+    let Some(i) = usize::try_from(cli).ok().filter(|i| *i < CAC_NOI.len()) else { return };
+    let dong = dong.trim();
+    if dong.is_empty() {
+        return;
+    }
+    let da_gui = TT.with(|t| {
+        let mut t = t.borrow_mut();
+        let ok = t[i].viec_ngam.as_ref().is_some_and(|v| v.gui_dong(dong));
+        if ok {
+            them_dong(&mut t[i], tr("» (sent what you typed)", "» (đã gửi dòng bạn gõ)").to_string());
+        }
+        ok
+    });
+    if da_gui {
+        ve();
+    } else {
+        bao(tr("No command is running on this card.", "Thẻ này không có lệnh nào đang chạy."));
+    }
+}
+
+/// Clears the output of a finished command.
+/// Xoá đầu ra của một lệnh đã xong.
+fn an_nhat_ky(cli: usize) {
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some(o) = t.get_mut(cli).filter(|o| o.viec_ngam.as_ref().is_none_or(|v| !v.con_song())) {
+            o.nhat_ky.clear();
+            o.do_dang = Default::default();
+            o.lien_ket.clear();
+            o.viec = None;
+            o.viec_ngam = None;
+        }
+    });
+    ve();
+}
+
+/// Opens the web address the running command printed (the sign-in page) in the default browser.
+/// Mở địa chỉ web mà lệnh đang chạy in ra (trang đăng nhập) bằng trình duyệt mặc định.
+fn mo_lien_ket(cli: usize) {
+    let lk = TT.with(|t| t.borrow().get(cli).map(|o| o.lien_ket.clone()).unwrap_or_default());
+    if !(lk.starts_with("https://") || lk.starts_with("http://")) {
+        return;
+    }
+    if che_do::la_tu_dong() {
+        println!("[cai_cli] lien_ket {lk}");
+        return;
+    }
+    if let Err(e) = loi::he_thong::chay_shell(&lk, "", "open", None) {
+        bao(&e);
+    }
+}
+
+// ---------------------------------------------------------------- sign-in in a visible window
+// ---------------------------------------------------------------- đăng nhập trong cửa sổ nhìn thấy
 
 /// `'…'` for PowerShell (a quote inside is doubled).
 /// `'…'` cho PowerShell (dấu nháy bên trong được viết đôi).
@@ -311,10 +852,6 @@ fn loi_dan(noi: NoiChay, viec: Viec) -> (String, String) {
             dong,
         ),
         (Viec::CapNhat, _) => (loi::trf!("Updating {ten}…", "Đang cập nhật {ten}…"), dong),
-        (Viec::MoHinh, _) => (
-            tr("Model names for Settings › Agent › Exact model name (first column):", "Tên mô hình để điền vào Cài đặt › Agent › Tên mô hình chính xác (cột đầu):").to_string(),
-            dong,
-        ),
     }
 }
 
@@ -327,7 +864,6 @@ pub fn dong_lenh(noi: NoiChay, viec: Viec, ct: Option<&ChuongTrinh>) -> Option<S
         Viec::Cai => lenh_cai(noi).to_string(),
         Viec::DangNhap => goi(ct?, doi_so_dang_nhap(noi)),
         Viec::CapNhat => goi(ct?, &["update"]),
-        Viec::MoHinh => goi(ct?, &["models"]),
     };
     let (dau, cuoi) = loi_dan(noi, viec);
     let tieu_de = format!("{} · {}", TEN[so_cli(noi)], tr("File Manager", "Quản lý tệp"));
@@ -430,16 +966,18 @@ pub fn thu_terminal(lenh: &str) -> Result<bool, String> {
     Ok(tt.da_thoat())
 }
 
-/// Runs one job of a card in a PowerShell window and watches for its result.
-/// Chạy một việc của thẻ trong cửa sổ PowerShell và theo dõi kết quả.
-fn chay(noi: NoiChay, viec: Viec) {
+/// Runs one job of a card in a visible PowerShell window and watches for its result (the way
+/// to sign in when the background command does not get through).
+/// Chạy một việc của thẻ trong cửa sổ PowerShell nhìn thấy và theo dõi kết quả (cách đăng nhập
+/// khi lệnh chạy ngầm không qua được).
+fn chay_cua_so(noi: NoiChay, viec: Viec) {
     let i = so_cli(noi);
     let (cho, ct, da_dang_nhap_truoc) = TT.with(|t| {
         let t = t.borrow();
-        (t[i].cho, t[i].ct.clone().filter(|_| !t[i].gia_thieu), t[i].dang_nhap == Some(true))
+        (t[i].cho || t[i].viec_ngam.as_ref().is_some_and(|v| v.con_song()), t[i].ct.clone().filter(|_| !t[i].gia_thieu), t[i].dang_nhap == Some(true))
     });
     if cho {
-        bao(tr("A PowerShell window for this CLI is still open. Finish there first.", "Một cửa sổ PowerShell của CLI này còn đang mở. Hãy làm xong ở đó trước."));
+        bao(tr("A command of this CLI is still running. Wait for it or press Stop.", "Một lệnh của CLI này còn đang chạy. Hãy chờ nó xong hoặc bấm Dừng."));
         return;
     }
     if viec == Viec::Cai && ct.is_some() {
@@ -520,8 +1058,8 @@ fn xong(noi: NoiChay, viec: Viec, thay: bool, ct: [Option<ChuongTrinh>; 2]) {
             bao(&loi::trf!("{} is installed. Next step: press Sign in.", "Đã cài {}. Bước tiếp theo: bấm Đăng nhập.", TEN[i]));
         }
         (Viec::Cai, false) => bao(&loi::trf!(
-            "{} still wasn't found. Read the PowerShell window, then press Check again.",
-            "Vẫn chưa thấy {}. Hãy đọc cửa sổ PowerShell, rồi bấm Kiểm tra lại.",
+            "{} still wasn't found. Read the PowerShell window, then press Refresh.",
+            "Vẫn chưa thấy {}. Hãy đọc cửa sổ PowerShell, rồi bấm Làm mới.",
             TEN[i]
         )),
         (Viec::DangNhap, true) => bao(&loi::trf!("{} is signed in.", "{} đã đăng nhập.", TEN[i])),
@@ -564,16 +1102,19 @@ fn lenh(viec: &str, cli: i32) {
             }
         }
         "tep" => mo_tep(noi),
-        "cai" => chay(noi, Viec::Cai),
-        "dang_nhap" => chay(noi, Viec::DangNhap),
-        "cap_nhat" => chay(noi, Viec::CapNhat),
-        "mo_hinh" => chay(noi, Viec::MoHinh),
+        "cai" => chay_ngam(noi, Viec::Cai),
+        "dang_nhap" => chay_ngam(noi, Viec::DangNhap),
+        "cap_nhat" => chay_ngam(noi, Viec::CapNhat),
+        "dung" => dung_viec(so_cli(noi)),
+        "an_nhat_ky" => an_nhat_ky(so_cli(noi)),
+        "mo_lien_ket" => mo_lien_ket(so_cli(noi)),
+        "terminal" => chay_cua_so(noi, Viec::DangNhap),
         khac => eprintln!("Không biết lệnh CLI «{khac}»"),
     }
 }
 
-/// "Exact model name" of one CLI was entered (empty clears it).
-/// Vừa nhập "Tên mô hình chính xác" của một CLI (rỗng là bỏ).
+/// The model of one CLI was chosen on its card, or typed there (empty: the CLI's default).
+/// Vừa chọn mô hình của một CLI trên thẻ của nó, hoặc gõ tên tại đó (rỗng: mặc định của CLI).
 fn dat_mo_hinh(cli: i32, ten: &str) {
     let Some(i) = usize::try_from(cli).ok().filter(|i| *i < CAC_NOI.len()) else { return };
     let ten = ten.trim();
@@ -585,21 +1126,30 @@ fn dat_mo_hinh(cli: i32, ten: &str) {
         ));
         return;
     };
+    if agent_gd::lua_chon(i).0 == moi {
+        return;
+    }
     agent_gd::doi_mo_hinh_rieng(i, &moi);
     cai_dat::luu(KHOA_MO_HINH[i], &moi);
-    if let Some(ui) = ui() {
-        let ag = ui.global::<AG>();
-        if i == 0 {
-            ag.set_mo_hinh_claude(moi.as_str().into());
-        } else {
-            ag.set_mo_hinh_agy(moi.as_str().into());
-        }
-    }
+    ve();
     if moi.is_empty() {
-        bao(tr("Model name cleared: the Model choice applies again.", "Đã bỏ tên mô hình: lựa chọn Mô hình được dùng lại."));
+        bao(&loi::trf!("{} will use its own default model from the next prompt.", "{} sẽ dùng mô hình mặc định của chính nó từ câu gửi tiếp theo.", TEN[i]));
     } else {
         bao(&loi::trf!("{} will use the model {} from the next prompt.", "{} sẽ dùng mô hình {} từ câu gửi tiếp theo.", TEN[i], moi));
     }
+}
+
+/// The reasoning level of one CLI was chosen on its card (0: the CLI's default, 1 low … 5 max).
+/// Vừa chọn mức suy luận của một CLI trên thẻ của nó (0: mặc định của CLI, 1 low … 5 max).
+fn dat_no_luc(cli: i32, muc: i32) {
+    let Some(i) = usize::try_from(cli).ok().filter(|i| *i < CAC_NOI.len()) else { return };
+    let muc = muc.clamp(0, NO_LUC.len() as i32);
+    if agent_gd::lua_chon(i).1 == muc {
+        return;
+    }
+    agent_gd::doi_no_luc(i, muc);
+    cai_dat::luu(KHOA_NO_LUC[i], if muc == 0 { "mac_dinh" } else { NO_LUC[muc as usize - 1] });
+    ve();
 }
 
 #[cfg(test)]
@@ -620,7 +1170,6 @@ mod kiem_thu {
         assert!(l.contains(r"& 'C:\n\node.exe' 'C:\n\cli.js' 'update';"), "{l}");
         let agy = ChuongTrinh::don(PathBuf::from(r"C:\a\agy.exe"));
         assert!(dong_lenh(NoiChay::Antigravity, Viec::DangNhap, Some(&agy)).unwrap().contains(r"& 'C:\a\agy.exe';"));
-        assert!(dong_lenh(NoiChay::Antigravity, Viec::MoHinh, Some(&agy)).unwrap().contains(r"& 'C:\a\agy.exe' 'models';"));
     }
 
     #[test]
@@ -628,27 +1177,126 @@ mod kiem_thu {
         for noi in CAC_NOI {
             let l = dong_lenh(noi, Viec::Cai, None).unwrap();
             assert!(l.contains(&format!("; {}; ", lenh_cai(noi))), "{l}");
-            for viec in [Viec::DangNhap, Viec::CapNhat, Viec::MoHinh] {
+            for viec in [Viec::DangNhap, Viec::CapNhat] {
                 assert_eq!(dong_lenh(noi, viec, None), None);
             }
         }
     }
 
+    fn thong_tin_mau() -> ThongTin {
+        let mo_hinh = |ma: &str, ten: &str, that: &str, no_luc: &[&str]| thong_tin::MoHinh {
+            ma: ma.into(),
+            ten: ten.into(),
+            mo_ta: String::new(),
+            that: that.into(),
+            no_luc: no_luc.iter().map(|s| s.to_string()).collect(),
+        };
+        ThongTin {
+            mo_hinh: vec![
+                mo_hinh("default", "Default", "lon-2", &["low", "medium", "high", "xhigh", "max"]),
+                mo_hinh("vua", "Vừa 2", "vua-2", &["low", "medium", "high"]),
+                mo_hinh("nho", "nho", "nho-1", &[]),
+            ],
+            ..ThongTin::default()
+        }
+    }
+
+    #[test]
+    fn muc_gui_ha_xuong_muc_mo_hinh_nhan() {
+        let tt = thong_tin_mau();
+        // 0 is the CLI's default: nothing is sent, whatever the model.
+        // 0 là mặc định của CLI: không gửi gì, bất kể mô hình nào.
+        assert_eq!(muc_gui(&tt, "vua", 0), None);
+        assert_eq!(muc_gui(&tt, "", 5), Some("max"));
+        // xhigh on a model that stops at high: the nearest lower level.
+        // xhigh trên mô hình chỉ tới high: lấy mức thấp hơn gần nhất.
+        assert_eq!(muc_gui(&tt, "vua", 4), Some("high"));
+        assert_eq!(muc_gui(&tt, "vua", 2), Some("medium"));
+        // The CLI listed no level for the model, or does not know the model: sent as chosen.
+        // CLI không liệt kê mức cho mô hình, hoặc không biết mô hình: gửi đúng mức đã chọn.
+        assert_eq!(muc_gui(&tt, "nho", 4), Some("xhigh"));
+        assert_eq!(muc_gui(&tt, "ten-la", 5), Some("max"));
+        assert_eq!(muc_gui(&ThongTin::default(), "", 3), Some("high"));
+        assert_eq!(muc_gui(&tt, "vua", 9), None);
+    }
+
+    #[test]
+    fn ten_mo_hinh_tren_the() {
+        let mut tt = thong_tin_mau();
+        assert_eq!(ten_mo_hinh(&tt, "vua"), "Vừa 2 (vua)");
+        assert_eq!(ten_mo_hinh(&tt, "nho"), "nho");
+        assert_eq!(ten_mo_hinh(&tt, "ten-la"), "ten-la");
+        // The CLI's default: named after what the CLI resolves it to, or after its own setting.
+        // Mặc định của CLI: gọi theo mô hình mà CLI quy về, hoặc theo cài đặt của chính nó.
+        assert!(ten_mo_hinh(&tt, "").ends_with(": lon-2"), "{}", ten_mo_hinh(&tt, ""));
+        tt.mo_hinh_cai_dat = "vua".into();
+        assert!(ten_mo_hinh(&tt, "").ends_with(": Vừa 2 (vua)"), "{}", ten_mo_hinh(&tt, ""));
+        assert!(!ten_mo_hinh(&ThongTin::default(), "").contains(':'));
+    }
+
+    #[test]
+    fn han_muc_tren_the() {
+        let h = hang_han_muc(&HanMuc { ky: KyHan::Tuan, pham_vi: "Mẫu Lớn".into(), con_lai: 0.058, dat_lai: None });
+        assert!(h.ten.ends_with(" · Mẫu Lớn"), "{}", h.ten);
+        assert!(h.chu.contains("6%") && !h.chu.contains('·'), "{}", h.chu);
+        assert!((h.con_lai - 0.058).abs() < 1e-6);
+        let h = hang_han_muc(&HanMuc { ky: KyHan::NamGio, pham_vi: String::new(), con_lai: 1.0, dat_lai: Some(1_900_000_000) });
+        assert!(!h.ten.contains('·'), "{}", h.ten);
+        assert!(h.chu.contains("100%") && h.chu.contains('·'), "{}", h.chu);
+    }
+
+    #[test]
+    fn lenh_ngam_cua_tung_viec() {
+        let ct = ChuongTrinh { exe: PathBuf::from(r"C:\n\node.exe"), dau: vec![r"C:\n\cli.js".into()] };
+        let (exe, ds, hien) = lenh_ngam(NoiChay::ClaudeCode, Viec::DangNhap, Some(&ct)).unwrap();
+        assert_eq!(exe, ct.exe);
+        assert_eq!(ds, [r"C:\n\cli.js", "auth", "login"].map(OsString::from));
+        assert_eq!(hien, "claude auth login");
+        let (_, ds, hien) = lenh_ngam(NoiChay::Antigravity, Viec::DangNhap, Some(&ct)).unwrap();
+        assert_eq!(ds[1..], ["acp", "--login"].map(OsString::from));
+        assert_eq!(hien, "agy acp --login");
+        assert_eq!(lenh_ngam(NoiChay::Antigravity, Viec::CapNhat, Some(&ct)).unwrap().2, "agy update");
+        for noi in CAC_NOI {
+            // Installing needs no CLI: hidden PowerShell runs the official command.
+            // Cài thì không cần CLI: PowerShell ẩn chạy lệnh chính thức.
+            let (exe, ds, hien) = lenh_ngam(noi, Viec::Cai, None).unwrap();
+            assert!(exe.ends_with("powershell.exe"));
+            assert!(ds.iter().any(|d| d == "-NonInteractive"));
+            assert!(ds.last().unwrap().to_string_lossy().ends_with(lenh_cai(noi)));
+            assert_eq!(hien, lenh_cai(noi));
+            for viec in [Viec::DangNhap, Viec::CapNhat] {
+                assert!(lenh_ngam(noi, viec, None).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn muc_da_tinh_doc_lai_duoc() {
+        assert_eq!(doc_muc_da_tinh("vua:4:high"), Some(("vua".into(), 4, "high".into())));
+        assert_eq!(doc_muc_da_tinh(":5:max"), Some((String::new(), 5, "max".into())));
+        // A model name may hold colons: the two last fields are split off from the right.
+        // Tên mô hình có thể chứa dấu hai chấm: hai trường cuối được tách từ bên phải.
+        assert_eq!(doc_muc_da_tinh("a:b[1m]:2:medium"), Some(("a:b[1m]".into(), 2, "medium".into())));
+        assert_eq!(doc_muc_da_tinh(""), None);
+        assert_eq!(doc_muc_da_tinh("vua:4:rat-cao"), None);
+        assert_eq!(doc_muc_da_tinh("vua:x:high"), None);
+    }
+
     #[test]
     fn chu_tren_the() {
         let mut t = TinhTrang::default();
-        let (dau, duoi) = chu_the(NoiChay::ClaudeCode, &t, false);
+        let (dau, duoi) = chu_the(NoiChay::ClaudeCode, &t);
         assert!(duoi.ends_with(lenh_cai(NoiChay::ClaudeCode)), "{duoi}");
         assert!(!dau.is_empty());
         t.ct = Some(ChuongTrinh::don(PathBuf::from(r"X:\bin\claude.exe")));
         t.ban = Some("2.1.337".into());
         t.dang_nhap = Some(true);
-        let (dau, duoi) = chu_the(NoiChay::ClaudeCode, &t, false);
+        let (dau, duoi) = chu_the(NoiChay::ClaudeCode, &t);
         assert!(dau.contains("2.1.337"), "{dau}");
         assert_eq!(duoi, r"X:\bin\claude.exe");
         t.dang_nhap = Some(false);
-        assert!(chu_the(NoiChay::ClaudeCode, &t, false).1.contains('\n'));
+        assert!(chu_the(NoiChay::ClaudeCode, &t).1.contains('\n'));
         t.gia_thieu = true;
-        assert!(chu_the(NoiChay::ClaudeCode, &t, false).1.ends_with(lenh_cai(NoiChay::ClaudeCode)));
+        assert!(chu_the(NoiChay::ClaudeCode, &t).1.ends_with(lenh_cai(NoiChay::ClaudeCode)));
     }
 }

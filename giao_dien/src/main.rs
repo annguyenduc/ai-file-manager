@@ -23,6 +23,7 @@ mod bieu_tuong_tep;
 mod cai_cli;
 mod cai_dat;
 mod cay_thu_muc;
+mod cong_cu;
 mod chi_tiet;
 mod cot_shell;
 mod dai_dien;
@@ -38,6 +39,7 @@ mod dung_luong;
 mod goi_y_muc;
 mod hicon;
 mod he_thong_mau;
+mod hieu_nang;
 mod hinh_xem;
 mod kich_ban;
 mod keo_tab;
@@ -254,6 +256,8 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     // Large agent: only locates the program (runs nothing); the session opens when the user needs it.
     // Agent lớn: chỉ tìm chương trình (không chạy gì); phiên mở khi người dùng cần.
     cai_cli::noi(&ui);
+    cong_cu::noi(&ui);
+    hieu_nang::noi(&ui);
     agent_gd::khoi_tao(
         &ui,
         &cai_dat,

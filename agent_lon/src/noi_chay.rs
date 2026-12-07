@@ -192,6 +192,12 @@ fn hoi_ban(exe: &Path) -> Option<Ban> {
 /// Chạy CLI ẩn (không cửa sổ dòng lệnh) với `doi_so` và trả về chữ nó in ra, hoặc `None` khi
 /// không mở được hay sau `han_giay` giây vẫn chưa xong (lúc đó bị dừng).
 pub fn chay_an(ct: &ChuongTrinh, doi_so: &[&str], han_giay: u64) -> Option<String> {
+    chay_an_vao(ct, doi_so, "", han_giay)
+}
+
+/// Like [`chay_an`], and writes `vao` to the program's stdin first, then closes it (empty: no stdin).
+/// Như [`chay_an`], và trước đó ghi `vao` vào stdin của chương trình rồi đóng lại (rỗng: không có stdin).
+pub fn chay_an_vao(ct: &ChuongTrinh, doi_so: &[&str], vao: &str, han_giay: u64) -> Option<String> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -199,11 +205,19 @@ pub fn chay_an(ct: &ChuongTrinh, doi_so: &[&str], han_giay: u64) -> Option<Strin
         .args(&ct.dau)
         .args(doi_so)
         .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
+        .stdin(if vao.is_empty() { Stdio::null() } else { Stdio::piped() })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    if let Some(mut ong_vao) = con.stdin.take() {
+        // Written on another thread: a program that reads late must not block the wait below.
+        // Ghi ở luồng khác: chương trình đọc chậm không được chặn vòng chờ bên dưới.
+        let vao = vao.to_string();
+        std::thread::spawn(move || {
+            let _ = std::io::Write::write_all(&mut ong_vao, vao.as_bytes());
+        });
+    }
     // Read on another thread: a full pipe would block the child and the wait below.
     // Đọc ở luồng khác: ống đầy sẽ chặn tiến trình con và vòng chờ bên dưới.
     let mut ong = con.stdout.take()?;
@@ -639,21 +653,21 @@ pub fn huong_dan_cai(noi: NoiChay) -> String {
     match noi {
         NoiChay::ClaudeCode => ::loi::trf!(
             "Claude Code (`claude`) wasn't found on this PC.\n\n\
-            - Install: Settings › Agent › Claude Code › Install. It runs `{lenh}` in a PowerShell window (no administrator rights needed).\n\
+            - Install: Settings › Agent › Claude Code › Install. It runs `{lenh}` in the background and shows its output on that card (no administrator rights needed).\n\
             - Sign in: press Sign in on the same card and finish in the browser. A Claude Pro, Max, Team or Enterprise plan, or a Console account, is required.\n\
             - Type `/claude` here to try again.",
             "Không tìm thấy Claude Code (`claude`) trên máy.\n\n\
-            - Cài: Cài đặt › Agent › Claude Code › Cài đặt. Nút này chạy `{lenh}` trong một cửa sổ PowerShell (không cần quyền quản trị).\n\
+            - Cài: Cài đặt › Agent › Claude Code › Cài đặt. Nút này chạy ngầm `{lenh}` và hiện kết quả ngay trên thẻ đó (không cần quyền quản trị).\n\
             - Đăng nhập: bấm Đăng nhập trên chính thẻ đó rồi làm tiếp trong trình duyệt. Cần gói Claude Pro, Max, Team hoặc Enterprise, hoặc tài khoản Console.\n\
             - Gõ `/claude` ở đây để thử lại."
         ),
         NoiChay::Antigravity => ::loi::trf!(
             "Antigravity CLI (`agy`) wasn't found on this PC.\n\n\
-            - Install: Settings › Agent › Antigravity CLI › Install. It runs `{lenh}` in a PowerShell window; the program goes to `%LOCALAPPDATA%\\agy\\bin`.\n\
+            - Install: Settings › Agent › Antigravity CLI › Install. It runs `{lenh}` in the background and shows its output on that card; the program goes to `%LOCALAPPDATA%\\agy\\bin`.\n\
             - Sign in: press Sign in on the same card; agy opens the browser for your Google account.\n\
             - Type `/anti` here to try again.",
             "Không tìm thấy Antigravity CLI (`agy`) trên máy.\n\n\
-            - Cài: Cài đặt › Agent › Antigravity CLI › Cài đặt. Nút này chạy `{lenh}` trong một cửa sổ PowerShell; chương trình nằm ở `%LOCALAPPDATA%\\agy\\bin`.\n\
+            - Cài: Cài đặt › Agent › Antigravity CLI › Cài đặt. Nút này chạy ngầm `{lenh}` và hiện kết quả ngay trên thẻ đó; chương trình nằm ở `%LOCALAPPDATA%\\agy\\bin`.\n\
             - Đăng nhập: bấm Đăng nhập trên chính thẻ đó; agy mở trình duyệt để đăng nhập tài khoản Google.\n\
             - Gõ `/anti` ở đây để thử lại."
         ),

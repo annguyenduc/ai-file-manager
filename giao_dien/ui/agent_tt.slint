@@ -75,12 +75,34 @@ export struct TepGD {
     thu_muc: bool,
 }
 
-// One CLI of the Agent pane as Settings shows it: found or not, version, sign-in.
+// One model a CLI offers (read from the CLI itself, src/cai_cli.rs).
+// Một mô hình CLI cho chọn (đọc từ chính CLI, src/cai_cli.rs).
+export struct MoHinhGD {
+    // What is sent as --model.
+    // Chữ gửi bằng --model.
+    ma: string,
+    ten: string,
+    mo_ta: string,
+}
+
+// One usage limit of a CLI: name ("Weekly · Fable"), share left (0..1), text ("71% left · resets …").
+// Một hạn mức của CLI: tên ("Tuần · Fable"), phần còn lại (0..1), chữ ("còn 71% · tính lại …").
+export struct HanMucGD {
+    ten: string,
+    con_lai: float,
+    chu: string,
+}
+
+// One CLI of the Agent pane as Settings shows it: found or not, version, sign-in, and what the
+// CLI told about itself (account, model, reasoning level, its own settings).
 // `dang_nhap`: 0 unknown, 1 signed in, 2 not signed in. `cho`: a PowerShell window started from
-// the card is still working (install, sign in, update).
-// Một CLI của khung Agent như Cài đặt hiển thị: có hay chưa, phiên bản, đăng nhập.
-// `dang_nhap`: 0 không biết, 1 đã đăng nhập, 2 chưa. `cho`: cửa sổ PowerShell mở từ thẻ
-// còn đang làm việc (cài, đăng nhập, cập nhật).
+// the card is still open (the sign-in fallback). `dang_chay`: a command of the card is running
+// in the background; its output is `nhat_ky`. `dang_hoi`: the CLI is being asked about itself.
+// Một CLI của khung Agent như Cài đặt hiển thị: có hay chưa, phiên bản, đăng nhập, và những gì
+// CLI tự cho biết (tài khoản, mô hình, mức suy luận, cài đặt của chính nó).
+// `dang_nhap`: 0 không biết, 1 đã đăng nhập, 2 chưa. `cho`: cửa sổ PowerShell mở từ thẻ còn
+// đang mở (lối dự phòng khi đăng nhập). `dang_chay`: một lệnh của thẻ đang chạy ngầm; đầu ra
+// của nó là `nhat_ky`. `dang_hoi`: đang hỏi CLI về chính nó.
 export struct CliGD {
     ten: string,
     co: bool,
@@ -88,6 +110,26 @@ export struct CliGD {
     chi_tiet: string,
     dang_nhap: int,
     cho: bool,
+    tai_khoan: string,
+    // Model chosen in the app for this CLI ("" is the CLI's default) and how to show it.
+    // Mô hình chọn trong ứng dụng cho CLI này ("" là mặc định của CLI) và chữ để hiện.
+    mo_hinh_chon: string,
+    ten_mo_hinh: string,
+    // Reasoning level for this CLI: 0 the CLI's default, 1 low … 5 max; the note under it.
+    // Mức suy luận của CLI này: 0 mặc định của CLI, 1 low … 5 max; dòng chú bên dưới.
+    no_luc: int,
+    chu_no_luc: string,
+    // What the CLI's own settings file says (model, reasoning level), and its path.
+    // Tệp cài đặt của chính CLI ghi gì (mô hình, mức suy luận), và đường dẫn của tệp.
+    cai_dat_cli: string,
+    tep_cai_dat: string,
+    dang_hoi: bool,
+    dang_chay: bool,
+    ten_viec: string,
+    nhat_ky: string,
+    // Last web address the running command printed (a sign-in page).
+    // Địa chỉ web gần nhất lệnh đang chạy in ra (trang đăng nhập).
+    lien_ket: string,
 }
 
 export global AG {
@@ -150,27 +192,23 @@ export global AG {
     // Default permission level when the app opens: 0 read only, 1 allow file edits.
     // Mức quyền mặc định khi mở ứng dụng: 0 chỉ đọc, 1 cho sửa tệp.
     in property <int> quyen_mac_dinh;
-    // Model: 0 CLI default, 1 fast, 2 thorough.
-    // Mô hình: 0 mặc định của CLI, 1 nhanh, 2 kỹ.
-    in property <int> muc;
     in property <bool> mo_san;
     in property <bool> co_claude;
     in property <bool> co_agy;
     // The two CLIs (0 Claude Code, 1 Antigravity CLI) for the cards in Settings › Agent.
     // Hai CLI (0 Claude Code, 1 Antigravity CLI) cho các thẻ trong Cài đặt › Agent.
     in property <[CliGD]> cli;
+    // Models and usage limits each CLI reported (0 Claude Code, 1 Antigravity CLI).
+    // Mô hình và hạn mức từng CLI báo về (0 Claude Code, 1 Antigravity CLI).
+    in property <[MoHinhGD]> mo_hinh_0;
+    in property <[MoHinhGD]> mo_hinh_1;
+    in property <[HanMucGD]> han_muc_0;
+    in property <[HanMucGD]> han_muc_1;
     // Setup strip of the pane: 0 none, 1 Claude Code is chosen but missing, 2 the same for
     // Antigravity CLI, 3 no CLI on this PC and none chosen yet (first run).
     // Dải thiết lập của khung: 0 không, 1 đang chọn Claude Code mà chưa cài, 2 cũng vậy với
     // Antigravity CLI, 3 máy chưa có CLI nào và chưa chọn (lần chạy đầu).
     in property <int> can_cai;
-    // Reasoning effort sent as --effort: 0 the CLI's default, 1 low … 5 max.
-    // Mức suy luận gửi bằng --effort: 0 mặc định của CLI, 1 low … 5 max.
-    in property <int> no_luc;
-    // Exact model name per CLI (empty: use the Default / Fast / Thorough choice).
-    // Tên mô hình chính xác theo từng CLI (rỗng: dùng lựa chọn Mặc định / Nhanh / Kỹ).
-    in property <string> mo_hinh_claude;
-    in property <string> mo_hinh_agy;
 
     // ----- Input box -----
     // ----- Ô nhập -----
@@ -215,10 +253,23 @@ export global AG {
     // Pre-opens the process (on clicking the input box) so the first turn is faster.
     // Mở sẵn tiến trình (bấm vào ô nhập) để lượt đầu nhanh hơn.
     callback mo_san_phien();
-    // A button of a CLI card or of the setup strip: "cai", "dang_nhap", "cap_nhat", "mo_hinh",
-    // "tep", "do" (check, at most once per half minute), "do_lai", "mo_cai_dat"; the number is the CLI.
-    // Một nút của thẻ CLI hay của dải thiết lập: "cai", "dang_nhap", "cap_nhat", "mo_hinh",
-    // "tep", "do" (kiểm tra, nhiều nhất nửa phút một lần), "do_lai", "mo_cai_dat"; số là CLI.
+    // A button of a CLI card or of the setup strip; the number is the CLI. Run in the background,
+    // output shown in the card: "cai", "dang_nhap", "cap_nhat"; "dung" stops that command,
+    // "an_nhat_ky" clears its output, "mo_lien_ket" opens the address it printed, "terminal" signs
+    // in in a PowerShell window instead. "tep" opens the CLI's settings file, "do" asks the CLI
+    // about itself (at most once every few minutes), "do_lai" does it now, "mo_cai_dat" opens
+    // Settings › Agent.
+    // Một nút của thẻ CLI hay của dải thiết lập; số là CLI. Chạy ngầm, đầu ra hiện trong thẻ:
+    // "cai", "dang_nhap", "cap_nhat"; "dung" dừng lệnh đó, "an_nhat_ky" xoá đầu ra của nó,
+    // "mo_lien_ket" mở địa chỉ nó in ra, "terminal" đăng nhập trong cửa sổ PowerShell thay thế.
+    // "tep" mở tệp cài đặt của CLI, "do" hỏi CLI về chính nó (nhiều nhất vài phút một lần),
+    // "do_lai" hỏi ngay, "mo_cai_dat" mở Cài đặt › Agent.
     callback lenh_cli(string, int);
+    // Model of one CLI ("" is the CLI's default); reasoning level of one CLI (0 default, 1..5).
+    // Mô hình của một CLI ("" là mặc định của CLI); mức suy luận của một CLI (0 mặc định, 1..5).
     callback dat_mo_hinh(int, string);
+    callback dat_no_luc(int, int);
+    // Writes one line to the stdin of the card's running command (a pasted sign-in code).
+    // Ghi một dòng vào stdin của lệnh đang chạy của thẻ (mã đăng nhập dán vào).
+    callback gui_dong_cli(int, string);
 }

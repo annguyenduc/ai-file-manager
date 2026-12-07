@@ -21,6 +21,8 @@
 
 ## Dùng hằng ngày
 
+**Ngăn điều hướng**: hai chế độ không lặp lại nhau, đổi bằng nút ở đầu ngăn. *Truy cập nhanh* là những nơi và công cụ để nhảy tới ngay: Trang chủ, thư mục đã ghim và thư mục quen (kéo để đổi thứ tự; chuột phải để về thứ tự mặc định), Máy này, rồi hai khối mở ra đóng lại được. Khối *Hiệu năng* cho nhìn nhanh bộ xử lý, bộ nhớ, từng ổ đĩa, mạng và từng card đồ hoạ như thẻ Hiệu năng của Trình quản lý tác vụ (chỉ đo khi khối đang hiện; bấm một hàng để mở Trình quản lý tác vụ). Khối *Công cụ hệ thống* gom những thứ có khi bấm chuột phải vào nút Start hoặc màn hình nền: Ứng dụng đã cài, Tuỳ chọn nguồn, Trình xem sự kiện, Hệ thống, Trình quản lý thiết bị, Kết nối mạng, Quản lý đĩa, Quản lý máy tính, Terminal (mở tại thư mục đang xem; bản quản trị thì Windows hỏi trước), Trình quản lý tác vụ, Cài đặt Windows, Chạy lệnh, Cài đặt màn hình, Cá nhân hoá. *Cây* là toàn bộ cấu trúc thư mục, gồm cả các ổ đĩa.
+
 **Trang chủ và Máy này**: Trang chủ có khối "Truy cập nhanh" (đúng Truy cập nhanh của Windows: thư mục đã ghim và hay dùng, đồng bộ với File Explorer; ghim / bỏ ghim bằng chuột phải) và khối "Gần đây". Máy này có khối "Ổ đĩa và thiết bị" (mỗi ổ kèm biểu tượng của Windows, thanh dung lượng và dòng "x GB còn trống trong tổng số y GB") và, khi có, khối "Vị trí mạng"; các thư mục quen nằm ở Trang chủ và ngăn trái, như Windows 11. Cả hai trang và ngăn trái dùng đúng biểu tượng File Explorer đang hiện. Chọn nơi mở ứng dụng ở Cài đặt › Chung › Mở ứng dụng tại.
 
 **Tìm**: Ctrl+F, Ctrl+E hoặc F3. Viên bên trái ô chọn chế độ *Thư mục* (thư mục đang mở VÀ mọi thư mục con) hoặc *Cả máy* (theo tên trên các ổ đã chọn, bánh răng trong ô). Esc xoá ô tìm, về thư mục. Nút phễu có ba cột Loại, Ngày sửa, Cỡ; bấm một ô thì ứng dụng ghi điều kiện vào ô tìm. Gõ tay cũng được, ghép nhiều điều kiện bằng dấu cách:
@@ -57,7 +59,7 @@ Chữ thường không cần dấu: `ban ve` vẫn tìm ra `Bản vẽ`.
 
 ## Phím tắt
 
-Bấm F1 (hoặc nút "?" ở đầu bảng Cài đặt) để xem đủ mọi phím tắt. Hay dùng nhất:
+Bấm F1 (hoặc Cài đặt › Nâng cao › Phím tắt) để xem đủ mọi phím tắt. Hay dùng nhất:
 
 | Phím | Việc |
 |---|---|
