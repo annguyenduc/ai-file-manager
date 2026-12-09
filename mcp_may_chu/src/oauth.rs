@@ -1,4 +1,4 @@
-//! Triển khai OAuth 2.1 + PKCE (S256) trong bộ nhớ phục vụ kết nối Gemini Web / MCP clients.
+//! Triển khai OAuth 2.1 + PKCE (S256) với Access/Refresh Token tự ký HMAC-SHA256 (stateless, không mất phiên khi restart).
 
 use axum::{
     extract::{Query, State},
@@ -36,11 +36,6 @@ struct AuthCodeEntry {
     expires_at: u64,
 }
 
-#[derive(Clone)]
-struct TokenEntry {
-    expires_at: u64,
-}
-
 pub struct OAuthState {
     public_base_url: String,
     secure_key: String,
@@ -48,8 +43,6 @@ pub struct OAuthState {
     static_client_secret: Option<String>,
     clients: Mutex<HashMap<String, RegisteredClient>>,
     codes: Mutex<HashMap<String, AuthCodeEntry>>,
-    access_tokens: Mutex<HashMap<String, TokenEntry>>,
-    refresh_tokens: Mutex<HashMap<String, TokenEntry>>,
 }
 
 impl OAuthState {
@@ -66,16 +59,61 @@ impl OAuthState {
             static_client_secret,
             clients: Mutex::new(HashMap::new()),
             codes: Mutex::new(HashMap::new()),
-            access_tokens: Mutex::new(HashMap::new()),
-            refresh_tokens: Mutex::new(HashMap::new()),
         }
     }
 
     pub fn kiem_tra_access_token(&self, token: &str) -> bool {
-        let now = now_secs();
-        let mut map = self.access_tokens.lock().unwrap_or_else(|e| e.into_inner());
-        map.retain(|_, v| v.expires_at > now);
-        map.get(token).is_some_and(|v| v.expires_at > now)
+        self.xac_minh_signed_token(token, "mcp_at")
+    }
+
+    fn ky_token(&self, prefix: &str, ttl_secs: u64) -> String {
+        let exp = now_secs() + ttl_secs;
+        let nonce = random_token(12);
+        let payload = format!("{prefix}|{exp}|{nonce}");
+        let payload_b64 = URL_SAFE_NO_PAD.encode(payload.as_bytes());
+        let signing_input = format!("{prefix}.{payload_b64}");
+        let sig = hmac_sha256(self.secure_key.as_bytes(), signing_input.as_bytes());
+        let sig_b64 = URL_SAFE_NO_PAD.encode(sig);
+        format!("{signing_input}.{sig_b64}")
+    }
+
+    fn xac_minh_signed_token(&self, token: &str, expected_prefix: &str) -> bool {
+        let mut parts = token.split('.');
+        let (Some(prefix), Some(payload_b64), Some(sig_b64), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return false;
+        };
+        if prefix != expected_prefix {
+            return false;
+        }
+        let signing_input = format!("{prefix}.{payload_b64}");
+        let expected_sig = hmac_sha256(self.secure_key.as_bytes(), signing_input.as_bytes());
+        let Ok(got_sig) = URL_SAFE_NO_PAD.decode(sig_b64) else {
+            return false;
+        };
+        if got_sig.len() != expected_sig.len() || !bool::from(got_sig.ct_eq(&expected_sig)) {
+            return false;
+        }
+        let Ok(payload_bytes) = URL_SAFE_NO_PAD.decode(payload_b64) else {
+            return false;
+        };
+        let Ok(payload_str) = String::from_utf8(payload_bytes) else {
+            return false;
+        };
+        let mut p_parts = payload_str.split('|');
+        let (Some(p_type), Some(exp_str), Some(_nonce), None) =
+            (p_parts.next(), p_parts.next(), p_parts.next(), p_parts.next())
+        else {
+            return false;
+        };
+        if p_type != expected_prefix {
+            return false;
+        }
+        let Ok(exp) = exp_str.parse::<u64>() else {
+            return false;
+        };
+        exp > now_secs()
     }
 
     fn kiem_tra_secure_key(&self, key: &str) -> bool {
@@ -135,40 +173,15 @@ impl OAuthState {
     }
 
     fn lam_moi_token(&self, refresh_token: &str) -> Result<(String, String), &'static str> {
-        let now = now_secs();
-        let valid = {
-            let mut map = self.refresh_tokens.lock().unwrap_or_else(|e| e.into_inner());
-            map.retain(|_, v| v.expires_at > now);
-            map.remove(refresh_token).is_some_and(|v| v.expires_at > now)
-        };
-        if !valid {
+        if !self.xac_minh_signed_token(refresh_token, "mcp_rt") {
             return Err("invalid_grant");
         }
         Ok(self.cap_cap_token())
     }
 
     fn cap_cap_token(&self) -> (String, String) {
-        let now = now_secs();
-        let access = random_token(32);
-        let refresh = random_token(32);
-        {
-            let mut a = self.access_tokens.lock().unwrap_or_else(|e| e.into_inner());
-            a.insert(
-                access.clone(),
-                TokenEntry {
-                    expires_at: now + ACCESS_TTL_SECS,
-                },
-            );
-        }
-        {
-            let mut r = self.refresh_tokens.lock().unwrap_or_else(|e| e.into_inner());
-            r.insert(
-                refresh.clone(),
-                TokenEntry {
-                    expires_at: now + REFRESH_TTL_SECS,
-                },
-            );
-        }
+        let access = self.ky_token("mcp_at", ACCESS_TTL_SECS);
+        let refresh = self.ky_token("mcp_rt", REFRESH_TTL_SECS);
         (access, refresh)
     }
 
@@ -192,6 +205,35 @@ impl OAuthState {
         }
         true
     }
+}
+
+/// HMAC-SHA256 chuẩn RFC 2104 không cần thêm crate ngoài.
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    const BLOCK_SIZE: usize = 64;
+    let mut k_block = [0u8; BLOCK_SIZE];
+    if key.len() > BLOCK_SIZE {
+        let hashed = Sha256::digest(key);
+        k_block[..32].copy_from_slice(&hashed);
+    } else {
+        k_block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut ipad = [0x36u8; BLOCK_SIZE];
+    let mut opad = [0x5cu8; BLOCK_SIZE];
+    for i in 0..BLOCK_SIZE {
+        ipad[i] ^= k_block[i];
+        opad[i] ^= k_block[i];
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(data);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    outer.finalize().into()
 }
 
 pub fn router(state: Arc<OAuthState>) -> Router {
@@ -539,13 +581,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_oauth_pkce_s256_va_cap_access_token() {
-        let state = OAuthState::new(
-            "https://ci.example.com".into(),
-            "test-secret-key-du-dai-it-nhat-24-ky-tu".into(),
-            None,
-            None,
-        );
+    fn test_oauth_pkce_s256_va_stateless_signed_token() {
+        let key = "test-secret-key-du-dai-it-nhat-24-ky-tu".to_string();
+        let state = OAuthState::new("https://ci.example.com".into(), key.clone(), None, None);
         let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
 
@@ -555,7 +593,6 @@ mod tests {
             Some(challenge),
         );
 
-        // Sai code_verifier bị từ chối (nhưng code đã bị tiêu hủy sau 1 lần thử)
         assert!(state
             .doi_code_lay_token(
                 &code,
@@ -565,7 +602,6 @@ mod tests {
             )
             .is_err());
 
-        // Cấp code mới và đổi bằng đúng verifier -> nhận access_token + refresh_token
         let challenge2 = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         let code2 = state.tao_code(
             "client_1".into(),
@@ -584,8 +620,20 @@ mod tests {
         assert!(state.kiem_tra_access_token(&access));
         assert!(!state.kiem_tra_access_token("token-gia"));
 
-        // Kiểm tra refresh_token hoạt động
-        let (access2, _) = state.lam_moi_token(&refresh).unwrap();
-        assert!(state.kiem_tra_access_token(&access2));
+        // Mô phỏng khởi động lại mcp_may_chu.exe (OAuthState mới trong RAM) với cùng secure_key
+        let restarted = OAuthState::new("https://ci.example.com".into(), key, None, None);
+        assert!(restarted.kiem_tra_access_token(&access));
+        let (access2, _) = restarted.lam_moi_token(&refresh).unwrap();
+        assert!(restarted.kiem_tra_access_token(&access2));
+
+        // Nếu đổi secure_key thì token cũ bị vô hiệu hóa ngay
+        let rotated = OAuthState::new(
+            "https://ci.example.com".into(),
+            "khac-key-du-dai-it-nhat-24-ky-tu-999999".into(),
+            None,
+            None,
+        );
+        assert!(!rotated.kiem_tra_access_token(&access));
+        assert!(rotated.lam_moi_token(&refresh).is_err());
     }
 }
