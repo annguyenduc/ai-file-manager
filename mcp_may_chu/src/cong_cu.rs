@@ -3,7 +3,7 @@
 use crate::cau_hinh::PolicyEngine;
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{CallToolResult, Content, Implementation, ServerCapabilities, ServerInfo},
+    model::{content::Content, CallToolResult, Implementation, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router, ServerHandler,
 };
 use schemars::JsonSchema;
@@ -440,19 +440,15 @@ impl McpFileServer {
 
 #[tool_handler]
 impl ServerHandler for McpFileServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo {
-            instructions: Some(
-                "Remote MCP server tích hợp trực tiếp lõi ai-file-manager (loi + tim). \
-                 Mọi truy cập bị giới hạn trong allow_dirs và ghi nhật ký kiểm toán."
-                    .into(),
-            ),
-            capabilities: ServerCapabilities::builder().enable_tools().build(),
-            server_info: Implementation {
-                name: "ai-file-manager-mcp".into(),
-                version: env!("CARGO_PKG_VERSION").into(),
-            },
-            ..Default::default()
-        }
+    fn get_info(&self) -> ServerConfig {
+        let mut info = ServerConfig::default();
+        info.instructions = Some(
+            "Remote MCP server tích hợp trực tiếp lõi ai-file-manager (loi + tim). \
+             Mọi truy cập bị giới hạn trong allow_dirs và ghi nhật ký kiểm toán."
+                .into(),
+        );
+        info.capabilities = ServerCapabilities::builder().enable_tools().build();
+        info.server_info = Implementation::new("ai-file-manager-mcp", env!("CARGO_PKG_VERSION"));
+        info
     }
 }
