@@ -3,7 +3,7 @@
 use crate::cau_hinh::PolicyEngine;
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{content::Content, CallToolResult, Implementation, ServerCapabilities, ServerConfig},
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router, ServerHandler,
 };
 use schemars::JsonSchema;
@@ -90,11 +90,11 @@ fn mac_dinh_200() -> usize {
 }
 
 fn tra_loi_loi(msg: impl Into<String>) -> CallToolResult {
-    CallToolResult::error(vec![Content::text(msg.into())])
+    CallToolResult::error(vec![ContentBlock::text(msg.into())])
 }
 
 fn tra_loi_ok(msg: impl Into<String>) -> CallToolResult {
-    CallToolResult::success(vec![Content::text(msg.into())])
+    CallToolResult::success(vec![ContentBlock::text(msg.into())])
 }
 
 #[tool_router]
