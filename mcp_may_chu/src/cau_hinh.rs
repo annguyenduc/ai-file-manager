@@ -275,3 +275,86 @@ fn khop_mau_don_gian(ten: &str, mau: &str) -> bool {
     }
     ten == mau
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn tao_engine_tam(ten_test: &str) -> (PathBuf, PolicyEngine) {
+        let goc = std::env::temp_dir().join(format!("mcp_test_{ten_test}_{}", std::process::id()));
+        let allow_dir = goc.join("allow");
+        let outside_dir = goc.join("outside");
+        let _ = fs::remove_dir_all(&goc);
+        fs::create_dir_all(&allow_dir).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
+
+        fs::write(allow_dir.join("hop_le.txt"), "ok").unwrap();
+        fs::write(allow_dir.join(".env"), "SECRET=1").unwrap();
+        fs::write(allow_dir.join("secret.key"), "KEY=1").unwrap();
+        fs::write(outside_dir.join("ngoai.txt"), "outside").unwrap();
+
+        let allow_str = allow_dir.to_string_lossy().replace('\\', "\\\\");
+        let audit_str = goc.join("audit.log").to_string_lossy().replace('\\', "\\\\");
+        let cfg_path = goc.join("config.toml");
+        let toml_text = format!(
+            "secure_key = \"test-key-du-dai-it-nhat-32-ky-tu-123456\"\n\
+             allow_dirs = [\"{allow_str}\"]\n\
+             deny_globs = [\".env\", \"*.key\"]\n\
+             allow_commands = [\"git\"]\n\
+             audit_log_path = \"{audit_str}\"\n"
+        );
+        fs::write(&cfg_path, toml_text).unwrap();
+
+        let engine = PolicyEngine::tu_tep(&cfg_path).unwrap();
+        (goc, engine)
+    }
+
+    #[test]
+    fn test_control_allow_dir_va_tool_hop_le() {
+        let (goc, engine) = tao_engine_tam("control");
+        let tep = goc.join("allow").join("hop_le.txt");
+        assert!(engine.kiem_tra_duong_dan(&tep.to_string_lossy()).is_ok());
+        assert!(engine.kiem_tra_tool("doc_tep").is_ok());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_edge_duong_dan_ngoai_allow_dirs_va_traversal() {
+        let (goc, engine) = tao_engine_tam("edge_outside");
+        let ngoai = goc.join("outside").join("ngoai.txt");
+        let traversal = goc.join("allow").join("..").join("outside").join("ngoai.txt");
+        assert!(engine.kiem_tra_duong_dan(&ngoai.to_string_lossy()).is_err());
+        assert!(engine.kiem_tra_duong_dan(&traversal.to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_edge_deny_globs_env_va_key() {
+        let (goc, engine) = tao_engine_tam("edge_globs");
+        let env_file = goc.join("allow").join(".env");
+        let key_file = goc.join("allow").join("secret.key");
+        assert!(engine.kiem_tra_duong_dan(&env_file.to_string_lossy()).is_err());
+        assert!(engine.kiem_tra_duong_dan(&key_file.to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_handoff_chay_lenh_tat_mac_dinh() {
+        let (goc, engine) = tao_engine_tam("handoff_tool");
+        assert!(engine.kiem_tra_tool("chay_lenh").is_err());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_handoff_tham_so_chua_metacharacter() {
+        let (goc, engine) = tao_engine_tam("handoff_meta");
+        for arg in ["status && whoami", "status;dir", "status|findstr"] {
+            assert!(
+                engine.kiem_tra_lenh("git", &[arg.to_string()]).is_err(),
+                "Phải chặn tham số chứa metacharacter: {arg}"
+            );
+        }
+        let _ = fs::remove_dir_all(&goc);
+    }
+}

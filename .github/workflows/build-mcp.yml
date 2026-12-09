@@ -1,0 +1,96 @@
+name: Build MCP May Chu (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mcp_may_chu/**"
+      - "Cargo.toml"
+      - ".github/workflows/build-mcp.yml"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Show Rust version
+        run: rustc --version
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests for mcp_may_chu
+        run: cargo test -p mcp_may_chu
+
+      - name: Build release binary for mcp_may_chu
+        run: cargo build --release -p mcp_may_chu
+
+      - name: Smoke test MCP HTTP server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $key = -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | ForEach-Object { [char]$_ })
+          $repoEscaped = (Get-Location).Path.Replace('\', '\\')
+          $cfg = @"
+          bind_addr = "127.0.0.1:8787"
+          secure_key = "$key"
+          allow_dirs = ["$repoEscaped"]
+          deny_globs = [".env", "*.key"]
+          audit_log_path = "mcp_audit.ci.log"
+          "@
+          Set-Content -Path "mcp_config.ci.toml" -Value $cfg -Encoding UTF8
+
+          $proc = Start-Process -FilePath ".\target\release\mcp_may_chu.exe" -ArgumentList "mcp_config.ci.toml" -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $r = Invoke-WebRequest -Uri "http://127.0.0.1:8787/health" -Method Get -SkipHttpErrorCheck
+                if ($r.StatusCode -eq 200) {
+                  $ready = $true
+                  break
+                }
+              } catch {}
+            }
+            if (-not $ready) { throw "Health check failed to return 200" }
+            Write-Output "GET /health -> 200 OK"
+
+            $initBody = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci-smoke","version":"1.0"}}}'
+            $headersBase = @{ "Accept" = "application/json, text/event-stream" }
+
+            $r401 = Invoke-WebRequest -Uri "http://127.0.0.1:8787/mcp" -Method Post -Headers $headersBase -ContentType "application/json" -Body $initBody -SkipHttpErrorCheck
+            if ($r401.StatusCode -ne 401) { throw "Expected 401 without key, got $($r401.StatusCode)" }
+            Write-Output "POST /mcp (no key) -> 401 OK"
+
+            $headersWrong = @{ "Accept" = "application/json, text/event-stream"; "Authorization" = "Bearer wrong-key-000000000000000000000000" }
+            $r403 = Invoke-WebRequest -Uri "http://127.0.0.1:8787/mcp" -Method Post -Headers $headersWrong -ContentType "application/json" -Body $initBody -SkipHttpErrorCheck
+            if ($r403.StatusCode -ne 403) { throw "Expected 403 with wrong key, got $($r403.StatusCode)" }
+            Write-Output "POST /mcp (wrong key) -> 403 OK"
+
+            $headersOk = @{ "Accept" = "application/json, text/event-stream"; "Authorization" = "Bearer $key" }
+            $r200 = Invoke-WebRequest -Uri "http://127.0.0.1:8787/mcp" -Method Post -Headers $headersOk -ContentType "application/json" -Body $initBody -SkipHttpErrorCheck
+            if ($r200.StatusCode -ne 200) { throw "Expected 200 with valid key, got $($r200.StatusCode) - $($r200.Content)" }
+            Write-Output "POST /mcp (valid Bearer key, initialize) -> 200 OK"
+          }
+          finally {
+            if ($proc -and -not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            }
+            Remove-Item -Path "mcp_config.ci.toml", "mcp_audit.ci.log" -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: McpMayChu-Windows-Release
+          path: |
+            target/release/mcp_may_chu.exe
+            mcp_may_chu/mcp_config.example.toml
+            mcp_may_chu/README_CAI_DAT.md
