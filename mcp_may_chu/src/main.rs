@@ -1,0 +1,78 @@
+//! Điểm vào của `mcp_may_chu`: khởi chạy chỉ mục `tim::ChiMuc` trong phạm vi `allow_dirs`
+//! và phục vụ Streamable HTTP MCP tại `/mcp` phía sau middleware xác thực Secure Key.
+
+mod cau_hinh;
+mod cong_cu;
+mod xac_thuc;
+
+use axum::{middleware, routing::get, Router};
+use cau_hinh::PolicyEngine;
+use cong_cu::McpFileServer;
+use rmcp::transport::streamable_http_server::{
+    session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
+};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tracing_subscriber::EnvFilter;
+use xac_thuc::TrangThaiXacThuc;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse()?))
+        .init();
+
+    let duong_dan_cau_hinh = std::env::args()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("mcp_config.toml"));
+
+    let policy = Arc::new(PolicyEngine::tu_tep(&duong_dan_cau_hinh).map_err(|e| {
+        eprintln!("[LỖI CẤU HÌNH] {e}");
+        e
+    })?);
+
+    // Khởi chạy chỉ mục `tim::ChiMuc` CHỈ trên các thư mục được phép trong allow_dirs
+    let mut cau_hinh_tim = tim::CauHinh::default();
+    cau_hinh_tim.cac_goc = policy.cac_goc_cho_phep();
+    let chi_muc = Arc::new(tim::ChiMuc::mo(cau_hinh_tim));
+
+    let mcp_server = McpFileServer::new(policy.clone(), chi_muc.clone());
+
+    // Stateless Streamable HTTP giúp tương thích mượt với Gemini Web / ChatGPT / nhiều client
+    let http_config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true);
+
+    let mcp_service = StreamableHttpService::new(
+        move || Ok(mcp_server.clone()),
+        LocalSessionManager::default().into(),
+        http_config,
+    );
+
+    let trang_thai_auth = TrangThaiXacThuc {
+        secure_key: Arc::new(policy.cau_hinh.secure_key.clone()),
+    };
+
+    let mcp_router = Router::new()
+        .nest_service("/mcp", mcp_service)
+        .layer(middleware::from_fn_with_state(
+            trang_thai_auth,
+            xac_thuc::kiem_tra_khoa,
+        ));
+
+    let app = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .merge(mcp_router);
+
+    let bind_addr = &policy.cau_hinh.bind_addr;
+    tracing::info!("Đang lắng nghe MCP Streamable HTTP tại http://{bind_addr}/mcp");
+    tracing::info!("Thư mục cho phép: {:?}", policy.cac_goc_cho_phep());
+
+    let listener = tokio::net::TcpListener::bind(bind_addr).await?;
+    axum::serve(listener, app).await?;
+
+    chi_muc.dong();
+    Ok(())
+}

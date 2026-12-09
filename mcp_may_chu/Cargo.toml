@@ -1,0 +1,29 @@
+[package]
+name = "mcp_may_chu"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Remote Streamable HTTP MCP server cho ai-file-manager (tích hợp loi + tim, có Policy Sandbox & Secure Key)."
+
+[dependencies]
+# Tận dụng trực tiếp lõi liệt kê và chỉ mục tìm tức thì của workspace
+loi = { path = "../loi" }
+tim = { path = "../tim" }
+
+# Official Rust MCP SDK (yêu cầu Rust >= 1.88 cho rmcp 3.x)
+rmcp = { version = "3", features = ["server", "macros", "transport-streamable-http-server"] }
+
+# Web server & async runtime tách riêng trong crate này
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+
+# Serialization, JSON Schema, cấu hình & bảo mật
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+toml = "0.8"
+subtle = "2"
+
+# Logging chuẩn ra stderr
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

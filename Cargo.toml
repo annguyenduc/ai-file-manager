@@ -8,7 +8,7 @@
 # đặt cùng ứng dụng; ô tìm "Cả máy" dùng nó cho ổ C: khi nó chạy).
 [workspace]
 resolver = "2"
-members = ["loi", "giao_dien", "tim", "quy_tac", "xem_truoc", "agent_lon", "tich_hop", "bo_cai", "chi_muc_nen"]
+members = ["loi", "giao_dien", "tim", "quy_tac", "xem_truoc", "agent_lon", "tich_hop", "bo_cai", "chi_muc_nen", "mcp_may_chu"]
 
 [workspace.package]
 version = "1.0.0"

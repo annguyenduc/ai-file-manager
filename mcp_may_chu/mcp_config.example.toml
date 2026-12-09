@@ -1,0 +1,59 @@
+# Cấu hình mẫu cho mcp_may_chu
+# Sao chép tệp này thành `mcp_config.toml` rồi điền đường dẫn và khóa bí mật thật của bạn.
+# KHÔNG commit `mcp_config.toml` lên Git!
+
+# Chỉ lắng nghe trên loopback để tránh lộ ra mạng LAN; đưa ra ngoài qua Cloudflare Tunnel.
+bind_addr = "127.0.0.1:8787"
+
+# Khóa bí mật (tối thiểu 24 ký tự). Có thể ghi đè bằng biến môi trường MCP_SECURE_KEY.
+# Gợi ý sinh khóa trên PowerShell:
+#   -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | % {[char]$_})
+secure_key = "THAY-BANG-CHUOI-BI-MAT-DAI-IT-NHAT-32-KY-TU"
+
+# Danh sách thư mục ĐƯỢC PHÉP truy cập (bắt buộc đường dẫn tuyệt đối).
+# Chỉ mục `tim::ChiMuc` cũng chỉ lập chỉ mục đúng các thư mục này để khởi động nhanh và an toàn.
+allow_dirs = [
+    "D:\\DuAn",
+    "C:\\Users\\TenBan\\Documents\\Workspace",
+]
+
+# Danh sách thư mục BỊ CHẶN CỨNG (ưu tiên cao hơn allow_dirs).
+deny_dirs = [
+    "C:\\Windows",
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+]
+
+# Mẫu tên tệp / thư mục nhạy cảm bị chặn đọc và chặn hiện trong kết quả tìm kiếm.
+deny_globs = [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.pfx",
+    "id_rsa",
+    "id_ed25519",
+    ".ssh",
+    "credentials.json",
+    "mcp_config.toml",
+]
+
+# Các tool được bật. Mặc định CHỈ ĐỌC (an toàn tối đa).
+# Muốn mở thêm chạy lệnh shell whitelist thì thêm "chay_lenh" vào danh sách dưới.
+enabled_tools = [
+    "trang_thai_chi_muc",
+    "liet_ke_thu_muc",
+    "tim_tep",
+    "doc_tep",
+    "tim_noi_dung",
+]
+
+# Chỉ dùng khi bạn bật tool "chay_lenh". Whitelist tên lệnh (không dùng shell cmd/powershell).
+allow_commands = ["git", "cargo", "rg"]
+deny_commands = ["rm", "del", "rmdir", "format", "shutdown", "powershell", "pwsh", "cmd"]
+
+# Giới hạn dung lượng đọc mỗi lần (byte) - mặc định 256 KB
+max_read_bytes = 262144
+
+# Đường dẫn tệp nhật ký kiểm toán (JSONL) ghi lại mọi tool AI gọi về máy
+audit_log_path = "mcp_audit.log"

@@ -11,3 +11,5 @@ target/
 tam_kiem_thu/
 tam_dong_goi/
 anh_chup/
+mcp_config.toml
+mcp_audit.log
