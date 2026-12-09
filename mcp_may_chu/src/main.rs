@@ -3,11 +3,13 @@
 
 mod cau_hinh;
 mod cong_cu;
+mod oauth;
 mod xac_thuc;
 
 use axum::{middleware, routing::get, Router};
 use cau_hinh::PolicyEngine;
 use cong_cu::McpFileServer;
+use oauth::OAuthState;
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
@@ -51,8 +53,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         http_config,
     );
 
+    let public_base_url = policy.public_base_url();
+    let oauth_state = Arc::new(OAuthState::new(
+        public_base_url.clone(),
+        policy.cau_hinh.secure_key.clone(),
+        policy.cau_hinh.oauth_client_id.clone(),
+        policy.cau_hinh.oauth_client_secret.clone(),
+    ));
+
     let trang_thai_auth = TrangThaiXacThuc {
         secure_key: Arc::new(policy.cau_hinh.secure_key.clone()),
+        public_base_url: Arc::new(public_base_url.clone()),
+        oauth: oauth_state.clone(),
     };
 
     let mcp_router = Router::new()
@@ -64,10 +76,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
+        .merge(oauth::router(oauth_state))
         .merge(mcp_router);
 
     let bind_addr = &policy.cau_hinh.bind_addr;
     tracing::info!("Đang lắng nghe MCP Streamable HTTP tại http://{bind_addr}/mcp");
+    tracing::info!("Public Base URL (OAuth): {public_base_url}");
     tracing::info!("Thư mục cho phép: {:?}", policy.cac_goc_cho_phep());
 
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;

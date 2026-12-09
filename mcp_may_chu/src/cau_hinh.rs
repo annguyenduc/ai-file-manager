@@ -29,6 +29,12 @@ pub struct CauHinhMcp {
     pub max_read_bytes: usize,
     #[serde(default = "mac_dinh_audit_log")]
     pub audit_log_path: PathBuf,
+    #[serde(default)]
+    pub public_base_url: Option<String>,
+    #[serde(default)]
+    pub oauth_client_id: Option<String>,
+    #[serde(default)]
+    pub oauth_client_secret: Option<String>,
 }
 
 fn mac_dinh_bind() -> String {
@@ -71,6 +77,14 @@ impl PolicyEngine {
         if let Ok(env_key) = std::env::var("MCP_SECURE_KEY") {
             if !env_key.trim().is_empty() {
                 cau_hinh.secure_key = env_key;
+            }
+        }
+
+        // Cho phép ghi đè public_base_url qua biến môi trường MCP_PUBLIC_URL
+        if let Ok(env_url) = std::env::var("MCP_PUBLIC_URL") {
+            let trimmed = env_url.trim().trim_end_matches('/').to_string();
+            if !trimmed.is_empty() {
+                cau_hinh.public_base_url = Some(trimmed);
             }
         }
 
@@ -119,6 +133,16 @@ impl PolicyEngine {
 
     pub fn cac_goc_cho_phep(&self) -> Vec<PathBuf> {
         self.allow_canon.clone()
+    }
+
+    pub fn public_base_url(&self) -> String {
+        self.cau_hinh
+            .public_base_url
+            .as_deref()
+            .map(|s| s.trim().trim_end_matches('/'))
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| format!("http://{}", self.cau_hinh.bind_addr))
     }
 
     pub fn kiem_tra_tool(&self, ten_tool: &str) -> Result<(), String> {

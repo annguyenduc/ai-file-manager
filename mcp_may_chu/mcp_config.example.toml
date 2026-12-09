@@ -57,3 +57,8 @@ max_read_bytes = 262144
 
 # Đường dẫn tệp nhật ký kiểm toán (JSONL) ghi lại mọi tool AI gọi về máy
 audit_log_path = "mcp_audit.log"
+
+# Tùy chọn OAuth 2.1 cho Gemini Web / ChatGPT (có thể ghi đè qua biến môi trường MCP_PUBLIC_URL)
+# public_base_url = "https://ten-mien.trycloudflare.com"
+# oauth_client_id = "gemini-web-client"
+# oauth_client_secret = "tuy-chon-neu-dung-o-cai-dat-bo-sung"
