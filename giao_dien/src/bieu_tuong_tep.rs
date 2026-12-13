@@ -69,6 +69,7 @@ type Khoa = (Loai, Co);
 thread_local! {
     static DEM: RefCell<HashMap<Khoa, Image>> = RefCell::new(HashMap::new());
     static DANG_CHO: RefCell<HashSet<Khoa>> = RefCell::new(HashSet::new());
+    static THAT_BAI: RefCell<HashSet<Khoa>> = RefCell::new(HashSet::new());
     static GUI: RefCell<Option<Sender<Khoa>>> = const { RefCell::new(None) };
     static KHI_CO: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
@@ -137,6 +138,7 @@ pub fn dat_ti_le(ti_le: f32) {
         // Large icons were made for the old size: drop them, they will be asked again.
         // Biểu tượng lớn đã dựng theo cỡ cũ: bỏ đi, sẽ hỏi lại.
         DEM.with(|d| d.borrow_mut().retain(|(_, co), _| *co == Co::Nho));
+        THAT_BAI.with(|t| t.borrow_mut().retain(|(_, co)| *co == Co::Nho));
     }
 }
 
@@ -235,6 +237,9 @@ fn lay(k: Khoa) -> Image {
 }
 
 fn gui(k: Khoa) {
+    if THAT_BAI.with(|t| t.borrow().contains(&k)) {
+        return;
+    }
     if !DANG_CHO.with(|d| d.borrow_mut().insert(k.clone())) {
         return;
     }
@@ -242,7 +247,11 @@ fn gui(k: Khoa) {
         let mut g = g.borrow_mut();
         let gui = g.get_or_insert_with(|| {
             let (gui, nhan) = channel();
-            std::thread::spawn(move || luong_nen(nhan));
+            if std::thread::Builder::new().name("bieu_tuong_tep".into()).spawn(move || luong_nen(nhan)).is_err() {
+                let (gui2, nhan2) = channel();
+                std::thread::spawn(move || luong_nen(nhan2));
+                return gui2;
+            }
             gui
         });
         let _ = gui.send(k);
@@ -292,6 +301,7 @@ fn luong_nen(nhan: Receiver<Khoa>) {
 }
 
 fn nhan_ket_qua(ket_qua: Vec<(Khoa, Option<DiemAnh>)>) {
+    let mut co_moi = false;
     DEM.with(|d| {
         let mut d = d.borrow_mut();
         if d.len() > TOI_DA_THEO_DUONG {
@@ -299,37 +309,52 @@ fn nhan_ket_qua(ket_qua: Vec<(Khoa, Option<DiemAnh>)>) {
         }
         DANG_CHO.with(|c| {
             let mut c = c.borrow_mut();
-            for (k, diem) in ket_qua {
-                c.remove(&k);
-                match diem {
-                    Some(diem) => {
-                        d.insert(k, Image::from_rgba8(diem));
-                    }
-                    // Windows had no answer: per-item falls back to the type icon; never cache an empty
-                    // image for a type (it would stay blank until restart).
-                    // Windows không trả lời: theo mục thì về biểu tượng loại; không bao giờ lưu hình trống
-                    // cho một loại (sẽ trống mãi tới khi mở lại).
-                    // (A virtual location, "::{CLSID}", has no type icon: its caller keeps its glyph.)
-                    // (Vị trí ảo, "::{CLSID}", không có biểu tượng loại: bên gọi giữ ký tự của nó.)
-                    None => {
-                        if let Some(duong) = match &k.0 {
-                            Loai::Duong(duong, _) if !duong.as_os_str().to_string_lossy().starts_with("::") => Some(duong),
-                            _ => None,
-                        } {
-                            let ten = duong.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
-                            let thay = (Loai::Duoi(duoi_cua(&ten)), k.1);
-                            if let Some(h) = d.get(&thay).cloned() {
-                                d.insert(k, h);
+            THAT_BAI.with(|tb| {
+                let mut tb = tb.borrow_mut();
+                for (k, diem) in ket_qua {
+                    c.remove(&k);
+                    match diem {
+                        Some(diem) => {
+                            d.insert(k, Image::from_rgba8(diem));
+                            co_moi = true;
+                        }
+                        // Windows had no answer: per-item falls back to the type icon; never cache an empty
+                        // image for a type (it would stay blank until restart).
+                        // Windows không trả lời: theo mục thì về biểu tượng loại; không bao giờ lưu hình trống
+                        // cho một loại (sẽ trống mãi tới khi mở lại).
+                        // (A virtual location, "::{CLSID}", has no type icon: its caller keeps its glyph.)
+                        // (Vị trí ảo, "::{CLSID}", không có biểu tượng loại: bên gọi giữ ký tự của nó.)
+                        None => {
+                            let mut da_thay = false;
+                            if let Some(duong) = match &k.0 {
+                                Loai::Duong(duong, _) if !duong.as_os_str().to_string_lossy().starts_with("::") => Some(duong),
+                                _ => None,
+                            } {
+                                let ten = duong.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
+                                let thay = (Loai::Duoi(duoi_cua(&ten)), k.1);
+                                if let Some(h) = d.get(&thay).cloned() {
+                                    d.insert(k.clone(), h);
+                                    co_moi = true;
+                                    da_thay = true;
+                                }
+                            }
+                            if !da_thay {
+                                if tb.len() > TOI_DA_THEO_DUONG {
+                                    tb.retain(|(loai, _)| !matches!(loai, Loai::Duong(..)));
+                                }
+                                tb.insert(k);
                             }
                         }
                     }
                 }
-            }
+            });
         });
     });
-    let viec = KHI_CO.with(|k| k.borrow().clone());
-    if let Some(viec) = viec {
-        viec();
+    if co_moi {
+        let viec = KHI_CO.with(|k| k.borrow().clone());
+        if let Some(viec) = viec {
+            viec();
+        }
     }
 }
 
