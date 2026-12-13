@@ -4,7 +4,7 @@
 # Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
 [package]
 name = "tim"
-version = "1.0.0"
+version = "1.2.2"
 edition = "2021"
 publish = false
 description = "Chỉ mục tên tệp theo ổ đĩa: lập bằng duyệt cây, lưu xuống đĩa, giữ khớp bằng nhật ký USN đọc bằng quyền thường."

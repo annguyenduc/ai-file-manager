@@ -67,6 +67,7 @@ component MucXem inherits Rectangle {
             font-size: Token.co_nut;
             color: Token.chu;
             vertical-alignment: center;
+            overflow: elide;
         }
 
         if root.phim != "": Text {
@@ -87,6 +88,7 @@ component MucXem inherits Rectangle {
 
     vung := TouchArea {
         clicked => {
+            GD.dong_bang();
             GD.doi_kieu_xem(root.kieu);
         }
     }
@@ -104,10 +106,14 @@ component MucBat inherits Rectangle {
     // Item that opens a submenu (▸ arrow at the end).
     // Mục mở bảng con (mũi tên ▸ ở cuối).
     in property <bool> co_con;
+    // Its submenu is open: the row stays highlighted.
+    // Bảng con của nó đang mở: hàng giữ nền sáng.
+    in property <bool> dang_mo;
+    out property <bool> re: vung.has-hover;
     callback bam();
     height: Token.cao_nut;
     border-radius: Token.bo_28;
-    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover || root.dang_mo ? Token.ro : Token.trong;
     accessible-role: checkbox;
     accessible-checked: bat;
     accessible-label: chu;
@@ -127,6 +133,7 @@ component MucBat inherits Rectangle {
             font-size: Token.co_nut;
             color: Token.chu;
             vertical-alignment: center;
+            overflow: elide;
         }
 
         if root.phim != "": Text {
@@ -165,8 +172,12 @@ component MucLenh inherits MucBat {
     }
 }
 
-// Background sheet of a popup menu (PopupWindow).
-// Tấm nền của bảng chọn bật lên (PopupWindow).
+// Background sheet of a popup menu (PopupWindow). A menu is as wide as its longest row (text and
+// shortcut) and never narrower than Token.rong_bang_chon: a fixed width let long Vietnamese
+// rows such as "Thêm / bỏ mục đang trỏ   Ctrl+Space" spill out of the sheet.
+// Tấm nền của bảng chọn bật lên (PopupWindow). Bảng rộng bằng hàng dài nhất của nó (chữ và phím
+// tắt) và không hẹp hơn Token.rong_bang_chon: bề rộng cố định từng làm hàng tiếng Việt dài như
+// "Thêm / bỏ mục đang trỏ   Ctrl+Space" tràn ra ngoài tấm nền.
 component TamNoi inherits Rectangle {
     border-radius: Token.bo_the;
     background: Token.mat;
@@ -179,10 +190,11 @@ component TamNoi inherits Rectangle {
 }
 
 export component ThanhLenh inherits HorizontalLayout {
-    // Position of the two menu buttons (the window draws the menu right below the button).
-    // Vị trí hai nút mở bảng chọn (cửa sổ vẽ bảng chọn ngay dưới nút).
+    // Position of the menu buttons (the window draws the menu right below the button).
+    // Vị trí các nút mở bảng chọn (cửa sổ vẽ bảng chọn ngay dưới nút).
     out property <length> x_moi: o_moi.x;
     out property <length> x_sap_xep: o_sap_xep.x;
+    out property <length> x_xem: o_xem.x;
     property <string> chua_chon: @tr("no items selected");
     // The active pane shows the Settings page: New, Sort and View do not apply.
     // Ngăn hoạt động đang hiện trang Cài đặt: Mới, Sắp xếp, Xem không áp dụng.
@@ -315,8 +327,8 @@ export component ThanhLenh inherits HorizontalLayout {
             mo: root.o_cai_dat;
             bam => {
                 if (!root.o_cai_dat) {
-                    GD.hien_moi = false;
-                    GD.hien_sap_xep = !GD.hien_sap_xep;
+                    GD.dong_bang();
+                    GD.hien_sap_xep = true;
                 }
             }
         }
@@ -337,7 +349,8 @@ export component ThanhLenh inherits HorizontalLayout {
             mo: root.o_cai_dat;
             bam => {
                 if (!root.o_cai_dat) {
-                    bang_xem.show();
+                    GD.dong_bang();
+                    GD.hien_xem = true;
                 }
             }
         }
@@ -389,160 +402,12 @@ export component ThanhLenh inherits HorizontalLayout {
         }
     }
 
-    // Layouts in File Explorer order (large to small), Ctrl+Shift+digit shortcuts like Explorer.
-    // Bố cục theo thứ tự của File Explorer (lớn tới nhỏ), phím tắt Ctrl+Shift+số như Explorer.
-    bang_xem := PopupWindow {
-        x: o_xem.x;
-        y: root.height - Token.k1;
-        width: Token.rong_bang_chon;
-        TamNoi {
-            VerticalLayout {
-                padding: Token.k1;
-                spacing: Token.khe;
-                MucXem {
-                    ky_hieu: KyHieu.anh;
-                    chu: @tr("Extra large icons");
-                    kieu: 7;
-                    phim: "Ctrl+Shift+1";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.hinh;
-                    chu: @tr("Large icons");
-                    kieu: 2;
-                    phim: "Ctrl+Shift+2";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.luoi_vua;
-                    chu: @tr("Medium icons");
-                    kieu: 4;
-                    phim: "Ctrl+Shift+3";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.luoi_nho;
-                    chu: @tr("Small icons");
-                    kieu: 5;
-                    phim: "Ctrl+Shift+4";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.gon;
-                    chu: @tr("List");
-                    kieu: 3;
-                    phim: "Ctrl+Shift+5";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.chi_tiet;
-                    chu: @tr("Details");
-                    kieu: 0;
-                    phim: "Ctrl+Shift+6";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.o_tile;
-                    chu: @tr("Tiles");
-                    kieu: 6;
-                    phim: "Ctrl+Shift+7";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.noi_dung;
-                    chu: @tr("Content");
-                    kieu: 8;
-                    phim: "Ctrl+Shift+8";
-                }
-
-                MucXem {
-                    ky_hieu: KyHieu.chi_tiet;
-                    chu: @tr("Compact details");
-                    kieu: 1;
-                }
-
-                Rectangle {
-                    height: Token.net;
-                    background: Token.vien;
-                }
-
-                MucBat {
-                    ky_hieu: KyHieu.xem;
-                    chu: @tr("Show");
-                    co_con: true;
-                    bam => {
-                        bang_hien.show();
-                    }
-                }
-            }
-        }
-    }
-
-    // View ▸ Show: toggles, saved in settings.
-    // Xem ▸ Hiện: bật / tắt, lưu ở cài đặt.
-    bang_hien := PopupWindow {
-        x: o_xem.x + Token.rong_bang_chon - Token.k1;
-        y: root.height + 9 * (Token.cao_nut + Token.khe) + Token.net + Token.khe;
-        width: Token.rong_bang_chon;
-        TamNoi {
-            VerticalLayout {
-                padding: Token.k1;
-                spacing: Token.khe;
-                MucBat {
-                    ky_hieu: KyHieu.chon_nhieu;
-                    chu: @tr("Item check boxes");
-                    bat: GD.o_danh_dau;
-                    bam => {
-                        GD.bat_tat_hien("o_danh_dau");
-                    }
-                }
-
-                MucBat {
-                    ky_hieu: KyHieu.tai_lieu;
-                    chu: @tr("File name extensions");
-                    bat: GD.hien_duoi;
-                    bam => {
-                        GD.bat_tat_hien("duoi");
-                    }
-                }
-
-                MucBat {
-                    ky_hieu: KyHieu.an_muc;
-                    chu: @tr("Hidden items");
-                    bat: GD.hien_an;
-                    bam => {
-                        GD.bat_tat_hien("an");
-                    }
-                }
-
-                MucBat {
-                    ky_hieu: KyHieu.ngan_trai;
-                    chu: @tr("Navigation pane");
-                    bat: GD.hien_ngan_trai;
-                    bam => {
-                        GD.hien_ngan_trai = !GD.hien_ngan_trai;
-                        GD.luu_bo_cuc();
-                    }
-                }
-
-                MucBat {
-                    ky_hieu: KyHieu.khung_phai;
-                    chu: @tr("Side panel");
-                    bat: GD.hien_khung_phai;
-                    bam => {
-                        GD.hien_khung_phai = !GD.hien_khung_phai;
-                    }
-                }
-            }
-        }
-    }
-
     bang_them := PopupWindow {
         x: o_them.x;
         y: root.height - Token.k1;
-        width: Token.rong_bang_chon;
+        width: max(Token.rong_bang_chon, hang_them.preferred-width);
         TamNoi {
-            VerticalLayout {
+            hang_them := VerticalLayout {
                 padding: Token.k1;
                 spacing: Token.khe;
                 // Commands folded out of the bar (narrow window).
@@ -705,9 +570,12 @@ export component ThanhLenh inherits HorizontalLayout {
         horizontal-stretch: 1;
     }
 
+    // Split view is not offered on the Settings page; the space stays so the buttons do not move.
+    // Trang Cài đặt không có chia đôi; chỗ vẫn giữ để các nút bên cạnh không dịch.
     if root.gap >= 1: VerticalLayout {
         alignment: center;
         horizontal-stretch: 0;
+        visible: GD.tab[GD.tab_hien].ao != 3;
         NutBieuTuong {
             ky_hieu: KyHieu.chia_doi;
             bat: GD.chia_doi;
@@ -720,6 +588,7 @@ export component ThanhLenh inherits HorizontalLayout {
     if root.gap == 0: VerticalLayout {
         alignment: center;
         horizontal-stretch: 0;
+        visible: GD.tab[GD.tab_hien].ao != 3;
         PhanDoan {
             muc: [@tr("Single pane"), @tr("Split view")];
             chon: GD.chia_doi ? 1 : 0;
@@ -762,9 +631,180 @@ export component ThanhLenh inherits HorizontalLayout {
             bat: GD.tab[GD.tab_hien].ao == 3;
             goi_y: @tr("Settings");
             bam => {
-                GD.hien_moi = false;
-                GD.hien_sap_xep = false;
+                GD.dong_bang();
                 GD.bat_tat_trang_cai_dat();
+            }
+        }
+    }
+}
+
+// Menu of the "View" button: layouts in File Explorer order (large to small, Ctrl+Shift+digit), then
+// Show ▸, whose submenu opens right beside the menu (on its left when the right side has no room)
+// and leaves the menu in place, like Windows 11. Fills the window; cua_so.slint closes it on a click
+// outside.
+// Bảng chọn của nút "Xem": bố cục theo thứ tự của File Explorer (lớn tới nhỏ, Ctrl+Shift+số), rồi
+// Hiện ▸, bảng con mở sát cạnh bảng chính (sang trái khi bên phải hết chỗ) và bảng chính vẫn ở đó,
+// như Windows 11. Trải hết cửa sổ; cua_so.slint đóng khi bấm ra ngoài.
+export component BangXem inherits Rectangle {
+    in property <length> x_nut;
+    in property <length> y_nut;
+    chinh := TamNoi {
+        x: max(Token.k2, min(root.x_nut, root.width - self.width - Token.k2));
+        y: root.y_nut;
+        width: max(Token.rong_bang_chon, hang_xem.preferred-width);
+        height: min(hang_xem.preferred-height, root.height - self.y - Token.k2);
+        TouchArea { }
+        cuon := Flickable {
+            content-height: hang_xem.preferred-height;
+            hang_xem := VerticalLayout {
+                padding: Token.k1;
+                spacing: Token.khe;
+                MucXem {
+                    ky_hieu: KyHieu.anh;
+                    chu: @tr("Extra large icons");
+                    kieu: 7;
+                    phim: "Ctrl+Shift+1";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.hinh;
+                    chu: @tr("Large icons");
+                    kieu: 2;
+                    phim: "Ctrl+Shift+2";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.luoi_vua;
+                    chu: @tr("Medium icons");
+                    kieu: 4;
+                    phim: "Ctrl+Shift+3";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.luoi_nho;
+                    chu: @tr("Small icons");
+                    kieu: 5;
+                    phim: "Ctrl+Shift+4";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.gon;
+                    chu: @tr("List");
+                    kieu: 3;
+                    phim: "Ctrl+Shift+5";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.chi_tiet;
+                    chu: @tr("Details");
+                    kieu: 0;
+                    phim: "Ctrl+Shift+6";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.o_tile;
+                    chu: @tr("Tiles");
+                    kieu: 6;
+                    phim: "Ctrl+Shift+7";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.noi_dung;
+                    chu: @tr("Content");
+                    kieu: 8;
+                    phim: "Ctrl+Shift+8";
+                }
+
+                MucXem {
+                    ky_hieu: KyHieu.chi_tiet;
+                    chu: @tr("Compact details");
+                    kieu: 1;
+                }
+
+                Rectangle {
+                    height: Token.net;
+                    background: Token.vien;
+                }
+
+                muc_con := MucBat {
+                    ky_hieu: KyHieu.xem;
+                    chu: @tr("Show");
+                    co_con: true;
+                    dang_mo: GD.hien_bang_con;
+                    changed re => {
+                        if (self.re) {
+                            GD.hien_bang_con = true;
+                        }
+                    }
+                    bam => {
+                        GD.hien_bang_con = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // View ▸ Show: toggles, saved in settings.
+    // Xem ▸ Hiện: bật / tắt, lưu ở cài đặt.
+    if GD.hien_bang_con: TamNoi {
+        property <length> ben_phai: chinh.x + chinh.width - Token.k1;
+        x: self.ben_phai + self.width + Token.k2 <= root.width ? self.ben_phai : max(Token.k2, chinh.x - self.width + Token.k1);
+        y: max(Token.k2, min(chinh.y + muc_con.y + cuon.content-y - Token.k1, root.height - self.height - Token.k2));
+        width: max(Token.rong_bang_chon, hang_hien.preferred-width);
+        height: hang_hien.preferred-height;
+        TouchArea { }
+        hang_hien := VerticalLayout {
+            padding: Token.k1;
+            spacing: Token.khe;
+            MucBat {
+                ky_hieu: KyHieu.chon_nhieu;
+                chu: @tr("Item check boxes");
+                bat: GD.o_danh_dau;
+                bam => {
+                    GD.dong_bang();
+                    GD.bat_tat_hien("o_danh_dau");
+                }
+            }
+
+            MucBat {
+                ky_hieu: KyHieu.tai_lieu;
+                chu: @tr("File name extensions");
+                bat: GD.hien_duoi;
+                bam => {
+                    GD.dong_bang();
+                    GD.bat_tat_hien("duoi");
+                }
+            }
+
+            MucBat {
+                ky_hieu: KyHieu.an_muc;
+                chu: @tr("Hidden items");
+                bat: GD.hien_an;
+                bam => {
+                    GD.dong_bang();
+                    GD.bat_tat_hien("an");
+                }
+            }
+
+            MucBat {
+                ky_hieu: KyHieu.ngan_trai;
+                chu: @tr("Navigation pane");
+                bat: GD.hien_ngan_trai;
+                bam => {
+                    GD.dong_bang();
+                    GD.hien_ngan_trai = !GD.hien_ngan_trai;
+                    GD.luu_bo_cuc();
+                }
+            }
+
+            MucBat {
+                ky_hieu: KyHieu.khung_phai;
+                chu: @tr("Side panel");
+                bat: GD.hien_khung_phai;
+                bam => {
+                    GD.dong_bang();
+                    GD.hien_khung_phai = !GD.hien_khung_phai;
+                }
             }
         }
     }

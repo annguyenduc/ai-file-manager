@@ -181,7 +181,7 @@ fn dai_tieu_de(hwnd: HWND) -> RECT {
         GetDpiForWindow(hwnd).max(96)
     };
     let (x, y) = ra_man_hinh(hwnd, 0, 0);
-    RECT { left: x, top: y, right: x + r.right, bottom: y + (cua_so_khung::cao_tieu_de() * dpi as f64 / 96.0).round() as i32 }
+    RECT { left: x, top: y, right: x + r.right, bottom: y + (cua_so_khung::cao_tieu_de() * crate::ti_le::dang_ve(dpi as f64 / 96.0)).round() as i32 }
 }
 
 fn trong(r: &RECT, (x, y): (i32, i32)) -> bool {

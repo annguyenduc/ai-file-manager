@@ -63,21 +63,87 @@ const TEN_COT_EN: [&str; 7] = ["Name", "Date modified", "Type", "Size", "Date cr
 
 /// Column name in the current language.
 /// Tên cột theo ngôn ngữ hiện tại.
-fn ten_cot(ma: i32) -> &'static str {
-    if cot_shell::la_cot(ma) {
-        return cot_shell::ten_cot(ma);
+fn ten_cot(ma: i32) -> String {
+    match usize::try_from(ma).ok().filter(|i| *i < TEN_COT.len()) {
+        Some(i) => loi::ngon_ngu::tr(TEN_COT_EN[i], TEN_COT[i]).to_string(),
+        None => cot_shell::ten_cot(ma),
     }
-    loi::ngon_ngu::tr(TEN_COT_EN[ma as usize], TEN_COT[ma as usize])
 }
 
-/// Number of column ids (own columns, then the Windows property columns).
-/// Số mã cột (cột riêng, rồi các cột thuộc tính Windows).
+/// Number of column ids that are always there (own columns, then the usual Windows properties).
+/// Số mã cột luôn có (cột riêng, rồi các thuộc tính Windows thường dùng).
 const SO_MA_COT: usize = cot_shell::MA_DAU as usize + cot_shell::SO;
 
-/// A Windows property column is shown (the list then asks for those values).
-/// Đang hiện một cột thuộc tính Windows (danh sách khi đó hỏi các giá trị đó).
-pub fn co_cot_shell() -> bool {
-    voi(|tt| tt.cot.iter().any(|c| c.bat && cot_shell::la_cot(c.ma))).unwrap_or(false)
+/// The Windows property columns shown (the list asks for those values).
+/// Các cột thuộc tính Windows đang hiện (danh sách hỏi các giá trị đó).
+pub fn cot_shell_bat() -> Vec<i32> {
+    voi(|tt| tt.cot.iter().filter(|c| c.bat && c.ma >= cot_shell::MA_DAU).map(|c| c.ma).collect()).unwrap_or_default()
+}
+
+/// Is column `ma` shown in Details?
+/// Cột `ma` có đang hiện ở kiểu Chi tiết không?
+pub fn cot_dang_bat(ma: i32) -> bool {
+    voi(|tt| tt.cot.iter().any(|c| c.ma == ma && c.bat)).unwrap_or(false)
+}
+
+/// "Choose details" ▸ OK: turns the property columns on or off. A property added by the user leaves
+/// the column menu when it is turned off; the usual ones stay there.
+/// "Chọn chi tiết" ▸ OK: bật hoặc tắt các cột thuộc tính. Thuộc tính do người dùng thêm thì tắt là
+/// rời khỏi bảng chọn cột; các cột thường dùng vẫn ở lại.
+pub fn dat_cot_shell(bo: &BoDieuKhien, cac: &[(i32, bool)]) {
+    let Some(chu) = voi(|tt| {
+        for &(ma, bat) in cac {
+            match tt.cot.iter_mut().find(|c| c.ma == ma) {
+                Some(c) => c.bat = bat,
+                None if bat => tt.cot.push(CotCauHinh { ma, bat, rong: 0.0 }),
+                None => {}
+            }
+        }
+        tt.cot.retain(|c| c.bat || c.ma < cot_shell::MA_DAU || cot_shell::co_san(c.ma));
+        ghi_cot(&tt.cot)
+    }) else {
+        return;
+    };
+    luu("cot_chi_tiet", &chu);
+    dung_cot_chon();
+    bo.dat_lai_hang();
+    bo.dong_bo();
+}
+
+/// Gives the visible panes the property values their sort or grouping needs, asking for the next
+/// batch of files still unknown. Returns whether a list was re-sorted. Leaving the folder simply
+/// stops the batches.
+/// Đưa cho các ngăn đang hiện những giá trị thuộc tính mà cách sắp xếp hay nhóm cần, và hỏi lô kế
+/// tiếp gồm các tệp chưa biết. Trả về có danh sách nào vừa được sắp lại không. Rời thư mục thì các
+/// lô tự dừng.
+pub fn nap_thuoc_tinh(bo: &BoDieuKhien) -> bool {
+    let co_can = bo.trang_thai.borrow().tab_hien().ngan.iter().any(|n| n.dang_nap() || !n.cot_can_nap().is_empty());
+    if !co_can {
+        cot_shell::dat_cho_nap(false);
+        return false;
+    }
+    let (hoi, doi) = bo.sua(|t| {
+        let tab = t.tab_hien_mut();
+        let so_ngan = if tab.chia_doi { 2 } else { 1 };
+        let mut hoi = Vec::new();
+        let mut doi = false;
+        for ngan in &mut tab.ngan[..so_ngan] {
+            let (thieu, xong) = ngan.nap_gia_tri(cot_shell::CO_LO, cot_shell::du);
+            doi |= xong;
+            if !thieu.is_empty() {
+                hoi.push((thieu, ngan.cot_can_nap()));
+            }
+        }
+        (hoi, doi)
+    });
+    cot_shell::dat_cho_nap(!hoi.is_empty());
+    for (thieu, cot) in hoi {
+        cot_shell::hoi_lo(thieu, &cot);
+    }
+    if doi {
+        bo.dat_lai_hang();
+    }
+    doi
 }
 
 /// Column id that can be saved in the config (all but Name and Location).
@@ -235,6 +301,8 @@ struct TrangThaiXem {
     dong_khoa: [Option<(u64, Vec<NhomHien>, usize)>; 2],
     cot_mh: [Rc<VecModel<CotGD>>; 2],
     cot_chon: Rc<VecModel<CotChonGD>>,
+    cot_xep: Rc<VecModel<CotChonGD>>,
+    nhom_xep: Rc<VecModel<CotChonGD>>,
     ctrl: bool,
     lan_du: f64,
 }
@@ -318,6 +386,7 @@ pub fn khoi_tao(ui: &CuaSo, cd: &cai_dat::CaiDat) {
     gd.set_o_danh_dau(cd.o_danh_dau);
     HIEN_DUOI.with(|h| h.set(cd.hien_duoi));
     let kho = du_lieu::duong(TEP_KHO).and_then(|t| std::fs::read_to_string(t).ok()).map(|v| KhoXem::doc(&v, TRAN_KHO)).unwrap_or_else(|| KhoXem::moi(TRAN_KHO));
+    cot_shell::dat_them(&du_lieu::doc_cai_dat("cot_them").unwrap_or_default());
     let cot = du_lieu::doc_cai_dat("cot_chi_tiet").map(|c| doc_cot(&c)).unwrap_or_else(cot_mac_dinh);
     let tt = TrangThaiXem {
         kieu_mac_dinh: cd.kieu_xem,
@@ -353,6 +422,8 @@ pub fn khoi_tao(ui: &CuaSo, cd: &cai_dat::CaiDat) {
         dong_khoa: [None, None],
         cot_mh: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
         cot_chon: Rc::new(VecModel::default()),
+        cot_xep: Rc::new(VecModel::default()),
+        nhom_xep: Rc::new(VecModel::default()),
         ctrl: false,
         lan_du: 0.0,
     };
@@ -361,6 +432,8 @@ pub fn khoi_tao(ui: &CuaSo, cd: &cai_dat::CaiDat) {
     gd.set_cot_trai(ModelRc::from(tt.cot_mh[0].clone()));
     gd.set_cot_phai(ModelRc::from(tt.cot_mh[1].clone()));
     gd.set_cot_tat_ca(ModelRc::from(tt.cot_chon.clone()));
+    gd.set_cot_xep(ModelRc::from(tt.cot_xep.clone()));
+    gd.set_nhom_xep(ModelRc::from(tt.nhom_xep.clone()));
     TT.with(|t| *t.borrow_mut() = Some(tt));
     dung_cot_chon();
 }
@@ -441,6 +514,25 @@ pub fn lan_ctrl(bo: &BoDieuKhien, to: bool) {
 /// người dùng vừa đổi, và đồng bộ "Mục ẩn" cho các ngăn đang hiện. Gọi đầu
 /// `dong_bo` (ngoài mọi lần mượn trạng thái).
 pub fn truoc_dong_bo(bo: &BoDieuKhien) {
+    ap_kieu_xem(bo);
+    nap_thuoc_tinh(bo);
+}
+
+/// A remembered view that sorts or groups by a property no longer known (the settings file was lost
+/// or replaced) falls back to Name and no grouping.
+/// Kiểu xem đã nhớ mà sắp xếp hay nhóm theo một thuộc tính không còn biết (tệp cài đặt bị mất hay bị
+/// thay) thì về theo Tên và không nhóm.
+fn bo_cot_la(mut x: XemThuMuc) -> XemThuMuc {
+    if matches!(x.sap_xep.cot, loi::Cot::Them(ma) if !cot_shell::la_cot(ma)) {
+        x.sap_xep = loi::SapXep::default();
+    }
+    if matches!(x.nhom, NhomTheo::Them(ma) if !cot_shell::la_cot(ma)) {
+        x.nhom = NhomTheo::Khong;
+    }
+    x
+}
+
+fn ap_kieu_xem(bo: &BoDieuKhien) {
     let Some((hien_an, kieu_md)) = voi(|tt| (tt.hien_an, tt.kieu_mac_dinh)) else { return };
     // Folder Options ▸ Hide protected operating system files (off: they show with the hidden items).
     // Folder Options ▸ Ẩn tệp hệ thống được bảo vệ (tắt: chúng hiện cùng các mục ẩn).
@@ -478,7 +570,7 @@ pub fn truoc_dong_bo(bo: &BoDieuKhien) {
                 }
                 _ => {
                     let mac_dinh = XemThuMuc::mac_dinh(kieu_md);
-                    let x = voi(|tt| tt.kho.lay(ngan.duong_dan())).flatten().unwrap_or(mac_dinh);
+                    let x = voi(|tt| tt.kho.lay(ngan.duong_dan())).flatten().map_or(mac_dinh, bo_cot_la);
                     ap.push((so, ngan.duong_dan().to_path_buf(), khoa, x, ngan.ma()));
                 }
             }
@@ -550,7 +642,7 @@ fn dong_gd(ngan: &Ngan, so_cot: usize) -> Vec<DongGD> {
 /// Các cột Chi tiết của một ngăn: cột đang bật theo thứ tự đã chọn, thêm Vị
 /// trí sau Tên khi là kết quả tìm; ngăn hẹp thì bỏ bớt cột cuối để Tên còn đủ chỗ.
 fn cot_cua_ngan(tt: &TrangThaiXem, la_tim: bool, rong_ngan: f32) -> Vec<CotGD> {
-    let rong_cot = |c: &CotCauHinh| if c.rong > 0.0 { c.rong } else { tt.rong_mac_dinh[c.ma as usize] };
+    let rong_cot = |c: &CotCauHinh| if c.rong > 0.0 { c.rong } else { tt.rong_mac_dinh.get(c.ma as usize).copied().unwrap_or(tt.rong_mac_dinh[cot_shell::MA_DAU as usize]) };
     let mut ds: Vec<(i32, f32)> = Vec::new();
     if la_tim {
         ds.push((COT_VI_TRI, tt.rong_mac_dinh[COT_VI_TRI as usize]));
@@ -617,7 +709,8 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
     let hd = tab.hoat_dong;
     let ngan_hd = tab.ngan_hd();
     gd.set_kieu_xem(ngan_hd.kieu_xem() as i32);
-    gd.set_nhom_theo(ngan_hd.nhom() as i32);
+    let (cot_sx, nhom) = (ngan_hd.sap_xep().cot.so(), ngan_hd.nhom().so());
+    gd.set_nhom_theo(nhom);
     let tim_hd = hien_tim && hd == 0;
     let mut can_hinh = false;
     let mut rat_lon = false;
@@ -650,6 +743,23 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
             let cot = cot_cua_ngan(tt, tim || ngan.dang_o_tim() || ngan.vi_tri_ao() == Some(loi::ViTriAo::ThungRac), tt.luoi[so].2);
             dat_neu_khac(&tt.cot_mh[so], cot);
         }
+        // Sort and Group by menus: the usual columns, the other columns shown in Details, and the
+        // property in use now even when its column is off.
+        // Bảng Sắp xếp và Nhóm theo: các cột thường dùng, các cột khác đang hiện ở Chi tiết, và
+        // thuộc tính đang dùng dù cột của nó đang tắt.
+        let mut cac: Vec<i32> = (0..=4).collect();
+        cac.extend(tt.cot.iter().filter(|c| c.bat && c.ma > 4).map(|c| c.ma));
+        let dang_dung = |ma: i32| (ma > 5 && !cac.contains(&ma)).then_some(ma);
+        let xep = cac.iter().copied().chain(dang_dung(cot_sx)).map(|ma| CotChonGD { ma, ten: ten_cot(ma).into(), bat: ma == cot_sx }).collect();
+        dat_neu_khac(&tt.cot_xep, xep);
+        // Group numbers: 1 + column for the usual columns, the column id for properties.
+        // Số nhóm: 1 + cột với các cột thường dùng, mã cột với thuộc tính.
+        let mut nhom_ds = vec![CotChonGD { ma: 0, ten: loi::ngon_ngu::tr("(None)", "Không nhóm").into(), bat: nhom == 0 }];
+        nhom_ds.extend(cac.iter().copied().filter(|ma| *ma != 5).chain(dang_dung(nhom)).map(|ma| {
+            let so = if ma <= 4 { ma + 1 } else { ma };
+            CotChonGD { ma: so, ten: ten_cot(ma).into(), bat: so == nhom }
+        }));
+        dat_neu_khac(&tt.nhom_xep, nhom_ds);
         // Arrow key step in the active pane.
         // Bước của phím mũi tên ở ngăn hoạt động.
         let (doc, ngang) = if tim_hd || ngan_hd.vi_tri_ao().is_some() || ngan_hd.dang_o_tim() {
@@ -759,6 +869,8 @@ pub fn dong_trang_thai(t: &TrangThai) -> (Vec<SharedString>, String) {
         loi::trf!("Searching in {}…", "Đang tìm trong {}…", ngan.tieu_de())
     } else if ngan.dang_tai() {
         loi::ngon_ngu::tr("Loading…", "Đang liệt kê…").to_string()
+    } else if ngan.dang_nap() {
+        loi::ngon_ngu::tr("Reading file details…", "Đang đọc thông tin tệp…").to_string()
     } else {
         String::new()
     };
@@ -777,7 +889,7 @@ fn rong_vua(tt: &TrangThaiXem, ngan: &Ngan, ma: i32) -> f32 {
             3 => dinh_dang::kich_thuoc_muc(m).chars().count(),
             4 => 16,
             5 => m.chu_thuoc_tinh().chars().count(),
-            ma if cot_shell::la_cot(ma) => cot_shell::da_co(&ngan.thu_muc_cua(m), m).map_or(0, |g| g[(ma - cot_shell::MA_DAU) as usize].chars().count()),
+            ma if cot_shell::la_cot(ma) => cot_shell::da_co(&ngan.thu_muc_cua(m), m, ma).map_or(0, |g| g.chars().count()),
             _ => m.phu.as_ref().map_or(0, |p| p.vi_tri.chars().count()),
         };
         dai = dai.max(n);
@@ -968,7 +1080,7 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         };
         luu("cot_chi_tiet", &chu);
         dung_cot_chon();
-        dung_cot(&b.trang_thai.borrow());
+        b.dong_bo();
         // A Windows property column: the rows already shown read their values again.
         // Cột thuộc tính Windows: các hàng đang hiện đọc lại giá trị.
         if cot_shell::la_cot(ma) {
@@ -1030,6 +1142,8 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         dung_cot(&b.trang_thai.borrow());
     });
 
+    crate::chon_chi_tiet::noi(ui, bo);
+    crate::quet::noi(ui, bo);
     cai_ctrl_lan(ui, bo);
 }
 
@@ -1043,6 +1157,7 @@ fn cai_ctrl_lan(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
     use slint::winit_030::winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
     use slint::winit_030::{EventResult, WinitWindowAccessor};
     let b = Rc::downgrade(bo);
+    let ui_yeu = ui.as_weak();
     ui.window().on_winit_window_event(move |_, su_kien| match su_kien {
         WindowEvent::ModifiersChanged(m) => {
             voi(|tt| tt.ctrl = m.state().control_key());
@@ -1050,15 +1165,62 @@ fn cai_ctrl_lan(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
         }
         WindowEvent::Focused(false) => {
             voi(|tt| tt.ctrl = false);
+            if let Some(bo) = b.upgrade().filter(|_| crate::quet::dang_cho()) {
+                crate::quet::dung(&bo);
+            }
             EventResult::Propagate
         }
         // Moved to a monitor with another DPI: large icons are rebuilt at the new pixel size.
         // Sang màn hình DPI khác: biểu tượng lớn dựng lại theo số điểm ảnh mới.
         WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+            // Interface scale (src/ti_le.rs): a pinned size stays whatever Windows announces, so
+            // the message is not passed on; in either case the window is brought to the factor
+            // that applies once this message has been handled.
+            // Tỷ lệ giao diện (src/ti_le.rs): cỡ đã ghim giữ nguyên dù Windows báo gì, nên tin nhắn
+            // không được chuyển tiếp; trường hợp nào cửa sổ cũng được đưa về hệ số đang áp dụng
+            // sau khi tin nhắn này được xử lý xong.
+            let ui_yeu = ui_yeu.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(ui) = ui_yeu.upgrade() {
+                    crate::ti_le::ap(&ui);
+                }
+            });
+            if crate::ti_le::dang_ghim() {
+                return EventResult::PreventDefault;
+            }
             crate::bieu_tuong_tep::dat_ti_le(*scale_factor as f32);
             // Rows ask their icons again and the grid picks its thumbnail size for the new scale.
             // Các hàng hỏi lại biểu tượng và lưới chọn cỡ hình thu nhỏ theo hệ số mới.
             crate::hinh_xem::goi_ve(false);
+            EventResult::Propagate
+        }
+        // A key is about to reach Slint: make sure something has the keyboard focus.
+        // Sắp có phím tới Slint: bảo đảm có phần tử giữ tiêu điểm bàn phím.
+        WindowEvent::KeyboardInput { event, .. } => {
+            if event.state == ElementState::Pressed {
+                if let Some(ui) = ui_yeu.upgrade() {
+                    crate::tieu_diem::giu(&ui);
+                }
+            }
+            EventResult::Propagate
+        }
+        // Drag-select (src/quet.rs).
+        // Quét chọn (src/quet.rs).
+        WindowEvent::CursorMoved { position, .. } if crate::quet::dang_cho() => {
+            let nhan = ui_yeu.upgrade().is_some_and(|ui| {
+                let p = position.to_logical::<f32>(f64::from(ui.window().scale_factor()));
+                crate::quet::re(&ui, p.x, p.y)
+            });
+            if nhan {
+                EventResult::PreventDefault
+            } else {
+                EventResult::Propagate
+            }
+        }
+        WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } if crate::quet::dang_cho() => {
+            if let Some(bo) = b.upgrade() {
+                crate::quet::nha(&bo);
+            }
             EventResult::Propagate
         }
         // The Back / Forward buttons of a mouse, wherever the pointer is: like Alt+Left / Alt+Right.

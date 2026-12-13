@@ -39,6 +39,9 @@ pub struct MoHinh {
     /// Reasoning levels the model accepts, as [`NO_LUC`] spells them; empty: not known.
     /// Các mức suy luận mô hình nhận, viết như [`NO_LUC`]; rỗng: không biết.
     pub no_luc: Vec<String>,
+    /// The CLI refuses `--effort` for this model (Antigravity: a model listed without levels).
+    /// CLI từ chối `--effort` với mô hình này (Antigravity: mô hình được liệt kê không kèm mức).
+    pub khong_no_luc: bool,
 }
 
 /// Window of a usage limit.
@@ -86,8 +89,26 @@ impl ThongTin {
     /// Mô hình ứng với chữ `--model` này (bí danh hoặc mã đầy đủ).
     pub fn tim_mo_hinh(&self, ma: &str) -> Option<&MoHinh> {
         let ma = ma.trim();
-        self.mo_hinh.iter().find(|m| m.ma.eq_ignore_ascii_case(ma)).or_else(|| self.mo_hinh.iter().find(|m| !m.that.is_empty() && m.that.eq_ignore_ascii_case(ma)))
+        let tim = |ma: &str| self.mo_hinh.iter().find(|m| m.ma.eq_ignore_ascii_case(ma)).or_else(|| self.mo_hinh.iter().find(|m| !m.that.is_empty() && m.that.eq_ignore_ascii_case(ma)));
+        // An Antigravity id with its level on the end (`claude-opus-5-5-medium`, saved by an
+        // older version) stands for the model it was split from.
+        // Mã Antigravity có mức ở cuối (`claude-opus-5-5-medium`, do bản cũ lưu) ứng với mô hình
+        // được tách ra từ nó.
+        tim(ma).or_else(|| tach_muc(ma).1.and_then(|_| tim(tach_muc(ma).0)))
     }
+}
+
+/// An Antigravity model id split into the model and the reasoning level on its end:
+/// `claude-opus-5-5-medium` → (`claude-opus-5-5`, Some("medium")); no level → (the id, None).
+/// Tách mã mô hình Antigravity thành mô hình và mức suy luận ở cuối:
+/// `claude-opus-5-5-medium` → (`claude-opus-5-5`, Some("medium")); không có mức → (mã đó, None).
+pub fn tach_muc(ma: &str) -> (&str, Option<&'static str>) {
+    for muc in NO_LUC {
+        if let Some(goc) = ma.strip_suffix(muc).and_then(|g| g.strip_suffix('-')).filter(|g| !g.is_empty()) {
+            return (goc, Some(muc));
+        }
+    }
+    (ma, None)
 }
 
 fn chu(v: &Value) -> String {
@@ -196,6 +217,7 @@ fn doc_khoi_tao(than: &Value, tt: &mut ThongTin) {
                         that: if that == ma { String::new() } else { that },
                         no_luc: m["supportedEffortLevels"].as_array().map(|l| l.iter().map(chu).filter(|x| NO_LUC.contains(&x.as_str())).collect()).unwrap_or_default(),
                         ma,
+                        khong_no_luc: false,
                     })
                 })
                 .collect()
@@ -257,15 +279,45 @@ pub fn hoi_claude(ct: &ChuongTrinh) -> ThongTin {
 // ---------------------------------------------------------------- Antigravity CLI
 
 /// `agy models`: lines of `id<TAB>name`; anything else ("Fetching available models...") is skipped.
+/// Since 1.5.29 every reasoning level is its own line (`claude-opus-5-5-low`, `-medium`, …), and
+/// agy refuses `--model claude-opus-5-5-medium --effort high`. The levels are folded back into
+/// one model (`claude-opus-5-5`, levels low/medium/high), which agy takes with `--effort`; a model
+/// listed without levels takes no `--effort` at all.
 /// `agy models`: các dòng `mã<TAB>tên`; dòng khác ("Fetching available models...") thì bỏ qua.
+/// Từ 1.5.29 mỗi mức suy luận là một dòng riêng (`claude-opus-5-5-low`, `-medium`, …), và agy từ
+/// chối `--model claude-opus-5-5-medium --effort high`. Các mức được gộp lại thành một mô hình
+/// (`claude-opus-5-5`, các mức low/medium/high), agy nhận mô hình đó kèm `--effort`; mô hình
+/// được liệt kê không kèm mức thì không nhận `--effort`.
 pub fn doc_mo_hinh_agy(ra: &str) -> Vec<MoHinh> {
-    ra.lines()
-        .filter_map(|d| {
-            let (ma, ten) = d.split_once('\t')?;
-            let (ma, ten) = (ma.trim(), ten.trim());
-            (!ma.is_empty() && !ma.contains(' ')).then(|| MoHinh { ma: ma.to_string(), ten: if ten.is_empty() { ma.to_string() } else { ten.to_string() }, ..MoHinh::default() })
-        })
-        .collect()
+    let mut ds: Vec<MoHinh> = Vec::new();
+    for d in ra.lines() {
+        let Some((ma, ten)) = d.split_once('\t') else { continue };
+        let (ma, ten) = (ma.trim(), ten.trim());
+        if ma.is_empty() || ma.contains(' ') {
+            continue;
+        }
+        let ten = if ten.is_empty() { ma } else { ten };
+        let (goc, muc) = tach_muc(ma);
+        let Some(muc) = muc else {
+            ds.push(MoHinh { ma: ma.to_string(), ten: ten.to_string(), khong_no_luc: true, ..MoHinh::default() });
+            continue;
+        };
+        // "Claude Opus 5.5 (Medium)" → "Claude Opus 5.5".
+        let ten_goc = ten.rsplit_once(" (").filter(|(_, b)| b.ends_with(')')).map_or(ten, |(a, _)| a.trim());
+        match ds.iter_mut().find(|m| m.ma == goc) {
+            Some(m) => {
+                m.khong_no_luc = false;
+                if !m.no_luc.iter().any(|x| x == muc) {
+                    m.no_luc.push(muc.to_string());
+                }
+            }
+            None => ds.push(MoHinh { ma: goc.to_string(), ten: ten_goc.to_string(), no_luc: vec![muc.to_string()], ..MoHinh::default() }),
+        }
+    }
+    for m in &mut ds {
+        m.no_luc.sort_by_key(|x| NO_LUC.iter().position(|n| n == x));
+    }
+    ds
 }
 
 fn ky_agy(cua_so: &str, ten: &str) -> KyHan {
@@ -429,9 +481,19 @@ không phải JSON
 
     #[test]
     fn doc_agy() {
-        let m = doc_mo_hinh_agy("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n\n");
-        assert_eq!(m.len(), 2);
-        assert_eq!((m[0].ma.as_str(), m[1].ten.as_str()), ("gemini-4-neon-high", "Claude Opus 5.5 (Low)"));
+        // Shape recorded from agy 1.5.29: one line per level.
+        // Dạng ghi lại từ agy 1.5.29: mỗi mức một dòng.
+        let m = doc_mo_hinh_agy("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\ngemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\nclaude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n\n");
+        assert_eq!(m.len(), 3);
+        assert_eq!((m[0].ma.as_str(), m[0].ten.as_str(), m[0].no_luc.clone()), ("gemini-4-neon", "Gemini 4 Neon", vec!["low".to_string(), "high".into(), "xhigh".into()]));
+        assert!(!m[0].khong_no_luc);
+        assert_eq!((m[1].ma.as_str(), m[1].ten.as_str(), m[1].khong_no_luc), ("gemini-pro-orchestrator", "Orchestrator (Carbon)", true));
+        assert_eq!((m[2].ma.as_str(), m[2].no_luc.clone()), ("claude-opus-5-5", vec!["low".to_string(), "medium".into()]));
+        assert_eq!(tach_muc("claude-opus-5-5-xhigh"), ("claude-opus-5-5", Some("xhigh")));
+        assert_eq!(tach_muc("gemini-pro-orchestrator"), ("gemini-pro-orchestrator", None));
+        assert_eq!(tach_muc("-high"), ("-high", None));
+        let tt = ThongTin { mo_hinh: m, ..ThongTin::default() };
+        assert_eq!(tt.tim_mo_hinh("claude-opus-5-5-medium").map(|m| m.ma.as_str()), Some("claude-opus-5-5"));
 
         // Shape recorded from agy 1.5.25.
         // Dạng ghi lại từ agy 1.5.25.

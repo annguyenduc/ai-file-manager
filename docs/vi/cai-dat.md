@@ -8,7 +8,7 @@
 
 Tải ở [trang Releases](https://github.com/gabeohp91/ai-file-manager/releases/latest). Chọn một trong hai:
 
-### a) Trình cài đặt `AIFileManager-1.0.0-setup.exe` (nên dùng)
+### a) Trình cài đặt `AIFileManager-1.2.2-setup.exe` (nên dùng)
 
 Nháy đúp tệp. Windows hỏi quyền quản trị (UAC) đúng một lần. Các trang:
 
@@ -34,7 +34,7 @@ Cài xong có `quanlytep.exe` (ứng dụng), `quanlytep_chimuc.exe` (chỉ mụ
 **Cài không giao diện** (cửa sổ lệnh quản trị):
 
 ```
-AIFileManager-1.0.0-setup.exe /S
+AIFileManager-1.2.2-setup.exe /S
 ```
 
 | Cờ | Ý nghĩa |
@@ -55,7 +55,7 @@ Cờ thành phần không ghi thì: cài mới theo mặc định, cài lại / 
 
 > **Cảnh báo SmartScreen**: tệp chưa ký số nên Windows có thể hiện "Windows đã bảo vệ PC của bạn". Bấm *Thông tin thêm* → *Vẫn chạy*. Trình duyệt cũng có thể báo tệp "không thường được tải". Chỉ chạy tệp tải từ trang Releases của repo này.
 
-### b) Bản zip `AIFileManager-1.0.0-win64.zip` (không cài)
+### b) Bản zip `AIFileManager-1.2.2-win64.zip` (không cài)
 
 Giải nén vào một thư mục riêng (ví dụ `D:\QuanLyTep`) rồi nháy đúp `quanlytep.exe`. Không ghi gì vào registry. Bản zip không có chỉ mục nhanh và không bật được mở thư mục bằng AI File Manager.
 

@@ -1,7 +1,8 @@
 // Home and This PC (virtual locations of a pane), like Windows 11 File Explorer.
 //
-// - Home: a "Quick access" section (folder tiles, small pin on the right of pinned tiles)
-//   then a "Recent" section (rows like the Details list, with a Location column).
+// - Home: a "Frequent folders" section (folder tiles; the pinned and personal folders are shortcuts
+//   in the navigation pane, so they are not repeated) then a "Recent" section (rows like the
+//   Details list, with a Location column), filtered by type with the chips under its title.
 // - This PC: "Devices and drives" (drive tiles with the Windows drive icon, a capacity bar and the
 //   text "x GB free of y GB"), then "Network locations" when a network drive is mapped. The known
 //   folders are not repeated here (File Explorer 11 dropped that section).
@@ -11,10 +12,11 @@
 // stretched evenly across the width; selection, double-click and right-click share the path of the normal list.
 // Trang chủ và Máy này (vị trí ảo của ngăn), như File Explorer của Windows 11.
 //
-// - Trang chủ: khối "Truy cập nhanh" (ô thư mục, ghim nhỏ bên phải ô đã ghim)
-//   rồi khối "Gần đây" (hàng như danh sách chi tiết, có cột Vị trí).
+// - Trang chủ: khối "Thư mục hay dùng" (ô thư mục; thư mục ghim và thư mục cá nhân đã là lối tắt ở
+//   ngăn điều hướng nên không lặp lại) rồi khối "Gần đây" (hàng như danh sách chi tiết, có cột Vị
+//   trí), lọc theo loại bằng dãy nút dưới tiêu đề.
 // - Máy này: "Thiết bị và ổ đĩa" (ô ổ đĩa có biểu tượng ổ của Windows, thanh dung lượng và câu
-//   "x GB còn trống trong tổng số y GB"), rồi "Vị trí mạng" khi có ổ mạng đã gán. Các thư mục quen
+//   "Còn x GB trong y GB"), rồi "Vị trí mạng" khi có ổ mạng đã gán. Các thư mục quen
 //   không lặp lại ở đây (File Explorer 11 đã bỏ khối đó).
 //
 // Mục của khối đầu đứng trước mục của khối sau trong `hang` (Rust xếp sẵn,
@@ -26,6 +28,7 @@ import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NenChon, NutBieuTuong } from "co_ban.slint";
 import { GoiY } from "goi_y.slint";
+import { PhanDoan } from "phan_doan.slint";
 import { GD, HangTep, NganGD } from "trang_thai.slint";
 import { DH } from "dieu_huong_tt.slint";
 import { Cot, HangDanhSach } from "hang_tep.slint";
@@ -262,7 +265,10 @@ export component TrangAo inherits Rectangle {
     property <bool> co_xem_them: root.trang_chu && GD.con_gan_day && !root.thu_sau && root.n_sau > 0;
     property <length> cao_dau: root.thu_dau ? 0px : root.n_dau == 0 ? Token.cao_hang : ceil(root.n_dau / root.so_cot) * (root.cao_o_dau + root.khe_o);
     property <length> y_tieu_de_sau: Token.cao_tieu_de_khoi + root.cao_dau + Token.k4;
-    property <length> y_sau: root.y_tieu_de_sau + Token.cao_tieu_de_khoi;
+    // Home: the type filter of Recent sits between its title and its rows.
+    // Trang chủ: bộ lọc loại của Gần đây nằm giữa tiêu đề và các hàng của nó.
+    property <length> cao_loc: root.trang_chu && !root.thu_sau ? Token.cao_chip + Token.k2 : 0px;
+    property <length> y_sau: root.y_tieu_de_sau + Token.cao_tieu_de_khoi + root.cao_loc;
     property <length> cao_sau: root.thu_sau || !root.co_khoi_sau ? 0px
         : root.n_sau == 0 ? Token.cao_hang
         : root.trang_chu ? root.n_sau * Cot.buoc_hang
@@ -331,7 +337,7 @@ export component TrangAo inherits Rectangle {
             x: root.le;
             y: 0;
             width: root.rong_khung - 2 * root.le;
-            text: root.trang_chu ? @tr("Quick access") : @tr("Devices and drives");
+            text: root.trang_chu ? @tr("Frequent folders") : @tr("Devices and drives");
             so: root.ngan.dang_tai ? -1 : root.n_dau;
             thu: root.thu_dau;
             doi => {
@@ -343,7 +349,7 @@ export component TrangAo inherits Rectangle {
             x: root.le;
             y: Token.cao_tieu_de_khoi;
             width: root.rong_khung - 2 * root.le;
-            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : root.trang_chu ? @tr("No folders in Quick access yet.") : @tr("No drives.");
+            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : root.trang_chu ? @tr("No frequent folders yet. Pinned and personal folders are in Quick access on the left.") : @tr("No drives.");
         }
 
         if root.co_khoi_sau: TieuDeKhoi {
@@ -361,6 +367,17 @@ export component TrangAo inherits Rectangle {
             }
             bam_lien_ket => {
                 GD.lenh_trang_chu("xoa_lich_su");
+            }
+        }
+        if root.cao_loc > 0: PhanDoan {
+            x: root.le;
+            y: root.y_tieu_de_sau + Token.cao_tieu_de_khoi;
+            width: min(self.preferred-width, root.rong_khung - 2 * root.le);
+            cao: Token.cao_chip;
+            muc: [@tr("All"), @tr("Documents"), @tr("Spreadsheets"), @tr("Presentations"), "PDF", @tr("Pictures"), @tr("Drawings")];
+            chon: GD.loc_gan_day;
+            doi(i) => {
+                GD.lenh_trang_chu("loc_gan_day:" + i);
             }
         }
         if root.co_xem_them: Rectangle {
@@ -387,7 +404,7 @@ export component TrangAo inherits Rectangle {
             x: root.le;
             y: root.y_sau;
             width: root.rong_khung - 2 * root.le;
-            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : @tr("No recently opened files yet.");
+            text: root.ngan.dang_tai ? @tr("Loading…") : root.ngan.dang_loc ? @tr("No items match your search.") : GD.loc_gan_day > 0 ? @tr("No recent files of this type.") : @tr("No recently opened files yet.");
         }
 
         for dong[i] in root.hang: Rectangle {

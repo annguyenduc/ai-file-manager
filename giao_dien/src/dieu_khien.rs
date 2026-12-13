@@ -26,6 +26,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 thread_local! {
+    /// Test runs: when each pane's last listing request was sent (pane id → time).
+    /// Chạy thử: yêu cầu liệt kê gần nhất của mỗi ngăn được gửi lúc nào (mã ngăn → lúc).
+    static LUC_YEU_CAU: RefCell<std::collections::HashMap<u64, std::time::Instant>> = RefCell::new(std::collections::HashMap::new());
     /// Controller of the UI thread, so results from background threads can find their way back.
     /// Bộ điều khiển của luồng giao diện, để kết quả từ luồng nền tìm về.
     static BO: RefCell<Option<Rc<BoDieuKhien>>> = const { RefCell::new(None) };
@@ -199,6 +202,15 @@ fn xem_truoc(ngan: &Ngan, hien: bool) -> XemTruocGD {
     }
 }
 
+/// Path of the single selected file (not a folder) of the pane. / Đường dẫn tệp duy nhất đang chọn (không phải thư mục) của ngăn.
+fn duong_tep_chon(ngan: &Ngan) -> Option<std::path::PathBuf> {
+    if ngan.so_chon() != 1 {
+        return None;
+    }
+    let muc = ngan.muc_chon().filter(|m| !m.la_thu_muc)?;
+    Some(muc.phu.as_ref().map(|p| p.duong.clone()).filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| ngan.thu_muc_cua(muc).join(&muc.ten)))
+}
+
 /// "Preview" pane when multiple items are selected: item count, total size of the files.
 /// Folders do not count their contents' size (that needs walking the whole tree, possibly very slow).
 /// Khung "Xem trước" khi chọn nhiều mục: số mục, tổng dung lượng các tệp.
@@ -270,7 +282,7 @@ fn ngan_gd(ngan: &Ngan, so_cot: usize) -> NganGD {
         loi: ngan.loi().unwrap_or("").into(),
         dang_tai: ngan.dang_tai(),
         co_len: ngan.co_the_len(),
-        cot: ngan.sap_xep().cot as i32,
+        cot: ngan.sap_xep().cot.so(),
         giam: ngan.sap_xep().giam,
         so_hang: ngan.so_hien() as i32,
         dang_loc: !ngan.loc().trim().is_empty(),
@@ -286,29 +298,34 @@ fn ngan_gd(ngan: &Ngan, so_cot: usize) -> NganGD {
 const NHOM_GHIM: i32 = he_thong::NhomLoiTat::Ghim as i32;
 const NHOM_QUEN: i32 = he_thong::NhomLoiTat::QuenThuoc as i32;
 
-/// Navigation pane items: Home, pinned folders (Quick access), six common
-/// folders, This PC, then the drives (indented under This PC). `doc_nhan` is off in
-/// self-capture mode (drive labels are not read).
-/// Mục của ngăn điều hướng: Trang chủ, thư mục ghim (Truy cập nhanh), sáu thư
-/// mục quen, Máy này, rồi các ổ đĩa (thụt vào dưới Máy này). `doc_nhan` tắt ở
-/// chế độ tự chụp (không đọc nhãn ổ).
+/// Navigation pane items, in the order Quick access shows them: Home and OneDrive, This PC and the
+/// other places (Libraries, Network), then the pinned folders, then the personal folders (each
+/// cluster in the order the user set), then the drives (the roots of the Folder tree). `doc_nhan`
+/// is off in self-capture mode (drive labels are not read).
+/// Mục của ngăn điều hướng, theo thứ tự Truy cập nhanh hiện: Trang chủ và OneDrive, Máy này cùng
+/// các nơi khác (Thư viện, Mạng), rồi thư mục ghim, rồi thư mục cá nhân (mỗi cụm theo thứ tự người
+/// dùng đã xếp), rồi các ổ đĩa (gốc của Cây thư mục). `doc_nhan` tắt ở chế độ tự chụp (không đọc
+/// nhãn ổ).
 fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
     let (dau, sau): (Vec<LoiTat>, Vec<LoiTat>) = he_thong::loi_tat().into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::Dau);
     let (quen, may_nay): (Vec<LoiTat>, Vec<LoiTat>) = sau.into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::QuenThuoc);
-    // Quick access group (pinned, known folders, Recycle Bin) in the order the user dragged.
-    // Cụm Truy cập nhanh (đã ghim, thư mục quen, Thùng rác) theo thứ tự người dùng đã kéo.
+    // Pinned and personal folders in the order the user set, each cluster kept together.
+    // Thư mục ghim và thư mục cá nhân theo thứ tự người dùng đã xếp, mỗi cụm đứng liền nhau.
     let ghim = trang_ao::ghim_dieu_huong(ghim, &quen);
-    let nhanh = he_thong::xep_loi_tat(ghim.into_iter().chain(quen).collect(), &crate::cai_dat::thu_tu_loi_tat());
-    // Folder Options ▸ Navigation pane ▸ Show This PC (with its drives) / Show Network.
-    // Folder Options ▸ Ngăn điều hướng ▸ Hiện Máy này (kèm các ổ đĩa) / Hiện Mạng.
+    let (mut nhanh, quen): (Vec<LoiTat>, Vec<LoiTat>) =
+        he_thong::xep_loi_tat(ghim.into_iter().chain(quen).collect(), &crate::cai_dat::thu_tu_loi_tat()).into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::Ghim);
+    nhanh.extend(quen);
+    // Folder Options ▸ Navigation pane ▸ Show This PC / Show Network. The drives are always read:
+    // they are the Folder tree.
+    // Folder Options ▸ Ngăn điều hướng ▸ Hiện Máy này / Hiện Mạng. Ổ đĩa luôn được đọc: chúng là
+    // Cây thư mục.
     use crate::tuy_chon::{bat, TuyChon};
     let (hien_may_nay, hien_mang) = (bat(TuyChon::HienMayNay), bat(TuyChon::HienMang));
-    let o_dia = if hien_may_nay { he_thong::o_dia(doc_nhan) } else { Vec::new() };
     dau.into_iter()
-        .chain(nhanh)
         .chain(may_nay.into_iter().filter(|_| hien_may_nay))
-        .chain(o_dia)
         .chain(he_thong::loi_tat_cuoi(crate::cai_dat::hien_thu_vien()).into_iter().filter(|l| hien_mang || l.bieu_tuong != he_thong::BieuTuongLoiTat::Mang))
+        .chain(nhanh)
+        .chain(he_thong::o_dia(doc_nhan))
         .map(|l| {
             let (da_dung, mo_ta) = match l.bieu_tuong {
                 he_thong::BieuTuongLoiTat::ODia => dung_luong::cua_o(&l.duong_dan).unwrap_or((-1.0, String::new())),
@@ -330,7 +347,7 @@ fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
 /// Controller of the UI thread (for modules receiving results from background threads).
 /// Bộ điều khiển của luồng giao diện (cho các mô-đun nhận kết quả từ luồng nền).
 fn la_tab_cai_dat(tab: &loi::tab::Tab) -> bool {
-    tab.ngan.iter().any(|n| n.vi_tri_ao() == Some(ViTriAo::CaiDat))
+    tab.la_cai_dat()
 }
 
 pub fn bo_hien_tai() -> Option<Rc<BoDieuKhien>> {
@@ -408,8 +425,19 @@ impl BoDieuKhien {
 
     /// Modifies state within one short mutable borrow.
     /// Sửa trạng thái trong một lần mượn ghi ngắn.
+    ///
+    /// Settings never shares a tab with a second pane, whichever way it was reached.
+    /// Cài đặt không bao giờ chung tab với ngăn thứ hai, dù tới bằng đường nào.
     pub fn sua<R>(&self, viec: impl FnOnce(&mut TrangThai) -> R) -> R {
-        viec(&mut self.trang_thai.borrow_mut())
+        let (kq, ve_mot_ngan) = {
+            let mut t = self.trang_thai.borrow_mut();
+            let kq = viec(&mut t);
+            (kq, t.giu_cai_dat_mot_ngan())
+        };
+        if ve_mot_ngan {
+            self.dat_lai_hang();
+        }
+        kq
     }
 
     // ----- Background thread -----
@@ -418,6 +446,9 @@ impl BoDieuKhien {
     /// Runs a listing request on a background thread; the result returns to the UI thread.
     /// Chạy một yêu cầu liệt kê ở luồng nền; kết quả quay về luồng giao diện.
     pub fn chay(&self, yeu_cau: YeuCauLietKe) {
+        if !self.cho_mo_tep {
+            LUC_YEU_CAU.with(|l| l.borrow_mut().insert(yeu_cau.ma_ngan, std::time::Instant::now()));
+        }
         // Every new request of a pane stops that pane's previous search.
         // Mọi yêu cầu mới của một ngăn dừng lần tìm cũ của ngăn đó.
         tim_thu_muc::huy(yeu_cau.ma_ngan);
@@ -567,6 +598,7 @@ impl BoDieuKhien {
             let gd = ui.global::<GD>();
             gd.set_loi_tat_dau(hang(ds.iter().position(nhanh)));
             gd.set_loi_tat_cuoi(hang(ds.iter().rposition(nhanh)));
+            gd.set_loi_tat_ghim_cuoi(hang(ds.iter().rposition(|l| l.nhom == NHOM_GHIM)));
         }
         self.loi_tat_gd.set_vec(ds);
     }
@@ -715,10 +747,12 @@ impl BoDieuKhien {
         });
     }
 
-    /// Home page commands (ui/trang_ao.slint): "them_gan_day" (Show more), "xoa_lich_su" (Clear),
+    /// Home page commands (ui/trang_ao.slint): "them_gan_day" (Show more), "loc_gan_day:<n>" (type
+    /// filter of Recent), "xoa_lich_su" (Clear),
     /// "go:<row>" (remove a Recent file / frequent folder, unpin a pinned one), "cong_tac_gan_day",
     /// "cong_tac_hay_dung", "cong_tac_office" (Explorer's own switches, shared with it). Work runs in the background, then Home reloads.
-    /// Lệnh của Trang chủ (ui/trang_ao.slint): "them_gan_day" (Xem thêm), "xoa_lich_su" (Xoá),
+    /// Lệnh của Trang chủ (ui/trang_ao.slint): "them_gan_day" (Xem thêm), "loc_gan_day:<n>" (lọc
+    /// loại của Gần đây), "xoa_lich_su" (Xoá),
     /// "go:<hàng>" (gỡ một tệp gần đây / thư mục hay dùng, bỏ ghim thư mục đã ghim), "cong_tac_gan_day",
     /// "cong_tac_hay_dung", "cong_tac_office" (công tắc của chính Explorer, dùng chung). Việc chạy ở nền, xong thì tải lại Trang chủ.
     pub fn lenh_trang_chu(&self, lenh: &str) {
@@ -727,6 +761,18 @@ impl BoDieuKhien {
         match lenh {
             "them_gan_day" => {
                 trang_ao::SO_GAN_DAY.fetch_add(trang_ao::BUOC_GAN_DAY, Ordering::Relaxed);
+                self.tai_lai_trang_ao();
+                return;
+            }
+            // Type filter of Recent: "loc_gan_day:<n>" (0 all; see trang_ao::LOP_LOC).
+            // Bộ lọc loại của Gần đây: "loc_gan_day:<n>" (0 tất cả; xem trang_ao::LOP_LOC).
+            _ if lenh.starts_with("loc_gan_day:") => {
+                let loc = lenh["loc_gan_day:".len()..].parse::<usize>().unwrap_or(0).min(6);
+                trang_ao::LOC_GAN_DAY.store(loc, Ordering::Relaxed);
+                trang_ao::SO_GAN_DAY.store(trang_ao::BUOC_GAN_DAY, Ordering::Relaxed);
+                if let Some(ui) = self.ui() {
+                    ui.global::<GD>().set_loc_gan_day(loc as i32);
+                }
                 self.tai_lai_trang_ao();
                 return;
             }
@@ -811,6 +857,9 @@ impl BoDieuKhien {
     /// Receives a listing result on the UI thread.
     /// Nhận kết quả liệt kê ở luồng giao diện.
     fn nhan(&self, ket_qua: KetQuaLietKe) {
+        // Test runs: how long the user waited from the request (click) to the list being shown.
+        // Chạy thử: người dùng chờ bao lâu từ lúc yêu cầu (bấm) tới lúc danh sách hiện.
+        let do_luc = (!self.cho_mo_tep).then(|| (ket_qua.ms, LUC_YEU_CAU.with(|l| l.borrow_mut().remove(&ket_qua.ma_ngan))));
         let (noi_nhan, tab_hien) = self.sua(|t| (t.nhan(ket_qua), t.vi_tri_tab()));
         if let Some((so_tab, so_ngan)) = noi_nhan {
             if so_tab == tab_hien {
@@ -822,6 +871,9 @@ impl BoDieuKhien {
             let duong = self.trang_thai.borrow().cac_tab().get(so_tab).map(|t| t.ngan[so_ngan].duong_dan().to_path_buf());
             if let Some(d) = duong {
                 crate::cay_thu_muc::lam_moi(&d);
+            }
+            if let Some((ms_doc, Some(luc))) = do_luc {
+                println!("[liet_ke] doc_ms={ms_doc:.1} cho_ms={:.1} luc_ms={:.1}", luc.elapsed().as_secs_f64() * 1000.0, crate::do_luong::ms_tu_luc_goi());
             }
         }
         // The newly created item is now shown: select it and start renaming right away.
@@ -919,6 +971,12 @@ impl BoDieuKhien {
         gd.set_co_toi(ngan.co_the_toi());
         gd.set_co_len(ngan.co_the_len());
         dat_neu_khac(&self.manh_gd, manh_dia_chi(ngan.duong_dan(), 3));
+        // Plain drive path: the address box may fold leading segments into "…" when it is narrow
+        // (the "…" panel lists the folders above a real path).
+        // Đường dẫn ổ đĩa thường: ô địa chỉ được gập các mảnh đầu vào "…" khi hẹp (bảng "…" liệt
+        // kê các thư mục phía trên của một đường dẫn thật).
+        let d = ngan.duong_dan();
+        gd.set_dia_chi_gap_duoc(vi_tri_ao::cua(d).is_none() && !vi_tri_ao::la_thu_vien(d) && d.to_str().is_some_and(|s| s.as_bytes().get(1) == Some(&b':')));
 
         // Whole-PC search: results take over the left pane when the search box has text.
         // Tìm cả máy: kết quả chiếm ngăn trái khi ô tìm có chữ.
@@ -929,7 +987,9 @@ impl BoDieuKhien {
         if hien_tim {
             gd.set_ngan_tim(tim_ca_may::ngan_gd());
         }
-        let hien_xem = gd.get_hien_khung_phai() && gd.get_muc_khung_phai() == 0;
+        // The Preview pane is open, or quick look (src/xem_nhanh.rs) is.
+        // Khung Xem trước đang mở, hoặc đang xem nhanh (src/xem_nhanh.rs).
+        let hien_xem = (gd.get_hien_khung_phai() && gd.get_muc_khung_phai() == 0) || gd.get_xem_nhanh();
         let xem_tim = if hien_tim && tab.hoat_dong == 0 { tim_ca_may::xem_truoc(hien_xem) } else { None };
         gd.set_xem(match xem_tim {
             Some(xem) => xem,
@@ -943,6 +1003,10 @@ impl BoDieuKhien {
             },
             None => xem_truoc(ngan, hien_xem),
         });
+        if gd.get_xem_nhanh() {
+            let duong = if hien_tim && tab.hoat_dong == 0 { tim_ca_may::duong_chon() } else { duong_tep_chon(ngan) };
+            crate::xem_nhanh::theo_chon(&ui, duong.as_deref());
+        }
 
         // The address bar and search box are where the user types: write them only when the core actually changed.
         // Ô địa chỉ và ô tìm là nơi người dùng gõ: chỉ ghi khi lõi thật sự đổi.
@@ -1087,6 +1151,33 @@ impl BoDieuKhien {
         });
         self.dat_lai_hang();
         self.dong_bo();
+    }
+
+    /// Refresh (F5, the Refresh button, right-click ▸ Refresh): the active pane or the whole-PC
+    /// results shown in it, and the navigation pane. The list blinks so the refresh can be seen.
+    /// Làm mới (F5, nút Làm mới, chuột phải ▸ Làm mới): ngăn đang hoạt động hoặc kết quả tìm cả máy
+    /// đang hiện ở đó, và ngăn điều hướng. Danh sách chớp một nhịp để thấy là đã làm mới.
+    pub fn lam_moi(&self) {
+        let (so, la_cai_dat) = {
+            let t = self.trang_thai.borrow();
+            let tab = t.tab_hien();
+            (tab.hoat_dong, tab.ngan[tab.hoat_dong].vi_tri_ao() == Some(ViTriAo::CaiDat))
+        };
+        if so == 0 && tim_ca_may::dang_hien() {
+            tim_ca_may::tim_lai();
+            self.dong_bo();
+        } else {
+            self.dieu_huong(|n| Some(n.tai_lai()));
+        }
+        self.lam_moi_ghim();
+        let Some(ui) = self.ui.upgrade().filter(|_| !la_cai_dat) else { return };
+        ui.global::<GD>().set_ngan_chop(so as i32);
+        let ui_yeu = self.ui.clone();
+        slint::Timer::single_shot(Duration::from_millis(90), move || {
+            if let Some(ui) = ui_yeu.upgrade() {
+                ui.global::<GD>().set_ngan_chop(-1);
+            }
+        });
     }
 
     /// Reloads both panes of the current tab (after a rule changed files on disk).

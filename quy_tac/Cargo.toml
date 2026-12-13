@@ -2,7 +2,7 @@
 # Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
 [package]
 name = "quy_tac"
-version = "1.0.0"
+version = "1.2.2"
 edition = "2021"
 publish = false
 description = "Lập kế hoạch đổi tên, gom tệp, dọn rác bằng quy tắc; áp dụng có nhật ký và hoàn tác."

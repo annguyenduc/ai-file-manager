@@ -214,14 +214,39 @@ export global AG {
     // ----- Ô nhập -----
     in-out property <string> nhap;
 
+    // ----- Running turn -----
+    // ----- Lượt đang chạy -----
+    // What the turn is doing now (thinking, writing a file, running a command, waiting for the server…).
+    // Lượt đang làm gì (suy nghĩ, viết tệp, chạy lệnh, chờ máy chủ…).
+    in property <string> tien_do;
+    // Worth a look: the server is retrying, or nothing has come for a long while.
+    // Đáng để ý: máy chủ đang thử lại, hoặc lâu rồi không có tín hiệu.
+    in property <bool> tien_do_canh_bao;
+    // Stop asked while the model has been thinking / writing for a while: the question to confirm.
+    // Bấm dừng khi mô hình đã suy nghĩ / viết một lúc: câu hỏi xác nhận.
+    in property <string> hoi_dung;
+    // Prompts typed during the turn, sent one by one when it ends.
+    // Các câu gõ trong lúc chạy lượt, gửi lần lượt khi lượt xong.
+    in property <[string]> hang_cho;
+
     // ----- Callbacks into Rust -----
     // Sends the typed message (a local "/..." command or a message for the CLI).
     // ----- Lời gọi về Rust -----
     // Gửi câu gõ (lệnh tại chỗ "/..." hoặc lời nhắn cho CLI).
     callback gui(string);
-    // Stops the running turn (Stop button, Esc, Ctrl+C).
-    // Dừng lượt đang chạy (nút Dừng, Esc, Ctrl+C).
+    // Stops the running turn (Stop button, Esc, Ctrl+C); asks first when the model has been thinking a while.
+    // Dừng lượt đang chạy (nút Dừng, Esc, Ctrl+C); mô hình đã suy nghĩ một lúc thì hỏi trước.
     callback dung();
+    // Stop confirmation: true stop now, false keep waiting.
+    // Xác nhận dừng: true dừng ngay, false chờ tiếp.
+    callback tra_loi_dung(bool);
+    // Ctrl+Enter: stop the running turn (if any) and send this message right away.
+    // Ctrl+Enter: dừng lượt đang chạy (nếu có) và gửi câu này ngay.
+    callback gui_ngay(string);
+    // Queued prompt i: remove it, or take it back into the input box to edit.
+    // Câu chờ thứ i: bỏ đi, hoặc lấy lại vào ô nhập để sửa.
+    callback bo_hang_cho(int);
+    callback sua_hang_cho(int);
     // Sent message history: -1 previous, 1 next; returns text to put in the box (the half-typed text).
     // Lịch sử câu đã gửi: -1 câu trước, 1 câu sau; trả chữ để đặt vào ô (chữ đang gõ dở).
     callback lich_su(int, string) -> string;

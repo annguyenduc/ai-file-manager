@@ -348,7 +348,7 @@ impl BanGhi {
     /// Áp một sự kiện của CLI (không xử lý `XongLuot`: dùng [`BanGhi::xong_luot`]).
     pub fn ap(&mut self, sk: &SuKien) {
         match sk {
-            SuKien::Init { .. } | SuKien::XongLuot(_) | SuKien::YeuCauLa { .. } => {}
+            SuKien::Init { .. } | SuKien::XongLuot(_) | SuKien::YeuCauLa { .. } | SuKien::TienDo(_) => {}
             SuKien::XinPhep { ma, ten, ten_goc, tom_tat, ly_do, dau_vao, goi_y, .. } => {
                 let mut k = Khoi::moi(KieuKhoi::XinPhep);
                 k.id = ma.clone();

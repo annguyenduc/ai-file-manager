@@ -6,16 +6,23 @@
 use crate::muc::MucTep;
 use std::cmp::Ordering;
 
-/// Column used for sorting. The ordinal is used directly by the UI.
-/// Cột dùng để sắp xếp. Số thứ tự được giao diện dùng trực tiếp.
+/// First column id of the Windows properties (6 is Location, which cannot be sorted).
+/// Mã cột đầu tiên của các thuộc tính Windows (6 là Vị trí, không sắp xếp được).
+pub const MA_THEM_DAU: i32 = 7;
+
+/// Column used for sorting. The UI uses its number (`so`).
+/// Cột dùng để sắp xếp. Giao diện dùng số của nó (`so`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cot {
-    Ten = 0,
-    NgaySua = 1,
-    Loai = 2,
-    KichThuoc = 3,
-    NgayTao = 4,
-    ThuocTinh = 5,
+    Ten,
+    NgaySua,
+    Loai,
+    KichThuoc,
+    NgayTao,
+    ThuocTinh,
+    /// A Windows property (Authors, Album, Camera model...), by column id.
+    /// Một thuộc tính Windows (Tác giả, Album, Kiểu máy ảnh...), theo mã cột.
+    Them(i32),
 }
 
 impl Cot {
@@ -28,7 +35,21 @@ impl Cot {
             3 => Cot::KichThuoc,
             4 => Cot::NgayTao,
             5 => Cot::ThuocTinh,
+            n if n >= MA_THEM_DAU => Cot::Them(n),
             _ => Cot::Ten,
+        }
+    }
+    /// The UI's column number.
+    /// Số thứ tự cột của giao diện.
+    pub fn so(self) -> i32 {
+        match self {
+            Cot::Ten => 0,
+            Cot::NgaySua => 1,
+            Cot::Loai => 2,
+            Cot::KichThuoc => 3,
+            Cot::NgayTao => 4,
+            Cot::ThuocTinh => 5,
+            Cot::Them(n) => n,
         }
     }
 }
@@ -125,6 +146,17 @@ pub fn so_sanh(a: &MucTep, b: &MucTep, sx: SapXep) -> Ordering {
         Cot::KichThuoc => a.kich_thuoc.cmp(&b.kich_thuoc),
         Cot::NgayTao => a.ngay_tao.cmp(&b.ngay_tao),
         Cot::ThuocTinh => a.chu_thuoc_tinh().cmp(&b.chu_thuoc_tinh()),
+        // Entries without a value come last in both directions.
+        // Mục không có giá trị đứng cuối ở cả hai chiều.
+        Cot::Them(ma) => {
+            let khoa = |m| MucTep::gia_tri_them(m, ma).and_then(|g| g.khoa.as_ref());
+            match (khoa(a), khoa(b)) {
+                (Some(x), Some(y)) => x.so_voi(y),
+                (Some(_), None) => return Ordering::Less,
+                (None, Some(_)) => return Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        }
     };
     let thu_tu = chinh.then_with(|| so_ten(a, b));
     if sx.giam {
@@ -196,6 +228,20 @@ mod kiem_thu {
         ds[1].ngay_tao = Some(10);
         sap_xep(&mut ds, SapXep { cot: Cot::tu_so(4), giam: false });
         assert_eq!(ten(&ds), ["b", "a"]);
+    }
+
+    #[test]
+    fn theo_thuoc_tinh_windows_khong_co_dung_cuoi() {
+        use crate::muc::{GiaTriThem, KhoaThem};
+        let mut ds = vec![tep("a", 1, 1), tep("b", 1, 1), tep("c", 1, 1), thu_muc("t")];
+        ds[0].dat_gia_tri_them(vec![(9, GiaTriThem { khoa: Some(KhoaThem::So(20.0)), chu: "20".into() })]);
+        ds[1].dat_gia_tri_them(vec![(9, GiaTriThem::default())]);
+        ds[2].dat_gia_tri_them(vec![(9, GiaTriThem { khoa: Some(KhoaThem::So(3.0)), chu: "3".into() })]);
+        sap_xep(&mut ds, SapXep { cot: Cot::tu_so(9), giam: false });
+        assert_eq!(ten(&ds), ["t", "c", "a", "b"]);
+        sap_xep(&mut ds, SapXep { cot: Cot::tu_so(9), giam: true });
+        assert_eq!(ten(&ds), ["t", "a", "c", "b"]);
+        assert_eq!((0..=12).map(|n| Cot::tu_so(n).so()).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5, 0, 7, 8, 9, 10, 11, 12]);
     }
 
     #[test]

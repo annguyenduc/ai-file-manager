@@ -28,6 +28,10 @@ agent_lon = { path = "../agent_lon" }
 # Tuỳ chọn "Mở thư mục bằng Quản lý tệp" (registry HKCU), dùng chung với bộ cài.
 tich_hop = { path = "../tich_hop" }
 png = "0.18"
+# Markdown of Quick look, split into blocks (src/md_khoi.rs). Same version and features Slint
+# already builds (no new crate). / Markdown của Xem nhanh, tách thành khối (src/md_khoi.rs). Cùng
+# bản và tính năng Slint đã dựng sẵn (không thêm crate mới).
+pulldown-cmark = { version = "0.13", default-features = false }
 # Bảng chọn chuột phải của Windows (IContextMenu, src/menu_phai.rs). Cùng bản và
 # tính năng đã có trong workspace qua `quy_tac`, `xem_truoc` (không thêm crate mới).
 windows = { version = "0.61", features = [

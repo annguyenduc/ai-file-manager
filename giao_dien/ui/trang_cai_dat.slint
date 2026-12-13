@@ -21,6 +21,15 @@ import { ONhap } from "o_nhap.slint";
 import { GD } from "trang_thai.slint";
 import { AG, CliGD, MoHinhGD, HanMucGD } from "agent_tt.slint";
 import { DH } from "dieu_huong_tt.slint";
+import { GoiY } from "goi_y.slint";
+
+// Width of a settings card, told by the page (a card cannot ask its own width to decide its
+// layout: its width comes from that layout).
+// Bề rộng của một thẻ cài đặt, do trang báo (thẻ không tự hỏi bề rộng của mình để chọn cách xếp
+// được: bề rộng đó lại do chính cách xếp quyết định).
+global KhoThe {
+    in-out property <length> rong: 640px;
+}
 
 // Windows 11 toggle switch, with its On / Off state written on the left.
 // Công tắc kiểu Windows 11, trạng thái Bật / Tắt ghi bên trái.
@@ -112,6 +121,11 @@ component ChuThe inherits HorizontalLayout {
     // Viên báo sau tên: 0 không có, 1 tốt, 2 cần để ý, 3 trung tính.
     in property <int> kieu_bao;
     in property <string> chu_bao;
+    // The note holds a path: long runs without spaces are broken at any character, not left to
+    // run out of the card.
+    // Dòng chú có đường dẫn: đoạn dài không có khoảng trắng được ngắt ở bất kỳ ký tự nào, không
+    // để chạy ra ngoài thẻ.
+    in property <bool> co_duong_dan;
     spacing: Token.k3;
     if root.ky_hieu != "": VerticalLayout {
         alignment: center;
@@ -154,13 +168,17 @@ component ChuThe inherits HorizontalLayout {
             text: root.chu_thich;
             font-size: Token.co_nhan;
             color: Token.chu_3;
-            wrap: word-wrap;
+            wrap: root.co_duong_dan ? char-wrap : word-wrap;
         }
     }
 }
 
-// One setting as a card, its control on the right (switch, button, short choice).
-// Một cài đặt dạng thẻ, điều khiển ở bên phải (công tắc, nút, lựa chọn ngắn).
+// One setting as a card, its control on the right (switch, button, short choice). In a narrow
+// card a wide control would squeeze the text into a column of single words, or push the card out
+// of the page: the control then goes under the text (`doc`).
+// Một cài đặt dạng thẻ, điều khiển ở bên phải (công tắc, nút, lựa chọn ngắn). Ở thẻ hẹp, điều
+// khiển rộng sẽ ép phần chữ thành cột mỗi dòng một từ, hoặc đẩy thẻ ra ngoài trang: khi đó điều
+// khiển xuống dưới phần chữ (`doc`).
 component The inherits Rectangle {
     in property <string> ten;
     in property <string> chu_thich;
@@ -177,71 +195,51 @@ component The inherits Rectangle {
     border-color: Token.vien;
     accessible-role: groupbox;
     accessible-label: root.ten;
-    HorizontalLayout {
-        padding-left: Token.k3;
-        padding-right: Token.k4;
-        padding-top: Token.k3;
-        padding-bottom: Token.k3;
-        spacing: Token.k6;
-        min-height: Token.cao_nut + Token.k6;
-        ChuThe {
-            horizontal-stretch: 1;
-            ten: root.ten;
-            chu_thich: root.chu_thich;
-            ky_hieu: root.ky_hieu;
-            nhom: root.nhom;
-            kieu_bao: root.kieu_bao;
-            chu_bao: root.chu_bao;
-            mo: root.mo;
-        }
-
-        HorizontalLayout {
-            horizontal-stretch: 0;
-            alignment: end;
-            VerticalLayout {
-                alignment: center;
-                @children
-            }
-        }
-    }
-}
-
-// One setting as a card, its choices on a row under the text (long or many choices).
-// Một cài đặt dạng thẻ, các lựa chọn nằm thành hàng dưới phần chữ (lựa chọn dài hoặc nhiều).
-component TheDoc inherits Rectangle {
-    in property <string> ten;
-    in property <string> chu_thich;
-    in property <string> ky_hieu;
-    // Settings group the card belongs to: gives the icon chip its hue.
-    // Nhóm Cài đặt của thẻ: cho ô biểu tượng sắc của nhóm.
-    in property <int> nhom: -1;
-    in property <bool> mo;
-    in property <int> kieu_bao;
-    in property <string> chu_bao;
-    border-radius: Token.bo_the;
-    background: Token.mat;
-    border-width: Token.net;
-    border-color: Token.vien;
-    accessible-role: groupbox;
-    accessible-label: root.ten;
+    // Room inside the card, and whether the control takes more than its share of it.
+    // Chỗ bên trong thẻ, và điều khiển có chiếm quá phần của nó không.
+    property <length> rong_trong: KhoThe.rong - Token.k3 - Token.k4;
+    // Under the text too when what would be left beside the control is too narrow to read.
+    // Cũng xuống dưới phần chữ khi phần còn lại bên cạnh điều khiển quá hẹp để đọc.
+    property <bool> doc: dk.preferred-width > root.rong_trong * 0.45 || root.rong_trong - dk.preferred-width - Token.k6 < Token.rong_chu_the_min;
     VerticalLayout {
         padding-left: Token.k3;
         padding-right: Token.k4;
         padding-top: Token.k3;
         padding-bottom: Token.k3;
         spacing: Token.k3;
-        ChuThe {
-            ten: root.ten;
-            chu_thich: root.chu_thich;
-            ky_hieu: root.ky_hieu;
-            nhom: root.nhom;
-            kieu_bao: root.kieu_bao;
-            chu_bao: root.chu_bao;
-            mo: root.mo;
+        HorizontalLayout {
+            spacing: Token.k6;
+            min-height: Token.cao_nut + Token.k6 - 2 * Token.k3;
+            ChuThe {
+                horizontal-stretch: 1;
+                ten: root.ten;
+                chu_thich: root.chu_thich;
+                ky_hieu: root.ky_hieu;
+                nhom: root.nhom;
+                kieu_bao: root.kieu_bao;
+                chu_bao: root.chu_bao;
+                mo: root.mo;
+            }
+
+            // The control is drawn over one of these two placeholders, which keep its room.
+            // Điều khiển được vẽ đè lên một trong hai ô giữ chỗ này.
+            if !root.doc: Rectangle {
+                horizontal-stretch: 0;
+                width: dk.preferred-width;
+            }
         }
 
-        HorizontalLayout {
-            alignment: start;
+        if root.doc: Rectangle {
+            height: dk.preferred-height;
+        }
+    }
+
+    Rectangle {
+        x: root.doc ? Token.k3 : root.width - Token.k4 - self.width;
+        y: root.doc ? root.height - Token.k3 - self.height : (root.height - self.height) / 2;
+        width: min(dk.preferred-width, root.width - Token.k3 - Token.k4);
+        height: dk.preferred-height;
+        dk := HorizontalLayout {
             @children
         }
     }
@@ -411,6 +409,7 @@ component TheCli inherits Rectangle {
             ten: root.so == 0 ? "Claude Code" : "Antigravity CLI";
             ky_hieu: KyHieu.dong_lenh;
             nhom: root.nhom;
+            co_duong_dan: true;
             chu_thich: root.c.trang_thai + "\n" + root.c.chi_tiet + (root.c.tai_khoan == "" ? "" : "\n" + @tr("Account: {}", root.c.tai_khoan));
             kieu_bao: root.c.cho || root.c.dang_hoi || root.c.dang_chay ? 3 : !root.c.co || root.c.dang_nhap == 2 ? 2 : 1;
             chu_bao: root.c.dang_chay ? @tr("Running…") : root.c.cho || root.c.dang_hoi ? @tr("Checking…") : !root.c.co ? @tr("Not installed") : root.c.dang_nhap == 2 ? @tr("Not signed in") : root.c.dang_nhap == 1 ? @tr("Signed in") : @tr("Installed");
@@ -722,6 +721,9 @@ component NutNhom inherits Rectangle {
     in property <string> ky_hieu;
     in property <int> so;
     in property <bool> chon;
+    // Narrow page: only the icon chip, the name goes to the tooltip.
+    // Trang hẹp: chỉ còn ô biểu tượng, tên chuyển sang lời nhắc.
+    in property <bool> gon;
     callback bam();
     height: Token.cao_chip + Token.k2;
     border-radius: self.height / 2;
@@ -736,7 +738,7 @@ component NutNhom inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: Token.k1;
-        padding-right: Token.k3;
+        padding-right: root.gon ? Token.k1 : Token.k3;
         spacing: Token.k2 + Token.khe;
         VerticalLayout {
             alignment: center;
@@ -747,7 +749,7 @@ component NutNhom inherits Rectangle {
             }
         }
 
-        Text {
+        if !root.gon: Text {
             horizontal-stretch: 1;
             text: root.ten;
             font-size: Token.co_nut;
@@ -761,6 +763,13 @@ component NutNhom inherits Rectangle {
     vung := TouchArea {
         clicked => {
             root.bam();
+        }
+        changed has-hover => {
+            if (self.has-hover && root.gon) {
+                GoiY.bat(root.ten, root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height);
+            } else {
+                GoiY.tat(root.ten);
+            }
         }
     }
 }
@@ -800,6 +809,9 @@ export component TrangCaiDat inherits Rectangle {
     // Nhóm đang chọn, chữ tìm.
     property <int> nhom: GD.nhom_cai_dat;
     property <string> tim: GD.tim_cai_dat;
+    // The page is too narrow for the group column and readable cards side by side.
+    // Trang quá hẹp để cột nhóm và các thẻ đọc được cùng nằm cạnh nhau.
+    property <bool> gon: root.width < Token.rong_cot_cai_dat + Token.rong_noi_dung_cai_dat_min;
     property <[{ten: string, ky_hieu: string}]> cac_nhom: [
         { ten: @tr("General"), ky_hieu: KyHieu.cai_dat },
         { ten: @tr("Appearance"), ky_hieu: KyHieu.sang },
@@ -857,75 +869,111 @@ export component TrangCaiDat inherits Rectangle {
         // Group column with the search box.
         // Cột nhóm kèm ô tìm.
         VerticalLayout {
-            width: Token.rong_cot_cai_dat;
-            padding: Token.k4;
+            // On a narrow page (small window, large text) the column folds to the icon chips, so
+            // the settings keep a readable width; the title and the search box come back when
+            // there is room.
+            // Ở trang hẹp (cửa sổ nhỏ, chữ lớn) cột thu về các ô biểu tượng, để phần cài đặt giữ
+            // được bề rộng đọc được; tiêu đề và ô tìm trở lại khi đủ chỗ.
+            width: root.gon ? Token.cao_chip + 2 * Token.k1 + 2 * Token.k2 : Token.rong_cot_cai_dat;
+            padding: root.gon ? Token.k2 : Token.k4;
             padding-top: Token.k5;
             spacing: Token.k1;
-            Text {
-                text: @tr("Settings");
-                font-family: Token.phong_tieu_de;
-                font-size: Token.co_lon;
-                font-weight: Token.dam;
-                color: Token.chu;
-            }
+            if !root.gon: VerticalLayout {
+                vertical-stretch: 0;
+                alignment: start;
+                spacing: Token.k1;
+                Text {
+                    text: @tr("Settings");
+                    font-family: Token.phong_tieu_de;
+                    font-size: Token.co_lon;
+                    font-weight: Token.dam;
+                    color: Token.chu;
+                }
 
-            Rectangle {
-                height: Token.k3;
-            }
+                Rectangle {
+                    height: Token.k3;
+                }
 
-            Rectangle {
-                height: Token.cao_o;
-                border-radius: self.height / 2;
-                background: Token.mat;
-                border-width: o_tim.dang_go ? Token.vien_chon : Token.net;
-                border-color: o_tim.dang_go ? Token.nhan : Token.vien;
-                HorizontalLayout {
-                    padding-left: Token.k3;
-                    padding-right: Token.k1;
-                    padding-top: Token.k1;
-                    padding-bottom: Token.k1;
-                    spacing: Token.k2;
-                    BieuTuong {
-                        ky_hieu: KyHieu.tim;
-                        font-size: Token.co_bt_nho;
-                        color: Token.chu_3;
+                Rectangle {
+                    height: Token.cao_o;
+                    border-radius: self.height / 2;
+                    background: Token.mat;
+                    border-width: o_tim.dang_go ? Token.vien_chon : Token.net;
+                    border-color: o_tim.dang_go ? Token.nhan : Token.vien;
+                    HorizontalLayout {
+                        padding-left: Token.k3;
+                        padding-right: Token.k1;
+                        padding-top: Token.k1;
+                        padding-bottom: Token.k1;
+                        spacing: Token.k2;
+                        BieuTuong {
+                            ky_hieu: KyHieu.tim;
+                            font-size: Token.co_bt_nho;
+                            color: Token.chu_3;
+                        }
+
+                        o_tim := ONhap {
+                            horizontal-stretch: 1;
+                            goi_y: @tr("Find a setting");
+                            chu <=> GD.tim_cai_dat;
+                        }
+
+                        if root.tim != "": NutBieuTuong {
+                            width: Token.cao_o - Token.k2;
+                            height: Token.cao_o - Token.k2;
+                            ky_hieu: KyHieu.huy;
+                            co: Token.co_bt_nho;
+                            goi_y: @tr("Clear");
+                            bam => {
+                                GD.tim_cai_dat = "";
+                            }
+                        }
                     }
+                }
 
-                    o_tim := ONhap {
-                        horizontal-stretch: 1;
-                        goi_y: @tr("Find a setting");
-                        chu <=> GD.tim_cai_dat;
-                    }
+                Rectangle {
+                    height: Token.k3;
+                }
 
-                    if root.tim != "": NutBieuTuong {
-                        width: Token.cao_o - Token.k2;
-                        height: Token.cao_o - Token.k2;
-                        ky_hieu: KyHieu.huy;
-                        co: Token.co_bt_nho;
-                        goi_y: @tr("Clear");
+            }
+            // The groups scroll when the window is too short for all of them (small window, large
+            // text, a large interface scale), instead of running over the status bar.
+            // Các nhóm cuộn được khi cửa sổ quá thấp so với cả danh sách (cửa sổ nhỏ, chữ lớn, tỷ
+            // lệ giao diện lớn), thay vì tràn xuống thanh trạng thái.
+            cuon_nhom := Flickable {
+                // As tall as the list when there is room (the empty block below takes the rest),
+                // shorter and scrolling when there is not.
+                // Cao bằng danh sách khi đủ chỗ (ô trống bên dưới nhận phần còn lại), thấp hơn và
+                // cuộn khi không đủ.
+                vertical-stretch: 0;
+                min-height: Token.cao_chip + Token.k2;
+                preferred-height: ds_nhom.preferred-height;
+                content-height: ds_nhom.preferred-height;
+                ds_nhom := VerticalLayout {
+                    // Pinned to the top (an element without a position is centred in its parent).
+                    // Ghim lên đầu (phần tử không đặt vị trí thì được canh giữa trong phần tử cha).
+                    y: 0px;
+                    height: self.preferred-height;
+                    width: cuon_nhom.width;
+                    spacing: Token.k1;
+                    for g[i] in root.cac_nhom: NutNhom {
+                        ten: g.ten;
+                        ky_hieu: g.ky_hieu;
+                        so: i;
+                        gon: root.gon;
+                        chon: root.tim == "" && i == root.nhom;
                         bam => {
+                            GD.nhom_cai_dat = i;
                             GD.tim_cai_dat = "";
+                            khung.content-y = 0;
                         }
                     }
                 }
             }
 
             Rectangle {
-                height: Token.k3;
+                vertical-stretch: 1;
             }
-
-            for g[i] in root.cac_nhom: NutNhom {
-                ten: g.ten;
-                ky_hieu: g.ky_hieu;
-                so: i;
-                chon: root.tim == "" && i == root.nhom;
-                bam => {
-                    GD.nhom_cai_dat = i;
-                    GD.tim_cai_dat = "";
-                    khung.content-y = 0;
-                }
-            }
-            Rectangle { }
         }
 
         // Settings of the selected group (or the search results).
@@ -933,12 +981,21 @@ export component TrangCaiDat inherits Rectangle {
         khung := Flickable {
             horizontal-stretch: 1;
             content-height: noi_dung.preferred-height;
+            // Tells the cards how wide they are (see KhoThe).
+            // Báo cho các thẻ biết chúng rộng bao nhiêu (xem KhoThe).
+            property <length> rong_the: self.width - noi_dung.padding-left - noi_dung.padding-right;
+            changed rong_the => {
+                KhoThe.rong = self.rong_the;
+            }
+            init => {
+                KhoThe.rong = self.rong_the;
+            }
             noi_dung := VerticalLayout {
                 width: khung.width;
                 padding-left: Token.k6;
                 padding-top: Token.k5;
                 padding-bottom: Token.k8;
-                padding-right: max(Token.k6, root.width - Token.rong_cot_cai_dat - Token.rong_noi_dung_cai_dat - Token.k6);
+                padding-right: root.gon ? Token.k4 : Token.k6;
                 spacing: Token.k1;
                 // Page header: a band in the group's soft hue, with the group's icon chip, its name and
                 // what it holds. (A flat tint: the software renderer bands a fading gradient.)
@@ -1014,7 +1071,7 @@ export component TrangCaiDat inherits Rectangle {
                         }
                     }
                 }
-                if root.hien(0, @tr("When reopened")): TheDoc {
+                if root.hien(0, @tr("When reopened")): The {
                     nhom: 0;
                     ten: @tr("When reopened");
                     ky_hieu: KyHieu.khoi_phuc;
@@ -1027,7 +1084,7 @@ export component TrangCaiDat inherits Rectangle {
                         }
                     }
                 }
-                if root.hien(0, @tr("Open new folders in")): TheDoc {
+                if root.hien(0, @tr("Open new folders in")): The {
                     nhom: 0;
                     ten: @tr("Open new folders in");
                     ky_hieu: KyHieu.them;
@@ -1076,7 +1133,7 @@ export component TrangCaiDat inherits Rectangle {
                         }
                     }
                 }
-                if root.hien(1, @tr("Background material")): TheDoc {
+                if root.hien(1, @tr("Background material")): The {
                     nhom: 1;
                     ten: @tr("Background material");
                     ky_hieu: KyHieu.hinh;
@@ -1102,7 +1159,20 @@ export component TrangCaiDat inherits Rectangle {
                         }
                     }
                 }
-                if root.hien(1, @tr("Density")): TheDoc {
+                if root.hien(1, @tr("Interface scale")): The {
+                    nhom: 1;
+                    ten: @tr("Interface scale");
+                    ky_hieu: KyHieu.phong_dai;
+                    chu_thich: @tr("Size of text, icons and controls in this app. Follow Windows uses the display scale set in Windows Settings (now {}%).", GD.ti_le_windows);
+                    Chon {
+                        muc: [@tr("Follow Windows"), "100%", "125%", "150%", "175%", "200%", "250%"];
+                        chon: GD.ti_le_chon;
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("ti_le", i);
+                        }
+                    }
+                }
+                if root.hien(1, @tr("Density")): The {
                     nhom: 1;
                     ten: @tr("Density");
                     ky_hieu: KyHieu.gon;
@@ -1135,36 +1205,20 @@ export component TrangCaiDat inherits Rectangle {
                 }
 
                 // ----- Files and folders / Tệp và thư mục -----
-                if root.hien(2, @tr("Default layout")): TheDoc {
+                if root.hien(2, @tr("Default layout")): The {
                     nhom: 2;
                     ten: @tr("Default layout");
                     ky_hieu: KyHieu.xem;
                     chu_thich: @tr("For folders without a view of their own. Changing the layout in a folder remembers it for that folder.");
-                    // Nine choices do not fit one row at the usual window width: two rows of one choice.
-                    // Chín lựa chọn không vừa một hàng ở bề rộng cửa sổ thường gặp: hai hàng của cùng một lựa chọn.
-                    hai_hang := VerticalLayout {
-                        property <int> dang_chon: root.vi_tri_kieu(GD.kieu_mac_dinh);
-                        spacing: Token.k2;
-                        HorizontalLayout {
-                            alignment: start;
-                            Chon {
-                                muc: [@tr("Details"), @tr("Compact"), @tr("List"), @tr("Small icons"), @tr("Medium icons")];
-                                chon: hai_hang.dang_chon < 5 ? hai_hang.dang_chon : -1;
-                                chon_moi(i) => {
-                                    GD.doi_cai_dat("kieu_xem", root.thu_tu_kieu[i]);
-                                }
-                            }
-                        }
-
-                        HorizontalLayout {
-                            alignment: start;
-                            Chon {
-                                muc: [@tr("Large icons"), @tr("Extra large icons"), @tr("Tiles"), @tr("Content")];
-                                chon: hai_hang.dang_chon >= 5 ? hai_hang.dang_chon - 5 : -1;
-                                chon_moi(i) => {
-                                    GD.doi_cai_dat("kieu_xem", root.thu_tu_kieu[i + 5]);
-                                }
-                            }
+                    // Nine choices: one row when the card is wide enough, else the control folds
+                    // into a pill that opens the list (see PhanDoan).
+                    // Chín lựa chọn: một hàng khi thẻ đủ rộng, không thì điều khiển gập thành viên
+                    // thuốc mở ra danh sách (xem PhanDoan).
+                    Chon {
+                        muc: [@tr("Details"), @tr("Compact"), @tr("List"), @tr("Small icons"), @tr("Medium icons"), @tr("Large icons"), @tr("Extra large icons"), @tr("Tiles"), @tr("Content")];
+                        chon: root.vi_tri_kieu(GD.kieu_mac_dinh);
+                        chon_moi(i) => {
+                            GD.doi_cai_dat("kieu_xem", root.thu_tu_kieu[i]);
                         }
                     }
                 }
@@ -1360,7 +1414,7 @@ export component TrangCaiDat inherits Rectangle {
                 }
 
                 // ----- Agent -----
-                if root.hien(6, @tr("Agent panel CLI")): TheDoc {
+                if root.hien(6, @tr("Agent panel CLI")): The {
                     nhom: 6;
                     ten: @tr("Agent panel CLI");
                     ky_hieu: KyHieu.agent;
@@ -1381,7 +1435,7 @@ export component TrangCaiDat inherits Rectangle {
                     nhom: 6;
                     so: 1;
                 }
-                if root.hien(6, @tr("Starting permission level")): TheDoc {
+                if root.hien(6, @tr("Starting permission level")): The {
                     nhom: 6;
                     ten: @tr("Starting permission level");
                     ky_hieu: KyHieu.chan;

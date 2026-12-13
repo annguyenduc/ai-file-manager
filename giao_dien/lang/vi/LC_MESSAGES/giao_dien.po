@@ -46,6 +46,15 @@ msgstr "Máy này chưa có backdrop của Windows 11 (cần Windows 11 22H2 tr�
 msgid "Solid color: every surface is fully opaque; nothing behind shows through."
 msgstr "Màu đặc: mọi mặt đục hẳn, không lộ nền phía sau."
 
+msgid "Interface scale"
+msgstr "Tỷ lệ giao diện"
+
+msgid "Size of text, icons and controls in this app. Follow Windows uses the display scale set in Windows Settings (now {}%)."
+msgstr "Cỡ của chữ, biểu tượng và các nút trong ứng dụng này. Theo Windows là dùng tỷ lệ màn hình đặt trong Cài đặt Windows (hiện {}%)."
+
+msgid "Follow Windows"
+msgstr "Theo Windows"
+
 msgid "Density"
 msgstr "Mật độ"
 
@@ -848,8 +857,14 @@ msgstr "Gỡ khỏi Truy cập nhanh"
 msgid "+ {} selected"
 msgstr "+ {} mục đã chọn"
 
-msgid "Tree"
-msgstr "Cây"
+msgid "Folder tree"
+msgstr "Cây thư mục"
+
+msgid "Pinned"
+msgstr "Đã ghim"
+
+msgid "Personal folders"
+msgstr "Thư mục cá nhân"
 
 msgid "General"
 msgstr "Chung"
@@ -1273,3 +1288,210 @@ msgstr "{} · đã xong"
 
 msgid "{} · running in the background"
 msgstr "{} · đang chạy ngầm"
+
+msgid "More…"
+msgstr "Thêm…"
+
+msgid "Choose details"
+msgstr "Chọn chi tiết"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Ticked details can be used to sort and group, and show as columns in Details view."
+msgstr "Chi tiết được đánh dấu dùng để sắp xếp, nhóm, và hiện thành cột ở kiểu Chi tiết."
+
+msgid "Find a detail"
+msgstr "Tìm chi tiết"
+
+msgid "No details match."
+msgstr "Không có chi tiết nào khớp."
+
+msgid "{} ticked"
+msgstr "Đã đánh dấu {}"
+
+msgid "Use the ticked details"
+msgstr "Dùng các chi tiết đã đánh dấu"
+
+msgid "Model: {}"
+msgstr "Mô hình: {}"
+
+msgid "Effort"
+msgstr "Suy luận"
+
+msgid "Effort: {}"
+msgstr "Suy luận: {}"
+
+msgid "The CLI didn't list its models (not signed in, or it couldn't be asked). Another name can be typed in Settings › Agent."
+msgstr "CLI chưa liệt kê mô hình (chưa đăng nhập, hoặc không hỏi được). Có thể gõ tên khác trong Cài đặt › Agent."
+
+msgid "More in Settings › Agent"
+msgstr "Thêm trong Cài đặt › Agent"
+
+msgid "Leave it to the CLI"
+msgstr "Để CLI tự quyết"
+
+msgid "{}% left"
+msgstr "còn {}%"
+
+msgid "Usage left: the CLI hasn't reported it yet"
+msgstr "Hạn mức: CLI chưa báo"
+
+msgid "Previous page (←)"
+msgstr "Trang trước (←)"
+
+msgid "Next page (→)"
+msgstr "Trang sau (→)"
+
+msgid "Raw"
+msgstr "Thô"
+
+msgid "Formatted"
+msgstr "Định dạng"
+
+msgid "Save"
+msgstr "Lưu"
+
+msgid "Discard changes"
+msgstr "Bỏ thay đổi"
+
+msgid "Open with its app"
+msgstr "Mở bằng ứng dụng của tệp"
+
+msgid "Close (Space, Esc)"
+msgstr "Đóng (phím cách, Esc)"
+
+msgid "{} has unsaved changes."
+msgstr "{} có thay đổi chưa lưu."
+
+msgid "Save and close"
+msgstr "Lưu rồi đóng"
+
+msgid "Close without saving"
+msgstr "Đóng, không lưu"
+
+msgid "Keep editing"
+msgstr "Sửa tiếp"
+
+msgid "Making the preview…"
+msgstr "Đang tạo hình xem trước…"
+
+msgid "Space / Esc close · ↑ ↓ other file · Ctrl+S save"
+msgstr "Cách / Esc đóng · ↑ ↓ tệp khác · Ctrl+S lưu"
+
+msgid "Space / Esc close · ← → page · ↑ ↓ other file"
+msgstr "Cách / Esc đóng · ← → lật trang · ↑ ↓ tệp khác"
+
+msgid "Keep waiting"
+msgstr "Chờ tiếp"
+
+msgid "Stop anyway"
+msgstr "Vẫn dừng"
+
+msgid "Queued:"
+msgstr "Chờ gửi:"
+
+msgid "Remove from the queue"
+msgstr "Bỏ khỏi hàng chờ"
+
+msgid "Stop the turn (Esc). Enter queues a prompt, Ctrl+Enter stops and sends it now"
+msgstr "Dừng lượt (Esc). Enter xếp câu vào hàng chờ, Ctrl+Enter dừng và gửi ngay"
+
+msgid "Frequent folders"
+msgstr "Thư mục hay dùng"
+
+msgid "No frequent folders yet. Pinned and personal folders are in Quick access on the left."
+msgstr "Chưa có thư mục hay dùng. Thư mục ghim và thư mục cá nhân nằm ở Truy cập nhanh bên trái."
+
+msgid "All"
+msgstr "Tất cả"
+
+msgid "Documents"
+msgstr "Tài liệu"
+
+msgid "Spreadsheets"
+msgstr "Bảng tính"
+
+msgid "Presentations"
+msgstr "Trình chiếu"
+
+msgid "Pictures"
+msgstr "Hình ảnh"
+
+msgid "Drawings"
+msgstr "Bản vẽ"
+
+msgid "No recent files of this type."
+msgstr "Chưa có tệp gần đây thuộc loại này."
+
+msgid "Side by side"
+msgstr "Song song"
+
+msgid "Edit"
+msgstr "Sửa"
+
+msgid "Edit with the formatted view beside it"
+msgstr "Sửa, có bản định dạng ngay bên cạnh"
+
+msgid "Edit the text"
+msgstr "Sửa chữ"
+
+msgid "Bold (Ctrl+B)"
+msgstr "Đậm (Ctrl+B)"
+
+msgid "Italic (Ctrl+I)"
+msgstr "Nghiêng (Ctrl+I)"
+
+msgid "Strikethrough"
+msgstr "Gạch ngang"
+
+msgid "Heading 1"
+msgstr "Tiêu đề 1"
+
+msgid "Heading 2"
+msgstr "Tiêu đề 2"
+
+msgid "Heading 3"
+msgstr "Tiêu đề 3"
+
+msgid "Bulleted list"
+msgstr "Danh sách dấu chấm"
+
+msgid "Numbered list"
+msgstr "Danh sách đánh số"
+
+msgid "Task list"
+msgstr "Danh sách việc"
+
+msgid "Quote"
+msgstr "Trích dẫn"
+
+msgid "Code"
+msgstr "Mã"
+
+msgid "Link (Ctrl+K)"
+msgstr "Liên kết (Ctrl+K)"
+
+msgid "Table"
+msgstr "Bảng"
+
+msgid "Insert a table"
+msgstr "Chèn bảng"
+
+msgid "Horizontal rule"
+msgstr "Vạch kẻ ngang"
+
+msgid "● Not saved · Ctrl+S to save"
+msgstr "● Chưa lưu · Ctrl+S để lưu"
+
+msgid "✓ Saved"
+msgstr "✓ Đã lưu"
+
+msgid "Editing · changes are saved with Ctrl+S"
+msgstr "Đang sửa · lưu bằng Ctrl+S"
+
+msgid "Editable · choose Edit or Raw"
+msgstr "Sửa được · chọn Sửa hoặc Thô"
+
+msgid "Esc close · ↑ ↓ other file"
+msgstr "Esc đóng · ↑ ↓ tệp khác"

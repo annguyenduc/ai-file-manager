@@ -1,4 +1,4 @@
-QUẢN LÝ TỆP 1.0.0 - BẢN DÙNG THỬ NỘI BỘ
+QUẢN LÝ TỆP 1.2.2 - BẢN DÙNG THỬ NỘI BỘ
 =======================================
 
 Bản này chỉ để dùng thử trong nội bộ, chưa phải bản phát hành. Không chuyển
@@ -9,7 +9,7 @@ cho người ngoài.
 ----------
 Có hai cách, chọn một:
 
-a) Trình cài đặt QuanLyTep-1.0.0-setup.exe (nên dùng)
+a) Trình cài đặt QuanLyTep-1.2.2-setup.exe (nên dùng)
 Nháy đúp tệp. Windows hỏi quyền quản trị (UAC) đúng một lần. Trình cài đặt đi
 từng trang, bấm Tiếp để sang trang sau:
   1. Chào mừng. Đóng Quản lý tệp nếu đang mở.
@@ -45,7 +45,7 @@ dụng > Quản lý tệp > Sửa đổi. Trình cài đặt mở trang Bảo tr
 Quản lý tệp đang mở thì bộ cài báo đóng ứng dụng trước (không tự đóng hộ).
 
 Cài không giao diện (từ cửa sổ lệnh quản trị):
-  QuanLyTep-1.0.0-setup.exe /S          (hoặc --im-lang)
+  QuanLyTep-1.2.2-setup.exe /S          (hoặc --im-lang)
 Thêm cờ khi cần:
   --thu-muc="E:\Ung dung\QuanLyTep"     nơi cài khác
   --khong-chi-muc / --chi-muc           bỏ / có chỉ mục nhanh
@@ -66,7 +66,7 @@ CẢNH BÁO SMARTSCREEN: tệp chưa ký số nên Windows có thể hiện "Win
 vệ PC của bạn". Bấm "Thông tin thêm" rồi "Vẫn chạy". Trình duyệt cũng có thể
 báo tệp tải về "không thường được tải". Chỉ chạy tệp nhận từ nguồn nội bộ.
 
-b) Bản zip QuanLyTep-1.0.0-win64.zip (không cài)
+b) Bản zip QuanLyTep-1.2.2-win64.zip (không cài)
 - Giải nén vào một thư mục riêng (ví dụ D:\QuanLyTep), rồi nháy đúp
   quanlytep.exe. Không ghi gì vào registry.
 - Bản zip không bật được mục 4 (mở thư mục bằng Quản lý tệp) và không có
@@ -203,7 +203,7 @@ a) Trang chủ và Máy này (ở đầu ngăn trái, và mũi tên đầu ô đ
   đã ghim và thư mục hay dùng) rồi khối "Gần đây" (tệp mở gần đây). Ghim /
   bỏ ghim bằng chuột phải, đồng bộ với File Explorer.
 - Máy này: khối "Ổ đĩa và thiết bị" (mỗi ổ kèm biểu tượng của Windows, thanh
-  dung lượng và dòng "x GB còn trống trong tổng số y GB") và, khi có, khối
+  dung lượng và dòng "Còn x GB trong y GB") và, khi có, khối
   "Vị trí mạng". Các thư mục quen nằm ở Trang chủ và ngăn trái, như Windows 11.
 - Mở ứng dụng ở đâu: Cài đặt > Cửa sổ > Mở ứng dụng tại: Trang chủ / Máy này.
 
@@ -268,7 +268,9 @@ h) Kiểu xem, Hiện, Nhóm theo
 - Nút Xem: Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô.
   Ctrl+Shift+1…8 như File Explorer; Ctrl + lăn chuột đổi cỡ.
 - Xem > Hiện: Ô đánh dấu, Đuôi tên tệp, Mục ẩn, Khung bên phải.
-- Sắp xếp > Nhóm theo: Không, Tên, Ngày sửa, Loại, Kích thước. Bấm tiêu đề
+- Sắp xếp > Thêm...: chọn trong mọi thuộc tính Windows (tác giả, album, kiểu
+  máy ảnh...) để sắp xếp, nhóm và làm cột ở kiểu Chi tiết.
+- Sắp xếp > Nhóm theo: Không, Tên, Ngày sửa, Loại, Kích thước, Ngày tạo. Bấm tiêu đề
   nhóm để thu gọn / mở.
 - Kiểu Chi tiết: chuột phải hàng tiêu đề để chọn cột, đổi thứ tự cột; kéo mép
   tiêu đề để đổi bề rộng; Ctrl + dấu cộng (bàn phím số) giãn vừa nội dung.
@@ -292,6 +294,12 @@ i) Tab và mở lại phiên
   mở nó trong tab nền; chuột giữa vào tab thì đóng tab.
 - Nút bánh răng ở góc phải thanh lệnh: bấm để mở trang Cài đặt trong một tab,
   bấm lần nữa khi đang xem trang đó để đóng tab và quay về tab trước.
+- Chữ và biểu tượng nhỏ quá hay to quá: Cài đặt > Giao diện > Tỷ lệ giao diện.
+  Theo Windows (mặc định) dùng tỷ lệ màn hình của Windows; hoặc ghim một mức
+  từ 100% tới 250% cho riêng ứng dụng này. Đổi là áp ngay. Khi chữ lớn hoặc
+  cửa sổ hẹp, giao diện tự xếp lại (hàng lựa chọn gập thành nút xổ xuống, ô
+  địa chỉ dồn các thư mục đầu vào "…") thay vì cắt chữ.
+- Tab Cài đặt luôn một ngăn, không chia đôi.
 - Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại.
   Đổi ở Cài đặt > Cửa sổ > Khi mở lại: Mở lại các tab lần trước / Trang chủ.
 
@@ -315,6 +323,7 @@ Delete         Xoá vào Thùng rác     Shift+Delete   Xoá vĩnh viễn (hỏi
                KHÔNG hoàn tác được)
 Ctrl+Z / Ctrl+Y   Hoàn tác / Làm lại
 Ctrl+A         Chọn hết; Ctrl+bấm, Shift+bấm chọn thêm / chọn một đoạn
+Kéo chuột      Từ chỗ trống (hoặc phần trống của hàng): quét chọn nhiều mục
 Ctrl+Shift+C   Sao chép đường dẫn    Alt+Enter   Thuộc tính
 Alt+Trái / Phải / Lên   Lùi / Tới / Lên thư mục cha;  Backspace   Lùi
 Nháy đúp vào chỗ trống trong danh sách   Lùi

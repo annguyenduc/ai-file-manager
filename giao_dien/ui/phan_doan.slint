@@ -1,9 +1,15 @@
 // Screen Master–style segmented control: surface 2 background, padding 3, the selected item has a surface
 // background with a soft shadow, other items use secondary text.
+// When the frame is too narrow for every item's text, the control folds into one pill that shows
+// the current choice and opens the list of choices, so no text is ever cut or drawn outside.
 // Phân đoạn kiểu Screen Master: nền mặt 2, đệm 3, mục đang chọn nền mặt có
 // bóng nhẹ, mục khác chữ phụ.
+// Khi khung quá hẹp so với chữ của mọi mục, điều khiển gập lại thành một viên thuốc hiện lựa chọn
+// đang dùng và mở ra danh sách lựa chọn, nên không chữ nào bị cắt hay vẽ ra ngoài.
 
 import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { GD } from "trang_thai.slint";
 
 export component PhanDoan inherits Rectangle {
     in property <[string]> muc;
@@ -14,17 +20,31 @@ export component PhanDoan inherits Rectangle {
     // Divides the width equally among the items (when the segmented control is stretched).
     // Chia đều bề rộng cho các mục (khi phân đoạn được kéo giãn).
     in property <bool> deu: false;
+    // Item text size and side padding: smaller in a narrow place (the navigation pane), so the
+    // items still fit instead of folding.
+    // Cỡ chữ và lề hai bên của mục: nhỏ hơn ở chỗ hẹp (ngăn điều hướng), để các mục vẫn vừa thay vì gập.
+    in property <length> co_chu: Token.co_nut;
+    in property <length> le_muc: Token.k3;
     callback doi(int);
+    // Folded: the frame is narrower than the items need.
+    // Đang gập: khung hẹp hơn bề rộng các mục cần.
+    out property <bool> gap: self.width < hang.preferred-width - 0.5px;
+    property <length> cao_bang: root.muc.length * Token.cao_nut + 2 * Token.k1;
     height: cao;
+    preferred-width: hang.preferred-width;
+    min-width: min(hang.preferred-width, Token.rong_phan_doan_gap);
     border-radius: self.height / 2;
     background: Token.mat_2;
     accessible-role: tab-list;
-    HorizontalLayout {
+    hang := HorizontalLayout {
         padding: Token.dem_phan_doan;
         spacing: 0;
         for ten[i] in root.muc: Rectangle {
             horizontal-stretch: root.deu ? 1 : 0;
-            min-width: chu_muc.preferred-width + 2 * Token.k3;
+            // An item never shrinks below its text: the whole control folds instead.
+            // Một mục không bao giờ co hẹp hơn chữ của nó: cả điều khiển gập lại thay vào đó.
+            min-width: chu_muc.preferred-width + 2 * root.le_muc;
+            visible: !root.gap;
             border-radius: self.height / 2;
             background: i == root.chon ? Token.mat : vung.has-hover ? Token.ro : Token.trong;
             border-width: i == root.chon ? Token.vien_dang_bat : 0px;
@@ -37,7 +57,7 @@ export component PhanDoan inherits Rectangle {
             accessible-checked: i == root.chon;
             chu_muc := Text {
                 text: ten;
-                font-size: Token.co_nut;
+                font-size: root.co_chu;
                 font-weight: i == root.chon ? Token.dam : Token.thuong;
                 color: i == root.chon || vung.has-hover ? Token.chu : Token.chu_2;
                 vertical-alignment: center;
@@ -47,6 +67,105 @@ export component PhanDoan inherits Rectangle {
             vung := TouchArea {
                 clicked => {
                     root.doi(i);
+                }
+            }
+        }
+    }
+
+    // Folded face: the current choice and a chevron; a click opens the list.
+    // Mặt khi gập: lựa chọn đang dùng và mũi tên; bấm thì mở danh sách.
+    if root.gap: Rectangle {
+        x: Token.dem_phan_doan;
+        y: Token.dem_phan_doan;
+        width: root.width - 2 * Token.dem_phan_doan;
+        height: root.height - 2 * Token.dem_phan_doan;
+        border-radius: self.height / 2;
+        background: vung_gap.pressed ? Token.nhan_xuong : vung_gap.has-hover ? Token.ro : Token.mat;
+        border-width: Token.vien_dang_bat;
+        border-color: Token.nhan;
+        accessible-role: combobox;
+        accessible-label: root.chon >= 0 && root.chon < root.muc.length ? root.muc[root.chon] : "";
+        accessible-action-default => {
+            bang.show();
+        }
+        HorizontalLayout {
+            padding-left: Token.k3;
+            padding-right: Token.k2;
+            spacing: Token.k1;
+            Text {
+                horizontal-stretch: 1;
+                text: root.chon >= 0 && root.chon < root.muc.length ? root.muc[root.chon] : "";
+                font-size: Token.co_nut;
+                font-weight: Token.dam;
+                color: Token.chu;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            BieuTuong {
+                ky_hieu: KyHieu.xuong_nho;
+                font-size: Token.co_bt_nho;
+                color: Token.chu_2;
+            }
+        }
+
+        vung_gap := TouchArea {
+            clicked => {
+                bang.show();
+            }
+        }
+    }
+
+    // The list of choices of the folded control: below it, or above when the window ends too soon.
+    // Danh sách lựa chọn của điều khiển đang gập: nằm dưới, hoặc nằm trên khi cửa sổ hết chỗ.
+    bang := PopupWindow {
+        x: 0;
+        y: root.absolute-position.y + root.height + Token.khe + root.cao_bang > GD.cao_cua_so ? -root.cao_bang - Token.khe : root.height + Token.khe;
+        width: max(root.width, ds.preferred-width);
+        height: root.cao_bang;
+        Rectangle {
+            border-radius: Token.bo_the;
+            background: Token.mat;
+            border-width: Token.net;
+            border-color: Token.vien;
+            drop-shadow-color: Token.bong;
+            drop-shadow-offset-y: Token.bong_y;
+            drop-shadow-blur: Token.bong_mo;
+            ds := VerticalLayout {
+                padding: Token.k1;
+                for ten[i] in root.muc: Rectangle {
+                    height: Token.cao_nut;
+                    border-radius: Token.bo_28;
+                    background: vung_muc.pressed ? Token.nhan_xuong : vung_muc.has-hover ? Token.ro : Token.trong;
+                    accessible-role: list-item;
+                    accessible-label: ten;
+                    accessible-item-selected: i == root.chon;
+                    HorizontalLayout {
+                        padding-left: Token.k3;
+                        padding-right: Token.k3;
+                        spacing: Token.k3;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: ten;
+                            font-size: Token.co_nut;
+                            font-weight: i == root.chon ? Token.dam : Token.thuong;
+                            color: Token.chu;
+                            vertical-alignment: center;
+                        }
+
+                        BieuTuong {
+                            ky_hieu: KyHieu.dau_chon;
+                            font-size: Token.co_bt_nho;
+                            color: Token.nhan;
+                            opacity: i == root.chon ? 1 : 0;
+                        }
+                    }
+
+                    vung_muc := TouchArea {
+                        clicked => {
+                            root.doi(i);
+                        }
+                    }
                 }
             }
         }

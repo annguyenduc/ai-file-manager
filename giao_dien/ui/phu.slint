@@ -6,7 +6,9 @@
 import { Token } from "token.slint";
 import { BieuTuong, KyHieu } from "bieu_tuong.slint";
 import { NutBieuTuong, NutNho, NutVien, VachNgang, VienBao } from "co_ban.slint";
+import { ONhap } from "o_nhap.slint";
 import { GD } from "trang_thai.slint";
+import { ListView } from "std-widgets.slint";
 
 // Three icon buttons stacked vertically between the two panes. Arrows point from the active
 // pane to the other pane.
@@ -62,6 +64,7 @@ export component ThanhTrangThai inherits HorizontalLayout {
         font-size: Token.co_nhan;
         color: Token.chu_3;
         vertical-alignment: center;
+        overflow: elide;
     }
     if GD.viec_dang_chay != "": VerticalLayout {
         alignment: center;
@@ -301,10 +304,15 @@ component MucBang inherits Rectangle {
     in property <string> chu;
     in property <string> phim;
     in property <bool> dang_dung;
+    // Row that opens a submenu (▸ arrow at the end); highlighted while that submenu is open.
+    // Hàng mở bảng con (mũi tên ▸ ở cuối); giữ nền sáng khi bảng con đang mở.
+    in property <bool> co_con;
+    in property <bool> dang_mo;
+    out property <bool> re: vung.has-hover;
     callback bam();
     height: Token.cao_nut;
     border-radius: Token.bo_28;
-    background: vung.pressed ? Token.nhan_xuong : vung.has-hover ? Token.ro : Token.trong;
+    background: vung.pressed ? Token.nhan_xuong : vung.has-hover || root.dang_mo ? Token.ro : Token.trong;
     accessible-role: button;
     accessible-label: chu;
     HorizontalLayout {
@@ -323,6 +331,7 @@ component MucBang inherits Rectangle {
             font-size: Token.co_nut;
             color: Token.chu;
             vertical-alignment: center;
+            overflow: elide;
         }
 
         if root.phim != "": Text {
@@ -331,10 +340,10 @@ component MucBang inherits Rectangle {
             color: Token.chu_3;
             vertical-alignment: center;
         }
-        if root.dang_dung: BieuTuong {
-            ky_hieu: KyHieu.dau_chon;
+        if root.dang_dung || root.co_con: BieuTuong {
+            ky_hieu: root.co_con ? KyHieu.phai_nho : KyHieu.dau_chon;
             font-size: Token.co_bt_nho;
-            color: Token.nhan;
+            color: root.co_con ? Token.chu_2 : Token.nhan;
         }
     }
 
@@ -364,7 +373,9 @@ component TamBang inherits Rectangle {
 // Bảng chọn của nút "Mới": thư mục mới hoặc tệp rỗng thông dụng, rồi các loại tệp Windows
 // đăng ký ở ShellNew (Word, Excel, Thư mục nén ZIP, Lối tắt...; src/moi_mau.rs).
 export component BangMoi inherits TamBang {
-    width: Token.rong_bang_chon * 1.4;
+    // As wide as the longest file type name (they come from Windows), within limits.
+    // Rộng bằng tên loại tệp dài nhất (tên do Windows đưa), trong giới hạn.
+    width: clamp(ds_moi.preferred-width, Token.rong_bang_chon * 1.4, Token.rong_bang_chon * 2.2);
     height: ds_moi.preferred-height;
     ds_moi := VerticalLayout {
         padding: Token.k1;
@@ -414,122 +425,288 @@ export component BangMoi inherits TamBang {
     }
 }
 
-// Menu of the "Sort" button: column and direction, group by; folders always come before files.
-// Bảng chọn của nút "Sắp xếp": cột và chiều, nhóm theo; thư mục luôn đứng trước tệp.
-export component BangSapXep inherits TamBang {
+// Menu of the "Sort" button, like File Explorer: the usual columns and the properties the user has
+// added, "More…" (every Windows property), the direction, then Group by ▸ in a submenu beside it.
+// Folders always come before files. Fills the window; cua_so.slint closes it on a click outside.
+// Bảng chọn của nút "Sắp xếp", như File Explorer: các cột thường dùng và thuộc tính người dùng đã
+// thêm, "Thêm…" (mọi thuộc tính Windows), chiều sắp xếp, rồi Nhóm theo ▸ ở bảng con bên cạnh. Thư
+// mục luôn đứng trước tệp. Trải hết cửa sổ; cua_so.slint đóng khi bấm ra ngoài.
+export component BangSapXep inherits Rectangle {
+    in property <length> x_nut;
+    in property <length> y_nut;
     // Criteria of the active pane.
     // Tiêu chí của ngăn đang hoạt động.
     in property <int> cot;
     in property <bool> giam;
-    width: Token.rong_bang_chon;
-    height: ds_sx.preferred-height;
-    ds_sx := VerticalLayout {
-        padding: Token.k1;
-        spacing: Token.khe;
-        MucBang {
-            ky_hieu: KyHieu.tai_lieu;
-            chu: @tr("Name");
-            dang_dung: root.cot == 0;
-            bam => {
-                GD.dat_sap_xep(0, root.giam);
+    pure function hinh_cot(ma: int) -> string {
+        ma == 0 ? KyHieu.tai_lieu : ma == 1 ? KyHieu.sap_xep : ma == 2 ? KyHieu.gon : ma == 3 ? KyHieu.o_dia : ma == 4 ? KyHieu.lich : KyHieu.chi_tiet
+    }
+    chinh := TamBang {
+        x: max(Token.k2, min(root.x_nut, root.width - self.width - Token.k2));
+        y: root.y_nut;
+        width: max(Token.rong_bang_chon, ds_sx.preferred-width);
+        height: min(ds_sx.preferred-height, root.height - self.y - Token.k2);
+        cuon := Flickable {
+            content-height: ds_sx.preferred-height;
+            ds_sx := VerticalLayout {
+                padding: Token.k1;
+                spacing: Token.khe;
+                for c in GD.cot_xep: MucBang {
+                    ky_hieu: root.hinh_cot(c.ma);
+                    chu: c.ten;
+                    dang_dung: c.bat;
+                    bam => {
+                        GD.dat_sap_xep(c.ma, root.giam);
+                    }
+                }
+
+                MucBang {
+                    ky_hieu: KyHieu.them;
+                    chu: @tr("More…");
+                    bam => {
+                        GD.mo_chon_chi_tiet(true);
+                    }
+                }
+
+                VachNgang { }
+
+                MucBang {
+                    ky_hieu: KyHieu.len_nho;
+                    chu: @tr("Ascending");
+                    dang_dung: !root.giam;
+                    bam => {
+                        GD.dat_sap_xep(root.cot, false);
+                    }
+                }
+
+                MucBang {
+                    ky_hieu: KyHieu.xuong_nho;
+                    chu: @tr("Descending");
+                    dang_dung: root.giam;
+                    bam => {
+                        GD.dat_sap_xep(root.cot, true);
+                    }
+                }
+
+                VachNgang { }
+
+                muc_con := MucBang {
+                    ky_hieu: KyHieu.nhom;
+                    chu: @tr("Group by");
+                    co_con: true;
+                    dang_mo: GD.hien_bang_con;
+                    changed re => {
+                        if (self.re) {
+                            GD.hien_bang_con = true;
+                        }
+                    }
+                    bam => {
+                        GD.hien_bang_con = true;
+                    }
+                }
+
+                Text {
+                    text: @tr("Folders always come before files.");
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                    horizontal-alignment: center;
+                    height: Token.cao_nho;
+                    vertical-alignment: center;
+                }
             }
         }
+    }
 
-        MucBang {
-            ky_hieu: KyHieu.sap_xep;
-            chu: @tr("ngay_sua" => "Date modified");
-            dang_dung: root.cot == 1;
-            bam => {
-                GD.dat_sap_xep(1, root.giam);
+    // Group by; group headers are clickable to collapse.
+    // Nhóm theo; tiêu đề nhóm bấm để thu gọn.
+    if GD.hien_bang_con: TamBang {
+        property <length> ben_phai: chinh.x + chinh.width - Token.k1;
+        x: self.ben_phai + self.width + Token.k2 <= root.width ? self.ben_phai : max(Token.k2, chinh.x - self.width + Token.k1);
+        y: max(Token.k2, min(chinh.y + muc_con.y + cuon.content-y - Token.k1, root.height - self.height - Token.k2));
+        width: max(Token.rong_bang_chon, ds_nhom.preferred-width);
+        height: min(ds_nhom.preferred-height, root.height - 2 * Token.k2);
+        Flickable {
+            content-height: ds_nhom.preferred-height;
+            ds_nhom := VerticalLayout {
+                padding: Token.k1;
+                spacing: Token.khe;
+                for n in GD.nhom_xep: MucBang {
+                    ky_hieu: n.ma == 0 ? KyHieu.huy : root.hinh_cot(n.ma <= 5 ? n.ma - 1 : n.ma);
+                    chu: n.ten;
+                    dang_dung: n.bat;
+                    bam => {
+                        GD.dong_bang();
+                        GD.dat_nhom(n.ma);
+                    }
+                }
+
+                MucBang {
+                    ky_hieu: KyHieu.them;
+                    chu: @tr("More…");
+                    bam => {
+                        GD.mo_chon_chi_tiet(true);
+                    }
+                }
             }
         }
+    }
+}
 
-        MucBang {
-            ky_hieu: KyHieu.gon;
-            chu: @tr("Type");
-            dang_dung: root.cot == 2;
-            bam => {
-                GD.dat_sap_xep(2, root.giam);
-            }
-        }
-
-        MucBang {
-            ky_hieu: KyHieu.o_dia;
-            chu: @tr("Size");
-            dang_dung: root.cot == 3;
-            bam => {
-                GD.dat_sap_xep(3, root.giam);
-            }
-        }
-
-        MucBang {
-            ky_hieu: KyHieu.lich;
-            chu: @tr("Date created");
-            dang_dung: root.cot == 4;
-            bam => {
-                GD.dat_sap_xep(4, root.giam);
-            }
-        }
-
-        VachNgang { }
-
-        MucBang {
-            ky_hieu: KyHieu.len_nho;
-            chu: @tr("Ascending");
-            dang_dung: !root.giam;
-            bam => {
-                GD.dat_sap_xep(root.cot, false);
-            }
-        }
-
-        MucBang {
-            ky_hieu: KyHieu.xuong_nho;
-            chu: @tr("Descending");
-            dang_dung: root.giam;
-            bam => {
-                GD.dat_sap_xep(root.cot, true);
-            }
-        }
-
-        VachNgang { }
-
-        // Group by, like File Explorer; group headers are clickable to collapse.
-        // Nhóm theo (Group by) như File Explorer; tiêu đề nhóm bấm để thu gọn.
-        HorizontalLayout {
-            padding-left: Token.k3;
-            spacing: Token.k2;
-            height: Token.cao_nho;
-            BieuTuong {
-                width: Token.co_bt;
-                ky_hieu: KyHieu.nhom;
-                font-size: Token.co_bt_nho;
-                color: Token.chu_3;
-            }
-
-            Text {
-                text: @tr("Group by");
-                font-size: Token.co_nhan;
-                color: Token.chu_3;
-                vertical-alignment: center;
-            }
-        }
-
-        for n[i] in [@tr("nhom" => "None"), @tr("Name"), @tr("ngay_sua" => "Date modified"), @tr("Type"), @tr("Size")]: MucBang {
-            ky_hieu: i == 0 ? KyHieu.huy : i == 1 ? KyHieu.tai_lieu : i == 2 ? KyHieu.sap_xep : i == 3 ? KyHieu.gon : KyHieu.o_dia;
-            chu: n;
-            dang_dung: GD.nhom_theo == i;
-            bam => {
-                GD.dat_nhom(i);
-            }
+// One row of "Choose details": check box and property name.
+// Một hàng của "Chọn chi tiết": ô đánh dấu và tên thuộc tính.
+component HangChiTiet inherits Rectangle {
+    in property <string> chu;
+    in property <bool> bat;
+    callback bam();
+    border-radius: Token.bo_28;
+    background: vung.has-hover ? Token.ro : Token.trong;
+    accessible-role: checkbox;
+    accessible-checked: root.bat;
+    accessible-label: root.chu;
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k3;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: root.bat ? KyHieu.o_da_chon : KyHieu.o_chon;
+            color: root.bat ? Token.nhan : Token.chu_3;
         }
 
         Text {
-            text: @tr("Folders always come before files.");
-            font-size: Token.co_nhan;
-            color: Token.chu_3;
-            horizontal-alignment: center;
-            height: Token.cao_nho;
+            horizontal-stretch: 1;
+            text: root.chu;
+            font-size: Token.co_than;
+            color: Token.chu;
             vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    vung := TouchArea {
+        clicked => {
+            root.bam();
+        }
+    }
+}
+
+// "Choose details", like File Explorer's dialog: every property Windows knows, with a filter box.
+// The ticked ones become Details columns and rows of the Sort and Group by menus.
+// "Chọn chi tiết", như hộp của File Explorer: mọi thuộc tính Windows biết, có ô lọc. Mục đã đánh dấu
+// thành cột ở kiểu Chi tiết và thành hàng trong bảng Sắp xếp, Nhóm theo.
+export component HopChonChiTiet inherits Rectangle {
+    background: Token.phu_nen;
+    TouchArea { }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(Token.rong_hop, parent.width - 2 * Token.k4);
+        height: min(Token.rong_hop * 1.4, parent.height - 2 * Token.k4);
+        border-radius: Token.bo_tam;
+        background: Token.mat;
+        drop-shadow-color: Token.bong;
+        drop-shadow-offset-y: Token.bong_y;
+        drop-shadow-blur: Token.bong_mo;
+        TouchArea { }
+        VerticalLayout {
+            padding: Token.k5;
+            spacing: Token.k3;
+            Text {
+                text: @tr("Choose details");
+                font-family: Token.phong_tieu_de;
+                font-size: Token.co_lon;
+                font-weight: Token.dam;
+                color: Token.chu;
+            }
+
+            Text {
+                text: @tr("Ticked details can be used to sort and group, and show as columns in Details view.");
+                font-size: Token.co_than;
+                color: Token.chu_2;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                height: Token.cao_nut;
+                vertical-stretch: 0;
+                border-radius: self.height / 2;
+                border-width: Token.net;
+                border-color: o_loc.dang_go ? Token.nhan : Token.vien;
+                HorizontalLayout {
+                    padding-left: Token.k3;
+                    padding-right: Token.k3;
+                    spacing: Token.k2;
+                    BieuTuong {
+                        width: Token.co_bt;
+                        ky_hieu: KyHieu.tim;
+                        color: Token.chu_3;
+                    }
+
+                    o_loc := ONhap {
+                        horizontal-stretch: 1;
+                        goi_y: @tr("Find a detail");
+                        init => {
+                            self.lay_tieu_diem();
+                        }
+                        sua(chu) => {
+                            ds.content-y = 0;
+                            GD.loc_chi_tiet(chu);
+                        }
+                        xong => {
+                            GD.xong_chi_tiet(true);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                ds := ListView {
+                    for c[i] in GD.ds_chi_tiet: HangChiTiet {
+                        height: Token.cao_hang;
+                        chu: c.ten;
+                        bat: c.bat;
+                        bam => {
+                            GD.doi_chi_tiet(i);
+                        }
+                    }
+                }
+
+                if GD.ds_chi_tiet.length == 0: Text {
+                    text: @tr("No details match.");
+                    font-size: Token.co_than;
+                    color: Token.chu_3;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Token.k2;
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("{} ticked", GD.so_chi_tiet_bat);
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                    vertical-alignment: center;
+                }
+
+                NutVien {
+                    chu: @tr("Cancel");
+                    kieu: 1;
+                    goi_y: @tr("Do nothing");
+                    bam => {
+                        GD.xong_chi_tiet(false);
+                    }
+                }
+
+                NutVien {
+                    chu: @tr("OK");
+                    kieu: 0;
+                    goi_y: @tr("Use the ticked details");
+                    bam => {
+                        GD.xong_chi_tiet(true);
+                    }
+                }
+            }
         }
     }
 }
@@ -563,6 +740,7 @@ export component HopXacNhan inherits Rectangle {
                 font-size: Token.co_lon;
                 font-weight: Token.dam;
                 color: Token.chu;
+                wrap: word-wrap;
             }
 
             Text {

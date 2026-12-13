@@ -731,6 +731,12 @@ pub fn dat_truy_van(bo: &BoDieuKhien, van_ban: &str) {
     bo.dong_bo();
 }
 
+/// F5 on whole-PC results: searches the same query again.
+/// F5 ở kết quả tìm cả máy: tìm lại đúng câu đó.
+pub fn tim_lai() {
+    chay_tim();
+}
+
 /// Searches the current query on a background thread; results return to the UI thread. Only one
 /// search runs at a time; queries typed meanwhile wait their turn (only the newest is searched).
 /// Tìm câu hiện tại ở luồng nền; kết quả về luồng giao diện. Mỗi lúc chỉ một
@@ -1005,6 +1011,15 @@ pub fn dong_trang_thai() -> Vec<SharedString> {
 
 /// "Preview" pane for the selected result.
 /// Khung "Xem trước" cho kết quả đang chọn.
+/// Path of the selected result when it is a file (quick look). / Đường dẫn kết quả đang chọn nếu là tệp (xem nhanh).
+pub fn duong_chon() -> Option<PathBuf> {
+    TT.with(|t| {
+        let t = t.borrow();
+        let kq = t.ket_qua.get(t.chon?)?;
+        (!kq.muc.la_thu_muc).then(|| kq.duong_dan.clone())
+    })
+}
+
 pub fn xem_truoc(hien: bool) -> Option<XemTruocGD> {
     TT.with(|t| {
         let t = t.borrow();

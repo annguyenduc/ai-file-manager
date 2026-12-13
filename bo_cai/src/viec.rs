@@ -189,7 +189,7 @@ pub fn cai(goi: Option<&Goi>, thu_muc: Option<&Path>, tc: &TuyChonCai, huy: Opti
     let bc = BoiCanh::cua_may(thu_muc)?;
     kiem_doi_cho(&bc, thu_muc)?;
     if !tc.chep_tep && bc.da_cai.is_none() {
-        return Err(tr("There's no installation to modify. Run the setup file QuanLyTep-1.0.0-setup.exe.", "Chưa có bản cài nào để sửa đổi. Chạy tệp cài QuanLyTep-1.0.0-setup.exe.").into());
+        return Err(tr("There's no installation to modify. Run the setup file QuanLyTep-1.2.2-setup.exe.", "Chưa có bản cài nào để sửa đổi. Chạy tệp cài QuanLyTep-1.2.2-setup.exe.").into());
     }
     if ung_dung_dang_mo(&bc) {
         return Err(tr(DANG_MO_EN, DANG_MO).into());
@@ -409,7 +409,7 @@ mod kiem_thu {
         ghi_muc_go(&dk, thu_muc, 20_000, &ThanhPhan::MAC_DINH).unwrap();
         let doc = |t: &str| dk.doc_chuoi(KHOA_GO, t).unwrap();
         assert_eq!(doc("DisplayName"), "Quản lý tệp");
-        assert_eq!(doc("DisplayVersion"), "1.0.0");
+        assert_eq!(doc("DisplayVersion"), "1.2.2");
         assert_eq!(doc("UninstallString"), r#""C:\Program Files\QuanLyTep\go_cai_dat.exe" --go"#);
         assert_eq!(doc("QuietUninstallString"), r#""C:\Program Files\QuanLyTep\go_cai_dat.exe" --go --im-lang"#);
         assert_eq!(doc("DisplayIcon"), r"C:\Program Files\QuanLyTep\quanlytep.exe,0");

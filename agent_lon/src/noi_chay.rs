@@ -278,6 +278,18 @@ pub struct CauHinh {
     pub mo_hinh: Option<String>,
     /// Mã phiên để nối tiếp (Claude: `--resume`; agy: `--conversation`).
     pub tiep_tuc: Option<String>,
+    /// Store of the Antigravity conversation being continued: `Some("antigravity")` is a
+    /// conversation of the Antigravity app/IDE, sent as the hidden global flag
+    /// `--app_data_dir=antigravity` (agy 1.5.27, not in `--help`); `None` is the CLI's own store.
+    /// Kho của hội thoại Antigravity đang nối tiếp: `Some("antigravity")` là hội thoại của app/IDE
+    /// Antigravity, gửi bằng cờ toàn cục ẩn `--app_data_dir=antigravity` (agy 1.5.27, không có
+    /// trong `--help`); `None` là kho riêng của CLI.
+    pub kho_agy: Option<String>,
+    /// Claude Code: continue a copy under a new id (`--fork-session`), because the conversation is
+    /// open elsewhere (VS Code, Antigravity IDE, a terminal) and two writers would split it.
+    /// Claude Code: nối tiếp một bản sao mang mã mới (`--fork-session`), vì hội thoại đang mở ở nơi
+    /// khác (VS Code, Antigravity IDE, terminal) và hai bên cùng ghi sẽ làm nó rẽ nhánh.
+    pub tach: bool,
     /// Files and folders the user attached that lie outside `thu_muc`: Claude Code may read
     /// exactly these (agy reads outside files anyway).
     /// Tệp, thư mục người dùng đính kèm nằm ngoài `thu_muc`: Claude Code được đọc đúng
@@ -298,6 +310,12 @@ pub struct CauHinh {
     /// Mức suy luận gửi bằng `--effort` (một trong [`NO_LUC`]); `None` là để CLI tự quyết.
     pub no_luc: Option<String>,
 }
+
+/// Stores of other Antigravity apps that agy may be pointed at with `--app_data_dir` (a name
+/// under `~/.gemini`): only the Antigravity app/IDE.
+/// Kho của ứng dụng Antigravity khác mà agy được chỉ vào bằng `--app_data_dir` (một tên dưới
+/// `~/.gemini`): chỉ app/IDE Antigravity.
+pub const KHO_AGY_NGOAI: [&str; 1] = ["antigravity"];
 
 /// Values both CLIs accept for `--effort` (read from `claude --help` 2.1.337 and `agy --help` 1.5.25).
 /// Các giá trị cả hai CLI nhận cho `--effort` (đọc từ `claude --help` 2.1.337 và `agy --help` 1.5.25).
@@ -320,7 +338,7 @@ pub fn doc_ban(s: &str) -> Option<Ban> {
 impl CauHinh {
     pub fn moi(noi: NoiChay, chuong_trinh: ChuongTrinh, thu_muc: PathBuf) -> CauHinh {
         let ban = if noi == NoiChay::ClaudeCode { chuong_trinh.phien_ban() } else { None };
-        CauHinh { noi, chuong_trinh, thu_muc, quyen: MucQuyen::ChiDoc, mo_hinh: None, tiep_tuc: None, tep_them: Vec::new(), nao: None, cho_ghi_nao: false, kem_nao: false, ban, no_luc: None }
+        CauHinh { noi, chuong_trinh, thu_muc, quyen: MucQuyen::ChiDoc, mo_hinh: None, tiep_tuc: None, kho_agy: None, tach: false, tep_them: Vec::new(), nao: None, cho_ghi_nao: false, kem_nao: false, ban, no_luc: None }
     }
 
     /// Cờ quyền của một nơi chạy ở một mức (không gồm cờ khác). Tách riêng để kiểm và để in
@@ -414,6 +432,11 @@ impl CauHinh {
                 }
             }
             NoiChay::Antigravity => {
+                // A global flag: it goes before every other flag.
+                // Cờ toàn cục: đứng trước mọi cờ khác.
+                if let Some(k) = self.kho_agy.as_deref().filter(|k| KHO_AGY_NGOAI.contains(k)) {
+                    them(&format!("--app_data_dir={k}"));
+                }
                 // agy: không kèm -p (agy hiểu chữ sau -p là lời nhắn); stream-json vào cần
                 // stream-json ra (help ghi rõ).
                 for s in ["--input-format", "stream-json", "--output-format", "stream-json"] {
@@ -438,16 +461,22 @@ impl CauHinh {
             them("--settings");
             them(&s);
         }
-        if let Some(m) = self.mo_hinh.as_deref().filter(|m| !m.trim().is_empty()) {
-            them("--model");
-            them(m.trim());
-        }
         // Only a known value goes on the command line; Claude Code older than the checked
         // build has no `--effort` and would refuse to start.
         // Chỉ giá trị đã biết mới lên dòng lệnh; Claude Code cũ hơn bản đã kiểm chưa có
         // `--effort` và sẽ không chịu chạy.
         let co_no_luc = self.noi == NoiChay::Antigravity || self.ban.is_none_or(|b| b >= BAN_CO_AUTO);
-        if let Some(n) = self.no_luc.as_deref().map(str::trim).filter(|n| co_no_luc && NO_LUC.contains(n)) {
+        let no_luc = self.no_luc.as_deref().map(str::trim).filter(|n| co_no_luc && NO_LUC.contains(n));
+        if let Some(m) = self.mo_hinh.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+            // agy refuses an id that carries its own level (`claude-opus-5-5-medium`) next to
+            // another `--effort`: with a level to send, the id loses its level.
+            // agy từ chối mã đã mang sẵn mức (`claude-opus-5-5-medium`) đi cùng một `--effort`
+            // khác: khi có mức để gửi, mã được bỏ phần mức.
+            let m = if self.noi == NoiChay::Antigravity && no_luc.is_some() { crate::thong_tin::tach_muc(m).0 } else { m };
+            them("--model");
+            them(m);
+        }
+        if let Some(n) = no_luc {
             them("--effort");
             them(n);
         }
@@ -457,6 +486,9 @@ impl CauHinh {
                 NoiChay::Antigravity => "--conversation",
             });
             them(id.trim());
+            if self.tach && self.noi == NoiChay::ClaudeCode {
+                them("--fork-session");
+            }
         }
         if self.noi == NoiChay::ClaudeCode {
             them("--append-system-prompt");
@@ -732,6 +764,10 @@ mod kiem_thu {
         assert!(!co(&a, "--tools") && !co(&a, "--strict-mcp-config") && co(&a, "--permission-prompt-tool"));
         assert_eq!(sau(&a, "--model").as_deref(), Some("opus"));
         assert_eq!(sau(&a, "--resume").as_deref(), Some("abc-123"));
+        assert!(!co(&a, "--fork-session"));
+        ch.tach = true;
+        assert!(co(&ch.doi_so(), "--fork-session"));
+        ch.tach = false;
         let v: serde_json::Value = serde_json::from_str(&sau(&a, "--settings").unwrap()).unwrap();
         assert_eq!(v["permissions"]["ask"][0], "Edit(//d/A b/.agents/**)");
         assert_eq!(v["permissions"]["ask"][2], "PowerShell(*.agents*)");
@@ -759,6 +795,15 @@ mod kiem_thu {
         let a = ch.doi_so();
         assert!(co(&a, "--dangerously-skip-permissions") && !co(&a, "--settings"));
         assert_eq!(sau(&a, "--conversation").as_deref(), Some("c0nv"));
+        assert!(!a.iter().any(|s| s.to_string_lossy().starts_with("--app_data_dir")));
+        // A conversation of the Antigravity app: the hidden global flag, first; unknown stores are dropped.
+        // Hội thoại của app Antigravity: cờ toàn cục ẩn, đứng đầu; kho lạ thì bỏ.
+        ch.kho_agy = Some("antigravity".into());
+        let a = ch.doi_so();
+        assert_eq!(a[ch.chuong_trinh.dau.len()], "--app_data_dir=antigravity");
+        ch.kho_agy = Some("../khac".into());
+        assert!(!ch.doi_so().iter().any(|s| s.to_string_lossy().starts_with("--app_data_dir")));
+        ch.kho_agy = None;
         ch.nao = Some(PathBuf::from(r"D:\A b\.agents"));
         let st = |ch: &CauHinh| -> serde_json::Value { serde_json::from_str(&sau(&ch.doi_so(), "--settings").unwrap()).unwrap() };
         assert_eq!(st(&ch)["permissions"]["deny"], serde_json::json!(["write_file(D:/A b/.agents)"]));
@@ -840,6 +885,24 @@ mod kiem_thu {
         assert_eq!(co(&cu), None);
         cu.ban = Some(BAN_CO_AUTO);
         assert_eq!(co(&cu).as_deref(), Some("max"));
+
+        // agy: an id with its level on the end loses it when another level is sent.
+        // agy: mã có mức ở cuối bị bỏ phần mức khi gửi một mức khác.
+        let mo_hinh = |ch: &CauHinh| {
+            let a = ch.doi_so();
+            a.iter().position(|s| s == "--model").map(|i| a[i + 1].to_string_lossy().into_owned())
+        };
+        let mut agy = cau_hinh(NoiChay::Antigravity, MucQuyen::ChiDoc);
+        agy.mo_hinh = Some("claude-opus-5-5-medium".into());
+        assert_eq!(mo_hinh(&agy).as_deref(), Some("claude-opus-5-5-medium"));
+        agy.no_luc = Some("high".into());
+        assert_eq!((mo_hinh(&agy).as_deref(), co(&agy).as_deref()), (Some("claude-opus-5-5"), Some("high")));
+        // Claude Code ids are never cut.
+        // Mã của Claude Code không bao giờ bị cắt.
+        let mut cc = cau_hinh(NoiChay::ClaudeCode, MucQuyen::ChiDoc);
+        cc.mo_hinh = Some("vi-du-high".into());
+        cc.no_luc = Some("low".into());
+        assert_eq!(mo_hinh(&cc).as_deref(), Some("vi-du-high"));
     }
 
     #[test]

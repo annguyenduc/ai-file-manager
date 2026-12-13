@@ -62,9 +62,15 @@ pub enum TuyChon {
     TimHeThong,
     /// Search › Always search file names and contents.
     TimNoiDung,
+    /// Double-click on empty space goes up to the parent folder (off: back, like the Back button).
+    /// Nháy đúp vào chỗ trống thì lên thư mục cha (tắt: lùi lại, như nút Lùi).
+    NenLenCha,
+    /// Click a selected item's name again, slowly, to rename it (File Explorer does this).
+    /// Bấm chậm lần nữa vào tên mục đang chọn để đổi tên (File Explorer có cách này).
+    BamChamDoiTen,
 }
 
-const SO: usize = TuyChon::TimNoiDung as usize + 1;
+const SO: usize = TuyChon::BamChamDoiTen as usize + 1;
 
 struct MoTa {
     ma: TuyChon,
@@ -112,7 +118,9 @@ const BANG: [MoTa; SO] = [
         nhom: nhom::GIAO_DIEN,
         ky_hieu: "\u{E8DA}",
         ten: ("Display the full path in the tab title", "Hiện đường dẫn đầy đủ trên tên tab"),
-        chu: ("Tabs show C:\\Users\\Name\\Documents instead of Documents.", "Tab ghi C:\\Users\\Tên\\Documents thay vì Documents."),
+        // Kept free of long unbreakable runs (a whole sample path would not wrap in a narrow card).
+        // Tránh đoạn dài không ngắt được (cả một đường dẫn mẫu sẽ không xuống dòng ở thẻ hẹp).
+        chu: ("Tabs show the whole path (C:\\Users\\…) instead of the folder name alone.", "Tab ghi cả đường dẫn (C:\\Users\\…) thay vì chỉ tên thư mục."),
     },
     MoTa {
         ma: TuyChon::AnTepHeThong,
@@ -270,6 +278,30 @@ const BANG: [MoTa; SO] = [
             "Lần tìm còn ra cả tệp có các từ đó bên trong (tệp chữ, Word, Excel, PowerPoint, PDF). Ở thư mục lớn có thể mất vài phút. Tắt: khi cần thì thêm content:từ vào câu tìm.",
         ),
     },
+    MoTa {
+        ma: TuyChon::NenLenCha,
+        khoa: "nen_len_cha",
+        mac_dinh: false,
+        nhom: nhom::CHUNG,
+        ky_hieu: "\u{E74A}",
+        ten: ("Double-click empty space to go up", "Nháy đúp chỗ trống để lên thư mục cha"),
+        chu: (
+            "A double-click on empty space in the file list opens the parent folder. Off: it goes back to the previous folder, like the Back button.",
+            "Nháy đúp vào chỗ trống trong danh sách tệp thì mở thư mục cha. Tắt: lùi về thư mục trước đó, như nút Lùi.",
+        ),
+    },
+    MoTa {
+        ma: TuyChon::BamChamDoiTen,
+        khoa: "bam_cham_doi_ten",
+        mac_dinh: true,
+        nhom: nhom::CHUNG,
+        ky_hieu: "\u{E8AC}",
+        ten: ("Click a selected name again to rename", "Bấm lại vào tên đang chọn để đổi tên"),
+        chu: (
+            "Click the name of the selected item once more, slower than a double-click, and the rename box opens, as in File Explorer.",
+            "Bấm thêm một lần vào tên của mục đang chọn, chậm hơn bấm đúp, thì ô đổi tên mở ra, như File Explorer.",
+        ),
+    },
 ];
 
 static GIA_TRI: [AtomicBool; SO] = [const { AtomicBool::new(false) }; SO];
@@ -381,6 +413,7 @@ fn ap(ui: &CuaSo, t: TuyChon) {
         // Read where they are used.
         // Đọc ngay tại chỗ dùng.
         TuyChon::BamMotLan | TuyChon::ThanhTrangThai | TuyChon::GoiYMuc | TuyChon::CoTrongGoiY | TuyChon::GoVaoOTim => {}
+        TuyChon::NenLenCha | TuyChon::BamChamDoiTen => {}
         TuyChon::TimKhongChiMuc | TuyChon::TimHeThong => {}
         // Tab titles; the panes' filters are synced at the start of `dong_bo` (src/xem_gd.rs).
         // Tên tab; bộ lọc của các ngăn được đồng bộ ở đầu `dong_bo` (src/xem_gd.rs).
@@ -459,6 +492,8 @@ mod kiem_thu {
             TuyChon::HienMayNay,
             TuyChon::HienMang,
             TuyChon::TimHeThong,
+            // File Explorer renames on a second slow click. / File Explorer đổi tên khi bấm chậm lần hai.
+            TuyChon::BamChamDoiTen,
         ];
         for m in &BANG {
             assert_eq!(m.mac_dinh, bat_san.contains(&m.ma), "{}", m.khoa);

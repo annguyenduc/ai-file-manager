@@ -1,0 +1,330 @@
+ApplicationName|Tên chương trình
+AppUserModel.ActivationContext|Ngữ cảnh kích hoạt
+AppUserModel.PackageFamilyName|Họ gói ứng dụng
+AppUserModel.RelaunchIconResource|Biểu tượng khi mở lại
+Audio.ChannelCount|Số kênh âm thanh
+Audio.EncodingBitrate|Tốc độ bit âm thanh
+Audio.Format|Định dạng âm thanh
+Audio.SampleRate|Tần số lấy mẫu âm thanh
+Audio.SampleSize|Cỡ mẫu âm thanh
+Calendar.Duration|Khoảng thời gian (lịch)
+Calendar.IsOnline|Họp trực tuyến
+Calendar.IsRecurring|Lặp lại
+Calendar.Location|Địa điểm (lịch)
+Calendar.OptionalAttendeeAddresses|Địa chỉ người dự tuỳ chọn
+Calendar.OptionalAttendeeNames|Người dự tuỳ chọn
+Calendar.OrganizerAddress|Địa chỉ người tổ chức
+Calendar.OrganizerName|Người tổ chức
+Calendar.ReminderTime|Giờ nhắc
+Calendar.RequiredAttendeeAddresses|Địa chỉ người dự bắt buộc
+Calendar.RequiredAttendeeNames|Người dự bắt buộc
+Calendar.Resources|Tài nguyên
+Calendar.ResponseStatus|Trạng thái cuộc họp
+Calendar.ShowTimeAs|Trạng thái rảnh / bận
+Category|Danh mục
+Comment|Ghi chú
+Communication.AccountName|Tên tài khoản
+Communication.TaskStatus|Trạng thái công việc
+Company|Công ty
+ComputerName|Máy tính
+Contact.Anniversary|Ngày kỷ niệm
+Contact.AssistantName|Tên trợ lý
+Contact.AssistantTelephone|Điện thoại trợ lý
+Contact.Birthday|Ngày sinh
+Contact.BusinessAddress|Địa chỉ cơ quan
+Contact.BusinessAddressCity|Thành phố (cơ quan)
+Contact.BusinessAddressCountry|Quốc gia (cơ quan)
+Contact.BusinessAddressPostalCode|Mã bưu chính (cơ quan)
+Contact.BusinessAddressPostOfficeBox|Hộp thư bưu điện (cơ quan)
+Contact.BusinessAddressState|Tỉnh / bang (cơ quan)
+Contact.BusinessAddressStreet|Đường (cơ quan)
+Contact.BusinessFaxNumber|Fax cơ quan
+Contact.BusinessHomePage|Trang web cơ quan
+Contact.BusinessTelephone|Điện thoại cơ quan
+Contact.CallbackTelephone|Số gọi lại
+Contact.CarTelephone|Điện thoại trên xe
+Contact.Children|Con cái
+Contact.CompanyMainTelephone|Tổng đài công ty
+Contact.Department|Phòng ban
+Contact.EmailAddress|Địa chỉ email
+Contact.EmailAddress2|Email 2
+Contact.EmailAddress3|Email 3
+Contact.EmailAddresses|Danh sách email
+Contact.EmailName|Tên hiển thị của email
+Contact.FileAsName|Lưu dưới tên
+Contact.FirstName|Tên (liên hệ)
+Contact.FullName|Họ và tên
+Contact.Gender|Giới tính
+Contact.Hobbies|Sở thích
+Contact.HomeAddress|Địa chỉ nhà
+Contact.HomeAddressCity|Thành phố (nhà)
+Contact.HomeAddressCountry|Quốc gia (nhà)
+Contact.HomeAddressPostalCode|Mã bưu chính (nhà)
+Contact.HomeAddressPostOfficeBox|Hộp thư bưu điện (nhà)
+Contact.HomeAddressState|Tỉnh / bang (nhà)
+Contact.HomeAddressStreet|Đường (nhà)
+Contact.HomeFaxNumber|Fax nhà
+Contact.HomeTelephone|Điện thoại nhà
+Contact.IMAddress|Địa chỉ nhắn tin
+Contact.JA.CompanyNamePhonetic|Phiên âm tên công ty
+Contact.JA.FirstNamePhonetic|Phiên âm tên
+Contact.JA.LastNamePhonetic|Phiên âm họ
+Contact.JobTitle|Chức danh
+Contact.Label|Nhãn
+Contact.LastName|Họ
+Contact.MailingAddress|Địa chỉ nhận thư
+Contact.MiddleName|Tên đệm
+Contact.MobileTelephone|Điện thoại di động
+Contact.NickName|Biệt danh
+Contact.OfficeLocation|Vị trí văn phòng
+Contact.OtherAddress|Địa chỉ khác
+Contact.OtherAddressCity|Thành phố (khác)
+Contact.OtherAddressCountry|Quốc gia (khác)
+Contact.OtherAddressPostalCode|Mã bưu chính (khác)
+Contact.OtherAddressPostOfficeBox|Hộp thư bưu điện (khác)
+Contact.OtherAddressState|Tỉnh / bang (khác)
+Contact.OtherAddressStreet|Đường (khác)
+Contact.PagerTelephone|Máy nhắn tin
+Contact.PersonalTitle|Danh xưng
+Contact.PrimaryAddressCity|Thành phố
+Contact.PrimaryAddressCountry|Quốc gia
+Contact.PrimaryAddressPostalCode|Mã bưu chính
+Contact.PrimaryAddressPostOfficeBox|Hộp thư bưu điện
+Contact.PrimaryAddressState|Tỉnh / bang
+Contact.PrimaryAddressStreet|Đường
+Contact.PrimaryEmailAddress|Email chính
+Contact.PrimaryTelephone|Điện thoại chính
+Contact.Profession|Nghề nghiệp
+Contact.SpouseName|Vợ / chồng
+Contact.Suffix|Hậu tố tên
+Contact.TelexNumber|Telex
+Contact.TTYTDDTelephone|Điện thoại TTY / TDD
+Contact.WebPage|Trang web
+ContentStatus|Trạng thái nội dung
+ContentType|Kiểu nội dung
+Copyright|Bản quyền
+DateAccessed|Ngày truy cập
+DateAcquired|Ngày có được
+DateArchived|Ngày lưu trữ
+DateCompleted|Ngày hoàn thành
+DateImported|Ngày nhập
+Document.ByteCount|Số byte
+Document.CharacterCount|Số ký tự
+Document.ClientID|Mã khách hàng
+Document.Contributor|Người đóng góp
+Document.DateCreated|Ngày tạo nội dung
+Document.DatePrinted|Lần in cuối
+Document.DateSaved|Lần lưu cuối
+Document.Division|Bộ phận
+Document.DocumentID|Mã tài liệu
+Document.HiddenSlideCount|Số trang chiếu ẩn
+Document.LastAuthor|Người lưu cuối
+Document.LineCount|Số dòng
+Document.Manager|Người quản lý
+Document.ParagraphCount|Số đoạn văn
+Document.PresentationFormat|Định dạng trình chiếu
+Document.RevisionNumber|Số lần sửa
+Document.SlideCount|Số trang chiếu
+Document.TotalEditingTime|Tổng thời gian soạn
+Document.Version|Số phiên bản
+Document.WordCount|Số từ
+DRM.IsDisabled|DRM bị tắt
+DRM.IsProtected|Được bảo vệ (DRM)
+DueDate|Ngày đến hạn
+EndDate|Ngày kết thúc
+FileExtension|Đuôi tệp
+FileName|Tên tệp
+FileOperation.Action|Hành động
+FileOperation.Order|Thứ tự dự kiến
+FileOperation.PlannedLocation|Vị trí dự kiến
+FileOperation.Target|Đích
+FileOperation.Title|Thao tác
+FileOwner|Chủ sở hữu
+FlagColor|Màu cờ
+FlagStatus|Trạng thái cờ
+GPS.Latitude|Vĩ độ
+GPS.Longitude|Kinh độ
+Identity|Danh tính
+Image.BitDepth|Độ sâu bit
+Image.Compression|Kiểu nén ảnh
+Image.HorizontalResolution|Độ phân giải ngang
+Image.HorizontalSize|Chiều rộng ảnh
+Image.VerticalResolution|Độ phân giải dọc
+Image.VerticalSize|Chiều cao ảnh
+Importance|Mức quan trọng
+IsAttachment|Là tệp đính kèm
+IsDeleted|Đã xoá
+IsEncrypted|Trạng thái mã hoá
+IsFlagged|Có cờ
+IsFlaggedComplete|Đã hoàn thành
+IsIncomplete|Chưa đủ
+IsRead|Đã đọc
+ItemAuthors|Người tạo
+ItemDate|Ngày
+ItemFolderNameDisplay|Tên thư mục chứa
+ItemFolderPathDisplay|Vị trí tệp
+ItemFolderPathDisplayNarrow|Thư mục chứa
+ItemFolderPathDisplayNarrowNamespaceRelative|Đường dẫn thư mục
+ItemParticipants|Người tham gia
+ItemPathDisplay|Đường dẫn
+ItemType|Loại mục
+Journal.Contacts|Tên liên hệ
+Journal.EntryType|Loại bản ghi
+Kind|Nhóm loại
+Language|Ngôn ngữ
+Link.Arguments|Tham số lối tắt
+Link.DateVisited|Ngày ghé thăm
+Link.TargetParsingPath|Đích lối tắt
+Link.TargetUrl|URL
+Media.ClassPrimaryID|Mã lớp chính
+Media.ClassSecondaryID|Mã lớp phụ
+Media.CollectionGroupID|Mã nhóm bộ sưu tập
+Media.CollectionID|Mã bộ sưu tập
+Media.ContentDistributor|Nhà cung cấp nội dung
+Media.ContentID|Mã nội dung
+Media.CreatorApplication|Công cụ tạo
+Media.CreatorApplicationVersion|Phiên bản công cụ tạo
+Media.DateEncoded|Ngày tạo media
+Media.DateReleased|Ngày phát hành
+Media.DVDID|Mã DVD
+Media.EncodedBy|Người mã hoá
+Media.EpisodeNumber|Số tập
+Media.FrameCount|Số khung hình
+Media.MCDI|MCDI
+Media.MetadataContentProvider|Nhà cung cấp
+Media.Producer|Nhà sản xuất
+Media.ProtectionType|Kiểu bảo vệ
+Media.ProviderRating|Đánh giá của nhà cung cấp
+Media.ProviderStyle|Phong cách của nhà cung cấp
+Media.Publisher|Nhà phát hành
+Media.SeasonNumber|Số mùa
+Media.SeriesName|Tên loạt phim
+Media.SubTitle|Tiêu đề phụ
+Media.ThumbnailLargePath|Đường dẫn hình thu nhỏ lớn
+Media.ThumbnailLargeUri|URI hình thu nhỏ lớn
+Media.ThumbnailSmallPath|Đường dẫn hình thu nhỏ bé
+Media.ThumbnailSmallUri|URI hình thu nhỏ bé
+Media.UniqueFileIdentifier|Mã tệp duy nhất
+Media.UserNoAutoInfo|Không tự lấy thông tin
+Media.UserWebUrl|URL của người dùng
+Media.Writer|Người viết
+Media.Year|Năm
+Message.AttachmentNames|Tệp đính kèm
+Message.BccAddress|Địa chỉ Bcc
+Message.BccName|Bcc
+Message.CcAddress|Địa chỉ Cc
+Message.CcName|Cc
+Message.ConversationID|Mã hội thoại
+Message.DateReceived|Ngày nhận
+Message.DateSent|Ngày gửi
+Message.FromAddress|Địa chỉ gửi đi
+Message.FromName|Từ
+Message.HasAttachments|Có tệp đính kèm
+Message.SenderAddress|Địa chỉ người gửi
+Message.SenderName|Tên người gửi
+Message.Store|Kho thư
+Message.ToAddress|Địa chỉ nhận
+Message.ToDoTitle|Tên việc cần làm
+Message.ToName|Tới
+MileageInformation|Quãng đường
+Music.AlbumArtist|Nghệ sĩ album
+Music.AlbumArtistSortOverride|Nghệ sĩ album (để sắp xếp)
+Music.AlbumID|Mã album
+Music.AlbumTitle|Album
+Music.AlbumTitleSortOverride|Album (để sắp xếp)
+Music.Artist|Nghệ sĩ tham gia
+Music.ArtistSortOverride|Nghệ sĩ tham gia (để sắp xếp)
+Music.BeatsPerMinute|Số nhịp mỗi phút
+Music.Composer|Nhạc sĩ
+Music.ComposerSortOverride|Nhạc sĩ (để sắp xếp)
+Music.Conductor|Nhạc trưởng
+Music.ContentGroupDescription|Mô tả nhóm
+Music.DiscNumber|Đĩa số
+Music.Genre|Thể loại
+Music.InitialKey|Giọng ban đầu
+Music.IsCompilation|Thuộc tuyển tập
+Music.Mood|Tâm trạng
+Music.PartOfSet|Thuộc bộ
+Music.Period|Thời kỳ
+Music.TrackNumber|Bài số
+Note.Color|Màu ghi chú
+OriginalFileName|Tên tệp gốc
+ParentalRating|Phân loại độ tuổi
+ParentalRatingReason|Lý do phân loại độ tuổi
+Photo.Aperture|Khẩu độ
+Photo.CameraManufacturer|Hãng máy ảnh
+Photo.CameraModel|Kiểu máy ảnh
+Photo.DigitalZoom|Thu phóng số
+Photo.Event|Sự kiện
+Photo.ExposureBias|Bù phơi sáng
+Photo.ExposureProgram|Chương trình phơi sáng
+Photo.ExposureTime|Thời gian phơi sáng
+Photo.Flash|Chế độ đèn flash
+Photo.FNumber|Chỉ số F
+Photo.FocalLength|Tiêu cự
+Photo.FocalLengthInFilm|Tiêu cự 35 mm
+Photo.ISOSpeed|Độ nhạy ISO
+Photo.LightSource|Nguồn sáng
+Photo.MaxAperture|Khẩu độ tối đa
+Photo.MeteringMode|Chế độ đo sáng
+Photo.Orientation|Hướng ảnh
+Photo.PeopleNames|Người trong ảnh
+Photo.ShutterSpeed|Tốc độ màn trập
+Photo.SubjectDistance|Khoảng cách chủ thể
+Photo.WhiteBalance|Cân bằng trắng
+Priority|Độ ưu tiên
+Project|Dự án
+Rating|Xếp hạng
+RecordedTV.ChannelNumber|Số kênh truyền hình
+RecordedTV.DateContentExpires|Ngày hết hạn
+RecordedTV.EpisodeName|Tên tập
+RecordedTV.IsATSCContent|Nội dung ATSC
+RecordedTV.IsClosedCaptioningAvailable|Có phụ đề chi tiết
+RecordedTV.IsDTVContent|Nội dung DTV
+RecordedTV.IsHDContent|Nội dung HDTV
+RecordedTV.IsRepeatBroadcast|Phát lại
+RecordedTV.IsSAP|SAP
+RecordedTV.NetworkAffiliation|Mạng truyền hình
+RecordedTV.OriginalBroadcastDate|Ngày phát sóng
+RecordedTV.ProgramDescription|Mô tả chương trình
+RecordedTV.RecordingTime|Giờ ghi hình
+RecordedTV.StationCallSign|Hiệu đài
+RecordedTV.StationName|Tên đài
+Search.AutoSummary|Tóm tắt
+Search.MatchTags|Kiểu khớp tìm kiếm
+Search.Rank|Độ liên quan
+Search.Store|Kho tìm kiếm
+Security.EncryptionOwnersDisplay|Quyền sở hữu tệp
+Sensitivity|Độ nhạy cảm
+Software.DateLastUsed|Lần dùng cuối
+Software.ProductVersion|Phiên bản sản phẩm
+Software.TimesUsed|Số lần dùng
+SoftwareUsed|Phần mềm đã tạo
+SourceItem|Nguồn
+StartDate|Ngày bắt đầu
+Status|Trạng thái
+Subject|Chủ đề
+Task.CompletionStatus|Mức hoàn thành
+Task.Owner|Người phụ trách việc
+Tile.Background|Màu nền ô
+Tile.EncodedTargetPath|Đường dẫn đích đã mã hoá
+Tile.SmallLogoPath|Đường dẫn logo nhỏ
+TitleSortOverride|Tiêu đề (để sắp xếp)
+VersionControl.LastChangeAuthorEmail|Email người sửa cuối
+VersionControl.LastChangeAuthorName|Người sửa cuối
+VersionControl.LastChangeDate|Ngày sửa cuối (quản lý phiên bản)
+VersionControl.LastChangeID|Mã lần sửa cuối
+VersionControl.LastChangeMessage|Nội dung lần sửa cuối
+VersionControl.Status|Trạng thái phiên bản
+Video.Compression|Kiểu nén video
+Video.Director|Đạo diễn
+Video.EncodingBitrate|Tốc độ dữ liệu video
+Video.FrameHeight|Chiều cao khung hình
+Video.FrameRate|Tốc độ khung hình
+Video.FrameWidth|Chiều rộng khung hình
+Video.IsSpherical|Video 360 độ
+Video.IsStereo|Video 3D
+Video.Orientation|Hướng video
+Video.SampleSize|Cỡ mẫu video
+Video.StreamName|Tên luồng
+Video.TotalBitrate|Tổng tốc độ bit

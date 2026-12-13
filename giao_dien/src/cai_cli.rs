@@ -69,10 +69,12 @@ const HIEN_DONG: usize = 14;
 /// Khoá của mức suy luận tính được gần nhất cho từng CLI, `mô hình:mức đã chọn:mức gửi đi` (mô
 /// hình rỗng là mặc định của CLI). Khung Agent mở CLI trước khi thẻ kịp hỏi nó các mô hình nhận
 /// những mức nào; khoá này giữ cho thứ gửi đi đúng như thẻ đã ghi.
-const KHOA_MUC_GUI: [&str; 2] = ["agent_no_luc_gui_claude", "agent_no_luc_gui_agy"];
+/// (`_2`: from 1.2.1 Antigravity models are folded by level, what was worked out before is dropped.)
+/// (`_2`: từ 1.2.1 mô hình Antigravity được gộp theo mức, kết quả tính trước đó bị bỏ.)
+const KHOA_MUC_GUI: [&str; 2] = ["agent_no_luc_gui_claude", "agent_no_luc_gui_agy_2"];
 
-/// Model, level chosen (1 low … 5 max), level sent.
-/// Mô hình, mức đã chọn (1 low … 5 max), mức gửi đi.
+/// Model, level chosen (1 low … 5 max), level sent ("": nothing is sent).
+/// Mô hình, mức đã chọn (1 low … 5 max), mức gửi đi ("": không gửi gì).
 type MucDaTinh = (String, i32, String);
 
 fn doc_muc_da_tinh(v: &str) -> Option<MucDaTinh> {
@@ -80,7 +82,7 @@ fn doc_muc_da_tinh(v: &str) -> Option<MucDaTinh> {
     let gui = p.next()?;
     let muc = p.next()?.parse().ok()?;
     let mo_hinh = p.next()?;
-    NO_LUC.contains(&gui).then(|| (mo_hinh.to_string(), muc, gui.to_string()))
+    (gui.is_empty() || NO_LUC.contains(&gui)).then(|| (mo_hinh.to_string(), muc, gui.to_string()))
 }
 
 /// A PowerShell window left open is watched for at most this long.
@@ -187,12 +189,51 @@ pub fn doi_lua_chon() {
 /// Khung Agent vừa tìm các chương trình lúc khởi động (chỉ xem tệp, không chạy gì).
 pub fn da_tim(claude: Option<ChuongTrinh>, agy: Option<ChuongTrinh>) {
     let ep = agent_gd::chuong_trinh_ep().map(ChuongTrinh::don);
-    TT.with(|t| {
+    let ct: Vec<Option<ChuongTrinh>> = TT.with(|t| {
         let mut t = t.borrow_mut();
         t[0].ct = ep.clone().or(claude);
         t[1].ct = ep.or(agy);
+        t.iter().map(|o| o.ct.clone()).collect()
     });
+    // A CLI updated since the last run may take other models and levels: what was worked out
+    // for the old one is dropped and the cards ask the new one again.
+    // CLI được cập nhật từ lần chạy trước có thể nhận mô hình và mức khác: những gì đã tính cho
+    // bản cũ bị bỏ và các thẻ hỏi lại bản mới.
+    let mut doi = Vec::new();
+    for (i, c) in ct.iter().enumerate() {
+        let Some(dau) = c.as_ref().and_then(dau_cli) else { continue };
+        let cu = du_lieu::doc_cai_dat(KHOA_DAU[i]).unwrap_or_default();
+        if cu != dau {
+            cai_dat::luu(KHOA_DAU[i], &dau);
+            if !cu.is_empty() {
+                doi.push(i);
+            }
+        }
+    }
+    for &i in &doi {
+        TT.with(|t| t.borrow_mut()[i].muc_da_tinh = None);
+        cai_dat::luu(KHOA_MUC_GUI[i], "");
+        agent_gd::quen_lui(i);
+    }
     ve();
+    if !doi.is_empty() {
+        do_lai(true);
+    }
+}
+
+/// Keys of the mark of each CLI's program file, see [`dau_cli`].
+/// Khoá của dấu tệp chương trình của từng CLI, xem [`dau_cli`].
+const KHOA_DAU: [&str; 2] = ["agent_dau_cli_claude", "agent_dau_cli_agy"];
+
+/// Path, size and time of a CLI's program file (`cli.js` for the npm Claude Code): it changes
+/// when the CLI is updated. Only the file is looked at, nothing is run.
+/// Đường dẫn, cỡ và thời điểm của tệp chương trình một CLI (`cli.js` với Claude Code bản npm):
+/// đổi khi CLI được cập nhật. Chỉ xem tệp, không chạy gì.
+fn dau_cli(ct: &ChuongTrinh) -> Option<String> {
+    let tep = ct.dau.first().map(PathBuf::from).filter(|p| p.is_file()).unwrap_or_else(|| ct.exe.clone());
+    let md = std::fs::metadata(&tep).ok()?;
+    let gio = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("{}|{}|{}", tep.display(), md.len(), gio))
 }
 
 /// Language changed: the cards' texts are made here.
@@ -315,6 +356,9 @@ fn ten_mo_hinh(tt: &ThongTin, chon: &str) -> String {
 /// gần nhất mà mô hình nhận (ưu tiên mức thấp hơn) khi CLI có liệt kê các mức.
 fn muc_gui(tt: &ThongTin, chon: &str, muc: i32) -> Option<&'static str> {
     let i = usize::try_from(muc - 1).ok().filter(|i| *i < NO_LUC.len())?;
+    if mo_hinh_dang_dung(tt, chon).is_some_and(|m| m.khong_no_luc) {
+        return None;
+    }
     let Some(nhan) = mo_hinh_dang_dung(tt, chon).map(|m| &m.no_luc).filter(|l| !l.is_empty()) else { return Some(NO_LUC[i]) };
     let duoc = |j: &usize| nhan.iter().any(|x| x == NO_LUC[*j]);
     (0..=i).rev().find(duoc).or_else(|| (i..NO_LUC.len()).find(duoc)).map(|j| NO_LUC[j])
@@ -330,7 +374,7 @@ pub fn no_luc_gui(cli: usize, mo_hinh: &str, muc: i32) -> Option<String> {
         // Lần chạy này chưa hỏi CLI: dùng kết quả thẻ đã tính ở lần trước.
         if o.tt.mo_hinh.is_empty() {
             if let Some((_, _, gui)) = o.muc_da_tinh.as_ref().filter(|(m, c, _)| m == mo_hinh && *c == muc) {
-                return Some(gui.clone());
+                return (!gui.is_empty()).then(|| gui.clone());
             }
         }
         muc_gui(&o.tt, mo_hinh, muc).map(str::to_string)
@@ -349,7 +393,7 @@ fn nho_muc_gui() {
             if o.tt.mo_hinh.is_empty() {
                 continue;
             }
-            let moi = muc_gui(&o.tt, &chon, muc).map(|g| (chon, muc, g.to_string()));
+            let moi = Some((chon.clone(), muc, muc_gui(&o.tt, &chon, muc).unwrap_or_default().to_string()));
             if moi != o.muc_da_tinh {
                 ghi.push((i, moi.as_ref().map(|(m, c, g)| format!("{m}:{c}:{g}")).unwrap_or_default()));
                 o.muc_da_tinh = moi;
@@ -372,6 +416,9 @@ fn chu_no_luc(noi: NoiChay, tt: &ThongTin, chon: &str, muc: i32) -> String {
     } else {
         loi::trf!("The CLI's own setting applies: {}.", "Dùng cài đặt của chính CLI: {}.", tt.no_luc_cai_dat)
     };
+    if muc != 0 && mo_hinh_dang_dung(tt, chon).is_some_and(|m| m.khong_no_luc) {
+        return tr("This model takes no reasoning level: nothing is sent, the CLI decides.", "Mô hình này không nhận mức suy luận: không gửi gì, CLI tự quyết.").to_string();
+    }
     let nhan = mo_hinh_dang_dung(tt, chon).map(|m| m.no_luc.as_slice()).unwrap_or_default();
     if !nhan.is_empty() && nhan.len() < NO_LUC.len() {
         c.push_str(&loi::trf!(" This model accepts: {}.", " Mô hình này nhận: {}.", nhan.join(", ")));
@@ -456,7 +503,12 @@ fn ve() {
                     tai_khoan: tai_khoan.into(),
                     ten_mo_hinh: ten_mo_hinh(&o.tt, &chon).into(),
                     chu_no_luc: chu_no_luc(noi, &o.tt, &chon, muc).into(),
-                    mo_hinh_chon: chon.into(),
+                    // An agy id saved with its level on the end marks the model it was folded into.
+                    // Mã agy được lưu kèm mức ở cuối thì đánh dấu mô hình mà nó được gộp vào.
+                    mo_hinh_chon: match o.tt.tim_mo_hinh(&chon) {
+                        Some(m) if noi == NoiChay::Antigravity => m.ma.as_str().into(),
+                        _ => chon.as_str().into(),
+                    },
                     no_luc: muc,
                     cai_dat_cli: chu_cai_dat(&o.tt).into(),
                     tep_cai_dat: duong_hien(&tep_cai_dat(noi, &loi::he_thong::thu_muc_nha())).into(),
@@ -1190,12 +1242,14 @@ mod kiem_thu {
             mo_ta: String::new(),
             that: that.into(),
             no_luc: no_luc.iter().map(|s| s.to_string()).collect(),
+            khong_no_luc: ma == "dieu-phoi",
         };
         ThongTin {
             mo_hinh: vec![
                 mo_hinh("default", "Default", "lon-2", &["low", "medium", "high", "xhigh", "max"]),
                 mo_hinh("vua", "Vừa 2", "vua-2", &["low", "medium", "high"]),
                 mo_hinh("nho", "nho", "nho-1", &[]),
+                mo_hinh("dieu-phoi", "Điều phối", "", &[]),
             ],
             ..ThongTin::default()
         }
@@ -1218,6 +1272,9 @@ mod kiem_thu {
         assert_eq!(muc_gui(&tt, "ten-la", 5), Some("max"));
         assert_eq!(muc_gui(&ThongTin::default(), "", 3), Some("high"));
         assert_eq!(muc_gui(&tt, "vua", 9), None);
+        // A model that takes no level (agy's orchestrator): nothing is sent.
+        // Mô hình không nhận mức (orchestrator của agy): không gửi gì.
+        assert_eq!(muc_gui(&tt, "dieu-phoi", 4), None);
     }
 
     #[test]

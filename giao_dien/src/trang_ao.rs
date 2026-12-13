@@ -67,6 +67,30 @@ pub const TOI_DA_HAY_DUNG: usize = 8;
 /// Recent files currently asked for (grows with "Show more", back to BUOC_GAN_DAY when leaving Home).
 /// Số tệp gần đây đang xin (tăng theo "Xem thêm", về BUOC_GAN_DAY khi rời Trang chủ).
 pub static SO_GAN_DAY: AtomicUsize = AtomicUsize::new(BUOC_GAN_DAY);
+/// Type filter of Recent (the chips under its title): 0 all, then the classes of `LOP_LOC`.
+/// Bộ lọc loại của Gần đây (các nút dưới tiêu đề): 0 tất cả, rồi các lớp của `LOP_LOC`.
+pub static LOC_GAN_DAY: AtomicUsize = AtomicUsize::new(0);
+/// File extensions of each Recent filter (1 documents, 2 spreadsheets, 3 presentations, 4 PDF,
+/// 5 pictures, 6 drawings).
+/// Đuôi tệp của từng bộ lọc Gần đây (1 tài liệu, 2 bảng tính, 3 trình chiếu, 4 PDF, 5 hình ảnh,
+/// 6 bản vẽ).
+const LOP_LOC: [&[&str]; 6] = [
+    &["doc", "docx", "docm", "dot", "dotx", "odt", "rtf", "txt", "md", "markdown", "hwp"],
+    &["xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "ods", "csv", "tsv"],
+    &["ppt", "pptx", "pptm", "pps", "ppsx", "pot", "potx", "odp"],
+    &["pdf"],
+    &["jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "tif", "tiff", "svg", "ico", "avif", "raw", "cr2", "nef", "arw", "dng", "psd"],
+    &["dwg", "dxf", "dgn", "rvt", "skp", "ifc", "3dm", "step", "stp", "kml", "kmz", "shp"],
+];
+
+/// `duong` passes Recent filter `loc` (0: every file).
+/// `duong` lọt qua bộ lọc Gần đây `loc` (0: mọi tệp).
+pub fn qua_loc(duong: &Path, loc: usize) -> bool {
+    let Some(lop) = loc.checked_sub(1).and_then(|i| LOP_LOC.get(i)) else { return true };
+    let duoi = duong.extension().map(|d| d.to_string_lossy().to_lowercase()).unwrap_or_default();
+    lop.contains(&duoi.as_str())
+}
+
 /// The last Home listing had more Recent files than shown.
 /// Lần liệt kê Trang chủ gần nhất còn tệp gần đây chưa hiện.
 pub static CON_GAN_DAY: AtomicBool = AtomicBool::new(false);
@@ -467,7 +491,7 @@ fn muc_ao(ten: String, la_thu_muc: bool, duong: PathBuf, vi_tri: String, khoi: u
 }
 
 /// "120 GB free of 476 GB", the wording of File Explorer's drive tiles (small numbers get one decimal).
-/// "120 GB còn trống trong tổng số 476 GB", đúng câu ở ô ổ đĩa của File Explorer (số nhỏ có một chữ số lẻ).
+/// "Còn 120 GB trong 476 GB" (số nhỏ có một chữ số lẻ): ngắn hơn câu của File Explorer để ô hẹp vẫn hiện đủ cả tổng.
 pub fn cau_dung_luong(trong: u64, tong: u64) -> String {
     let vi = loi::ngon_ngu::la_tieng_viet();
     let gb = |b: u64| {
@@ -480,7 +504,7 @@ pub fn cau_dung_luong(trong: u64, tong: u64) -> String {
             format!("{x:.0}")
         }
     };
-    loi::trf!("{} GB free of {} GB", "{} GB còn trống trong tổng số {} GB", gb(trong), gb(tong))
+    loi::trf!("{} GB free of {} GB", "Còn {} GB trong {} GB", gb(trong), gb(tong))
 }
 
 /// This PC, like File Explorer 11: "Devices and drives" (local drives, first block) then "Network
@@ -506,14 +530,23 @@ fn may_nay(rieng_tu: bool) -> Vec<MucTep> {
     ra
 }
 
-/// Home: Quick access then Recent.
-/// Trang chủ: Truy cập nhanh rồi Gần đây.
+/// Home: frequent folders (the pinned and personal folders are shortcuts in the navigation pane,
+/// so they are not repeated here), then Recent, filtered by type.
+/// Trang chủ: thư mục hay dùng (thư mục ghim và thư mục cá nhân đã là lối tắt ở ngăn điều hướng,
+/// nên không lặp lại ở đây), rồi Gần đây, lọc theo loại.
 fn trang_chu(rieng_tu: bool) -> KetQuaAo {
     let quen = he_thong::thu_muc_quen_thuoc();
     if rieng_tu {
-        // Only the known folders (generic names) and sample files without paths.
-        // Chỉ thư mục quen (tên chung) và tệp mẫu không có đường dẫn.
-        let mut muc: Vec<MucTep> = quen.iter().map(|q| muc_ao(q.ten.clone(), true, q.duong_dan.clone(), loi::ngon_ngu::tr("This PC", "Máy này").into(), KHOI_DAU, q.bieu_tuong)).collect();
+        // Sample folders and files with made-up paths (nothing real is shown).
+        // Thư mục và tệp mẫu với đường dẫn giả (không hiện gì thật).
+        let mut muc: Vec<MucTep> = [
+            loi::ngon_ngu::tr("Sample project", "Dự án mẫu"),
+            loi::ngon_ngu::tr("Quarterly reports", "Báo cáo quý"),
+            loi::ngon_ngu::tr("Site photos", "Ảnh công trình"),
+        ]
+        .into_iter()
+        .map(|ten| muc_ao(ten.into(), true, PathBuf::from(ten), loi::ngon_ngu::tr("Documents", "Tài liệu").into(), KHOI_DAU, BieuTuongLoiTat::ThuMuc))
+        .collect();
         for (ten, ngay) in [
             (loi::ngon_ngu::tr("Sample report.docx", "Báo cáo mẫu.docx"), 1_764_000_000),
             (loi::ngon_ngu::tr("Sample workbook.xlsx", "Bảng tính mẫu.xlsx"), 1_763_900_000),
@@ -522,6 +555,9 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
         ] {
             // A distinct made-up path per sample, so selecting one does not match them all.
             // Mỗi tệp mẫu một đường dẫn giả riêng, để chọn một tệp không khớp cả bốn.
+            if !qua_loc(Path::new(ten), LOC_GAN_DAY.load(Ordering::Relaxed)) {
+                continue;
+            }
             let mut m = MucTep::moi(ten.into(), false, false, 0, Some(ngay)).voi_duong(PathBuf::from(ten), loi::ngon_ngu::tr("Documents", "Tài liệu").into());
             if let Some(p) = m.phu.as_mut() {
                 p.khoi = KHOI_SAU;
@@ -533,12 +569,17 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
     let hien_gan_day = cong_tac(CONG_TAC_GAN_DAY);
     let hien_hay_dung = cong_tac(CONG_TAC_HAY_DUNG);
     let so_gan_day = SO_GAN_DAY.load(Ordering::Relaxed).clamp(BUOC_GAN_DAY, TRAN_GAN_DAY);
+    let loc = LOC_GAN_DAY.load(Ordering::Relaxed);
+    // Filtered: read the whole history, then keep the files of that type.
+    // Có lọc: đọc cả lịch sử, rồi giữ tệp thuộc loại đó.
+    let can_doc = if loc == 0 { so_gan_day + 1 } else { TRAN_GAN_DAY };
     let (qa, gan_day) = tren_sta(CHO_COM, move || {
-        let gd = if hien_gan_day { doc_gan_day(so_gan_day + 1) } else { Vec::new() };
+        let gd = if hien_gan_day { doc_gan_day(can_doc) } else { Vec::new() };
         (doc_truy_cap_nhanh(), gd)
     })
     .unzip();
     let mut gan_day = gan_day.unwrap_or_default();
+    gan_day.retain(|d| qua_loc(d, loc));
     CON_GAN_DAY.store(gan_day.len() > so_gan_day, Ordering::Relaxed);
     gan_day.truncate(so_gan_day);
     let mut so_hay_dung = 0;
@@ -554,14 +595,14 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
                 if !la_tm && m.duong.is_file() {
                     continue;
                 }
-                // Frequent folders: only when the switch is on, and at most TOI_DA_HAY_DUNG.
-                // Thư mục hay dùng: chỉ khi công tắc bật, và tối đa TOI_DA_HAY_DUNG.
-                if !m.ghim {
-                    if !hien_hay_dung || so_hay_dung >= TOI_DA_HAY_DUNG {
-                        continue;
-                    }
-                    so_hay_dung += 1;
+                // Pinned folders are shortcuts in the navigation pane. Frequent folders: only when
+                // the switch is on, at most TOI_DA_HAY_DUNG, and not one of the personal folders.
+                // Thư mục ghim đã là lối tắt ở ngăn điều hướng. Thư mục hay dùng: chỉ khi công tắc
+                // bật, tối đa TOI_DA_HAY_DUNG, và không phải một thư mục cá nhân.
+                if m.ghim || !hien_hay_dung || so_hay_dung >= TOI_DA_HAY_DUNG || quen.iter().any(|q| cung_duong(&q.duong_dan, &m.duong)) {
+                    continue;
                 }
+                so_hay_dung += 1;
                 let mut x = muc_ao(m.ten.clone(), la_tm, m.duong.clone(), vi_tri, KHOI_DAU, ky);
                 if let Some(p) = x.phu.as_mut() {
                     p.ghim = m.ghim;
@@ -569,9 +610,9 @@ fn trang_chu(rieng_tu: bool) -> KetQuaAo {
                 muc.push(x);
             }
         }
-        // Windows did not answer: show the six known folders.
-        // Windows không trả lời: hiện sáu thư mục quen.
-        None => muc.extend(quen.iter().map(|q| muc_ao(q.ten.clone(), true, q.duong_dan.clone(), loi::ngon_ngu::tr("This PC", "Máy này").into(), KHOI_DAU, q.bieu_tuong))),
+        // Windows did not answer: no frequent folders (the personal folders are in the navigation pane).
+        // Windows không trả lời: không có thư mục hay dùng (thư mục cá nhân đã ở ngăn điều hướng).
+        None => {}
     }
     for d in gan_day {
         use std::os::windows::fs::MetadataExt;
@@ -623,13 +664,26 @@ mod kiem_thu {
     fn cau_dung_luong_de_doc() {
         loi::ngon_ngu::dat(loi::ngon_ngu::NgonNgu::Vi);
         let g = 1024u64 * 1024 * 1024;
-        assert_eq!(cau_dung_luong(120 * g, 476 * g), "120 GB còn trống trong tổng số 476 GB");
-        assert_eq!(cau_dung_luong(g / 2, 32 * g), "0,5 GB còn trống trong tổng số 32 GB");
+        assert_eq!(cau_dung_luong(120 * g, 476 * g), "Còn 120 GB trong 476 GB");
+        assert_eq!(cau_dung_luong(g / 2, 32 * g), "Còn 0,5 GB trong 32 GB");
         // English on this thread only.
         // Tiếng Anh chỉ trên luồng này.
         loi::ngon_ngu::dat_cho_luong(Some(loi::ngon_ngu::NgonNgu::En));
         assert_eq!(cau_dung_luong(g / 2, 32 * g), "0.5 GB free of 32 GB");
         loi::ngon_ngu::dat_cho_luong(None);
+    }
+
+    #[test]
+    fn loc_gan_day_theo_duoi() {
+        assert!(qua_loc(Path::new(r"C:\a\x.bin"), 0));
+        assert!(qua_loc(Path::new(r"C:\a\Bao Cao.DOCX"), 1));
+        assert!(!qua_loc(Path::new(r"C:\a\bang.xlsx"), 1));
+        assert!(qua_loc(Path::new(r"C:\a\bang.xlsx"), 2));
+        assert!(qua_loc(Path::new(r"C:\a\h.pdf"), 4));
+        assert!(qua_loc(Path::new(r"C:\a\anh.JPG"), 5));
+        assert!(qua_loc(Path::new(r"C:\a\ban ve.dwg"), 6));
+        assert!(!qua_loc(Path::new(r"C:\a\khong_duoi"), 3));
+        assert!(qua_loc(Path::new(r"C:\a\x"), 99));
     }
 
     #[test]

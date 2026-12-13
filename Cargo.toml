@@ -11,7 +11,7 @@ resolver = "2"
 members = ["loi", "giao_dien", "tim", "quy_tac", "xem_truoc", "agent_lon", "tich_hop", "bo_cai", "chi_muc_nen", "mcp_may_chu"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.2.2"
 edition = "2021"
 publish = false
 
@@ -26,9 +26,30 @@ windows-sys = "0.59"
 # panic = "unwind" (mặc định): lỗi nặng ở một luồng nền (chỉ mục tìm, tạo hình
 # xem trước, việc quy tắc) chỉ làm phần đó ngừng và được báo lên giao diện,
 # không kéo đổ cả ứng dụng như "abort".
+# ThinLTO in 16 parallel units instead of fat LTO in one unit (measured 2026-12-12 on this
+# workspace, see 2_XU_LY/nghien_cuu/toc_do_dung_rust.md): rebuilding after one edit takes about
+# 2 min 15 s to 2 min 40 s instead of 9 min 15 s, the app runs just as fast (same CPU time on a 5,000-file
+# folder), the exe is 8.7 MB larger (2 MB once compressed in the installer).
+# ThinLTO chia 16 phần chạy song song thay cho fat LTO một phần (đo ngày 2026-12-12 trên chính
+# workspace này, xem 2_XU_LY/nghien_cuu/toc_do_dung_rust.md): dựng lại sau một lần sửa mất khoảng
+# 2 phút 15 giây đến 2 phút 40 giây thay vì 9 phút 15 giây, ứng dụng chạy nhanh như cũ (cùng thời gian CPU trên thư
+# mục 5.000 tệp), tệp chạy to hơn 8,7 MB (2 MB sau khi nén trong bộ cài).
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 panic = "unwind"
 strip = true
+
+# Quick builds for trying a change (hidden-desktop runs, screenshots): optimized like release, but
+# without whole-program LTO and split into many parallel codegen units, and incremental. Several
+# times faster to rebuild after an edit; the installer is always built with `release`.
+# Dựng nhanh để thử một thay đổi (chạy trên màn hình ẩn, chụp ảnh): tối ưu như release nhưng không
+# LTO toàn chương trình, chia nhiều phần sinh mã chạy song song, và dựng tăng dần. Dựng lại sau khi
+# sửa nhanh hơn vài lần; bộ cài luôn dựng bằng `release`.
+[profile.thu]
+inherits = "release"
+lto = false
+codegen-units = 256
+incremental = true
+strip = false

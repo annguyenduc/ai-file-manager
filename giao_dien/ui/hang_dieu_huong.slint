@@ -37,18 +37,31 @@ component ManhDuongDan inherits Rectangle {
     in property <string> duong_dan;
     callback bam();
     callback bam_giua();
+    // As wide as its name; when the address box is too narrow for the whole trail the segments
+    // shrink and their names end with "…" instead of being cut at the edge of the box.
+    // Rộng bằng tên; khi ô địa chỉ quá hẹp so với cả chuỗi thì các mảnh co lại và tên kết thúc
+    // bằng "…" thay vì bị cắt ngang ở mép ô.
+    property <length> rong_du: chu_manh.preferred-width + 2 * Token.k2;
     height: Token.cao_chip;
-    width: chu_manh.preferred-width + 2 * Token.k2;
+    min-width: min(root.rong_du, Token.k6 * 2);
+    preferred-width: root.rong_du;
+    max-width: root.rong_du;
     border-radius: Token.bo_28;
     background: !cuoi && vung.pressed ? Token.nhan_xuong : !cuoi && vung.has-hover ? Token.ro : Token.trong;
     accessible-role: button;
     accessible-label: ten;
     chu_manh := Text {
+        // Never wider than the segment (a Text outside a layout keeps its full width and is
+        // centred, so it would spill over both neighbours once the segment shrinks).
+        // Không bao giờ rộng hơn mảnh (Text ngoài bố cục giữ nguyên bề rộng và được canh giữa,
+        // nên sẽ tràn sang cả hai mảnh bên khi mảnh co lại).
+        width: min(self.preferred-width, root.width - Token.k2);
         text: root.ten;
         font-size: Token.co_than;
         font-weight: root.cuoi ? Token.dam : Token.thuong;
         color: root.cuoi ? Token.chu : Token.chu_2;
         vertical-alignment: center;
+        overflow: elide;
     }
 
     vung := TouchArea {
@@ -162,6 +175,20 @@ export component HangDieuHuong inherits HorizontalLayout {
     // Done typing (Enter in the address bar): the window returns focus to the list.
     // Gõ xong (Enter ở ô địa chỉ): cửa sổ trả tiêu điểm về danh sách.
     callback xong_nhap();
+    // How many named segments the trail keeps, from the room the address box has (estimated from
+    // the window width, since the box cannot ask its own width while laying itself out): in a
+    // narrow box the leading ones fold into "…", whose panel lists them. Only for a plain drive
+    // path; virtual places have one or two segments.
+    // Chuỗi mảnh giữ lại bao nhiêu mảnh có tên, tính theo chỗ ô địa chỉ có (ước từ bề rộng cửa sổ,
+    // vì ô không hỏi được bề rộng của chính nó trong lúc đang xếp): ô hẹp thì các mảnh đầu gập vào
+    // "…", bảng của nó liệt kê chúng. Chỉ áp cho đường dẫn ổ đĩa thường; nơi ảo có một hai mảnh.
+    property <length> rong_chuoi: GD.rong_cua_so - (GD.hep ? Token.rong_tim_hep : Token.rong_tim) - Token.rong_quanh_dia_chi;
+    property <int> so_manh: GD.manh_dia_chi.length;
+    property <bool> co_cham: root.so_manh > 0 && GD.manh_dia_chi[0].ten == "…";
+    property <int> giu: !GD.dia_chi_gap_duoc ? 100 : root.rong_chuoi < Token.diem_dia_chi_1 ? 1 : root.rong_chuoi < Token.diem_dia_chi_2 ? 2 : 3;
+    // Index of the first named segment shown.
+    // Số thứ tự của mảnh có tên đầu tiên được hiện.
+    property <int> dau: max(root.co_cham ? 1 : 0, root.so_manh - root.giu);
     public function vao_dia_chi() {
         dia_chi.lay_tieu_diem();
     }
@@ -327,9 +354,24 @@ export component HangDieuHuong inherits HorizontalLayout {
                     if !dia_chi.dang_go: HorizontalLayout {
                         alignment: start;
                         spacing: 0;
+                        // The trail is short enough to have no "…" of its own, but the box is
+                        // narrow: a "…" for the segments folded here.
+                        // Chuỗi đủ ngắn nên không có "…" sẵn, nhưng ô hẹp: một "…" cho các mảnh
+                        // gập ở đây.
+                        if !root.co_cham && root.dau > 0: VerticalLayout {
+                            alignment: center;
+                            ManhDuongDan {
+                                ten: "…";
+                                bam => {
+                                    DH.x_ds = self.absolute-position.x;
+                                    DH.y_ds = self.absolute-position.y + self.height + Token.k1;
+                                    DH.mo_ds(GD.manh_dia_chi[root.dau - 1].duong_dan, 2);
+                                }
+                            }
+                        }
                         for manh[i] in GD.manh_dia_chi: HorizontalLayout {
                             spacing: 0;
-                            VerticalLayout {
+                            if i >= root.dau || manh.ten == "…": VerticalLayout {
                                 alignment: center;
                                 ManhDuongDan {
                                     ten: manh.ten;
@@ -341,7 +383,7 @@ export component HangDieuHuong inherits HorizontalLayout {
                                         if (manh.ten == "…") {
                                             DH.x_ds = self.absolute-position.x;
                                             DH.y_ds = self.absolute-position.y + self.height + Token.k1;
-                                            DH.mo_ds(manh.duong_dan, 2);
+                                            DH.mo_ds(root.dau > 1 ? GD.manh_dia_chi[root.dau - 1].duong_dan : manh.duong_dan, 2);
                                         } else {
                                             GD.mo_loi_tat(manh.duong_dan);
                                         }
@@ -353,7 +395,7 @@ export component HangDieuHuong inherits HorizontalLayout {
                                     }
                                 }
                             }
-                            if manh.ten != "…": VerticalLayout {
+                            if manh.ten != "…" && i >= root.dau: VerticalLayout {
                                 alignment: center;
                                 MuiTen {
                                     goi_y: @tr("Subfolders of {}", manh.ten);

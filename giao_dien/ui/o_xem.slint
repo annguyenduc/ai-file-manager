@@ -52,6 +52,7 @@ export component TieuDeNhom inherits Rectangle {
                 color: Token.nhan;
                 vertical-alignment: center;
                 horizontal-stretch: 0;
+                overflow: elide;
             }
 
             Text {
@@ -92,6 +93,12 @@ component NenO inherits Rectangle {
     callback mo();
     callback bam_phai();
     out property <bool> ro: vung.has-hover;
+    // Width from the left edge taken by the icon and the name (about, from the name's length); a press
+    // right of it starts a drag-select. Medium icons: the picture is centered instead (`giua`).
+    // Bề rộng từ mép trái mà biểu tượng và tên chiếm (ước theo độ dài tên); nhấn bên phải nó thì bắt
+    // đầu quét chọn. Biểu tượng vừa: hình nằm giữa (`giua`).
+    in property <length> rong_hinh: Token.co_bt_tep;
+    in property <bool> giua;
     border-radius: bo;
     background: !root.dang_chon && vung.has-hover ? Token.ro : Token.trong;
     if root.dang_chon: NenChon {
@@ -101,6 +108,8 @@ component NenO inherits Rectangle {
         pointer-event(su_kien) => {
             if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
                 GoiY.tat(self.mo_ta);
+                GD.nhan_hang(root.giua ? abs(self.mouse-x - self.width / 2) > (self.mouse-y < root.rong_hinh + Token.k1 ? root.rong_hinh / 2 + Token.k1 : self.width / 2 - Token.k2)
+                    : self.mouse-x > min(self.width - Token.k4, root.rong_hinh + Token.co_than * 0.6 * root.du_lieu.ten.character-count + Token.k8), self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                 root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
             }
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
@@ -130,6 +139,8 @@ export component OVua inherits NenO {
     callback bam_o();
     height: Token.cao_o_vua;
     bo: Token.bo_the;
+    giua: true;
+    rong_hinh: Token.co_bt_tep_lon;
     VerticalLayout {
         padding: Token.k1;
         spacing: Token.k1;
@@ -166,7 +177,7 @@ export component OVua inherits NenO {
             vertical-stretch: 1;
             alignment: start;
             ODoiTen {
-                height: Token.cao_nho;
+                cao_dong: Token.cao_nho;
                 co_chu: Token.co_nhan;
                 canh: center;
             }
@@ -223,9 +234,12 @@ export component ONho inherits NenO {
         }
         if root.dang_doi_ten: VerticalLayout {
             horizontal-stretch: 1;
-            alignment: center;
+            // Start, not center: a long name grows the box downward only.
+            // Đầu, không giữa: tên dài chỉ làm ô giãn xuống dưới.
+            alignment: start;
+            padding-top: Token.k1 / 2;
             ODoiTen {
-                height: Token.cao_hang - Token.k1;
+                cao_dong: Token.cao_hang - Token.k1;
             }
         }
     }
@@ -239,6 +253,7 @@ export component OTile inherits NenO {
     callback bam_o();
     height: Token.cao_o_tile;
     bo: Token.bo_the;
+    rong_hinh: Token.co_bt_tep_lon;
     HorizontalLayout {
         padding-left: Token.k2;
         padding-right: Token.k3;
@@ -272,7 +287,7 @@ export component OTile inherits NenO {
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
             if root.dang_doi_ten: ODoiTen {
-                height: Token.cao_nho;
+                cao_dong: Token.cao_nho;
             }
             Text {
                 text: root.du_lieu.loai;
@@ -303,6 +318,7 @@ export component ONoiDung inherits NenO {
     callback bam_o();
     height: Token.cao_o_noi_dung;
     bo: Token.bo_the;
+    rong_hinh: Token.co_hinh_noi_dung;
     Rectangle {
         x: Token.k2;
         y: root.height - Token.net;
@@ -351,7 +367,7 @@ export component ONoiDung inherits NenO {
                 opacity: root.du_lieu.an ? Token.mo_an : 1;
             }
             if root.dang_doi_ten: ODoiTen {
-                height: Token.cao_nho;
+                cao_dong: Token.cao_nho;
             }
             Text {
                 text: root.du_lieu.vi_tri == "" ? root.du_lieu.loai : root.du_lieu.loai + "  ·  " + root.du_lieu.vi_tri;
@@ -594,10 +610,15 @@ component MucCot inherits Rectangle {
 // Bảng chọn cột (chuột phải vào hàng tiêu đề): bật / tắt, đổi thứ tự cột,
 // "Vừa nội dung mọi cột" (Ctrl + dấu cộng).
 export component BangCot inherits Rectangle {
+    // "More…": every Windows property (the "Choose details" dialog).
+    // "Thêm…": mọi thuộc tính Windows (hộp "Chọn chi tiết").
+    callback them();
     // Height available below the header row: the column list scrolls when the menu would not fit.
     // Chiều cao còn lại dưới hàng tiêu đề: danh sách cột cuộn khi bảng không vừa.
     in property <length> cao_toi_da: 10000px;
-    width: Token.rong_bang_chon;
+    // Wide enough for its longest row (names and shortcut grow with the text size).
+    // Đủ rộng cho hàng dài nhất (tên và phím tắt lớn theo cỡ chữ).
+    width: max(Token.rong_bang_chon, ds.preferred-width);
     height: min(ds.preferred-height, root.cao_toi_da);
     border-radius: Token.bo_the;
     background: Token.mat;
@@ -624,6 +645,7 @@ export component BangCot inherits Rectangle {
             vertical-stretch: 1;
             min-height: Token.cao_nut;
             preferred-height: ds_cot.preferred-height;
+            preferred-width: ds_cot.preferred-width;
             content-height: ds_cot.preferred-height;
             ds_cot := VerticalLayout {
                 spacing: Token.khe;
@@ -638,6 +660,38 @@ export component BangCot inherits Rectangle {
         Rectangle {
             height: Token.net;
             background: Token.vien;
+        }
+
+        Rectangle {
+            height: Token.cao_nut;
+            border-radius: Token.bo_28;
+            background: nut_them.has-hover ? Token.ro : Token.trong;
+            accessible-role: button;
+            accessible-label: @tr("More…");
+            HorizontalLayout {
+                padding-left: Token.k2;
+                padding-right: Token.k3;
+                spacing: Token.k2;
+                BieuTuong {
+                    width: Token.co_bt;
+                    ky_hieu: KyHieu.them;
+                    color: Token.chu_2;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("More…");
+                    font-size: Token.co_nut;
+                    color: Token.chu;
+                    vertical-alignment: center;
+                }
+            }
+
+            nut_them := TouchArea {
+                clicked => {
+                    root.them();
+                }
+            }
         }
 
         Rectangle {

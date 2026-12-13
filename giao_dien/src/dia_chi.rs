@@ -423,6 +423,11 @@ pub fn di_toi(bo: &BoDieuKhien, van_ban: &str) {
     let hien = thu_muc_hien(bo);
     an_goi_y(bo);
     match giai(van_ban, Some(&hien)) {
+        // Typed in a split tab, Settings opens in its own tab so the two panes stay as they are.
+        // Gõ ở tab đang chia đôi thì Cài đặt mở ở tab riêng, hai ngăn giữ nguyên.
+        Some(Dich::ThuMuc(d)) if vi_tri_ao::cua(&d) == Some(vi_tri_ao::ViTriAo::CaiDat) && bo.trang_thai.borrow().tab_hien().chia_doi => {
+            bo.mo_trang_cai_dat();
+        }
         Some(Dich::ThuMuc(d)) => {
             if vi_tri_ao::cua(&d).is_none() && d.is_dir() {
                 ghi_da_go(&d.to_string_lossy());

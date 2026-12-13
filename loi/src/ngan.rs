@@ -7,11 +7,11 @@
 
 use crate::lich_su::LichSu;
 use crate::liet_ke::{KetQuaLietKe, LoTim, YeuCauLietKe, YeuCauTim};
-use crate::muc::MucTep;
+use crate::muc::{GiaTriThem, KhoaThem, MucTep};
 use crate::sap_xep::{sap_xep, Cot, SapXep};
 use crate::vi_tri_ao::{self, ViTriAo};
 use crate::xem::{self, NhomTheo, XemThuMuc};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Maximum number of search results kept for display (the total match count is still counted fully).
@@ -142,6 +142,9 @@ pub struct Ngan {
     /// Sort criteria of the pending listing (the returned result is already sorted by it).
     /// Tiêu chí sắp xếp của lần liệt kê đang chờ (kết quả về đã sắp theo nó).
     sap_xep_yc: SapXep,
+    /// Windows property values needed for sorting / grouping are still being read.
+    /// Còn đang đọc giá trị thuộc tính Windows cần cho sắp xếp / nhóm.
+    dang_nap: bool,
 }
 
 impl Ngan {
@@ -171,6 +174,7 @@ impl Ngan {
             nhom_dong: HashSet::new(),
             cac_nhom: Vec::new(),
             sap_xep_yc: SapXep::default(),
+            dang_nap: false,
         }
     }
 
@@ -841,6 +845,29 @@ impl Ngan {
         let hom_nay = ngay_cua(bay_gio).unwrap_or((1970, 1, 1));
         let mut co_khoa: Vec<((u32, String), u32)> =
             self.hien.iter().map(|&i| (xem::khoa_nhom(&self.muc[i as usize], self.nhom, hom_nay, &ngay_cua), i)).collect();
+        // Property values order by value (9 before 10), not by their text.
+        // Giá trị thuộc tính xếp theo giá trị (9 trước 10), không theo chữ.
+        if let NhomTheo::Them(ma) = self.nhom {
+            let mut gia: Vec<(&KhoaThem, &str)> = self
+                .hien
+                .iter()
+                .filter_map(|&i| self.muc[i as usize].gia_tri_them(ma))
+                .filter_map(|g| g.khoa.as_ref().filter(|k| !matches!(k, KhoaThem::Ngay(_))).map(|k| (k, g.chu.as_str())))
+                .collect();
+            gia.sort_by(|a, b| a.0.so_voi(b.0).then_with(|| a.1.cmp(b.1)));
+            let mut bac: HashMap<&str, u32> = HashMap::new();
+            for (_, chu) in gia {
+                let sau = 100 + bac.len() as u32;
+                bac.entry(chu).or_insert(sau);
+            }
+            for ((thu_tu, nhan), i) in &mut co_khoa {
+                let m = &self.muc[*i as usize];
+                let la_gia = m.gia_tri_them(ma).is_some_and(|g| g.khoa.as_ref().is_some_and(|k| !matches!(k, KhoaThem::Ngay(_))));
+                if !m.la_thu_muc && la_gia {
+                    *thu_tu = bac.get(nhan.as_str()).copied().unwrap_or(*thu_tu);
+                }
+            }
+        }
         co_khoa.sort_by(|a, b| a.0.cmp(&b.0));
         let mut hien = Vec::with_capacity(co_khoa.len());
         let mut i = 0;
@@ -935,6 +962,72 @@ impl Ngan {
         self.sap_xep = sx;
         sap_xep(&mut self.muc, self.sap_xep);
         self.dung_lai_hien(ten_tro);
+    }
+
+    /// Windows property columns the current sort and grouping need.
+    /// Các cột thuộc tính Windows mà cách sắp xếp và nhóm hiện tại cần.
+    pub fn cot_can_nap(&self) -> Vec<i32> {
+        let mut ra = Vec::new();
+        if self.thu_tu_co_dinh() {
+            return ra;
+        }
+        if let Cot::Them(ma) = self.sap_xep.cot {
+            ra.push(ma);
+        }
+        if let NhomTheo::Them(ma) = self.nhom {
+            if !ra.contains(&ma) {
+                ra.push(ma);
+            }
+        }
+        ra
+    }
+    pub fn dang_nap(&self) -> bool {
+        self.dang_nap
+    }
+    /// Fills in the property values the sort and grouping need: `lay(folder, entry, columns)` gives
+    /// them when known. Returns up to `toi_da` files still unknown (folder, entry) for the caller to
+    /// read, and whether the list was re-sorted (only once every value is there, so rows do not
+    /// jump around meanwhile).
+    /// Điền các giá trị thuộc tính mà sắp xếp và nhóm cần: `lay(thư mục, mục, các cột)` trả về khi
+    /// đã biết. Trả tối đa `toi_da` tệp chưa biết (thư mục, mục) để bên gọi đọc, và danh sách có
+    /// vừa được sắp lại không (chỉ khi đã đủ mọi giá trị, để các hàng không nhảy trong lúc chờ).
+    pub fn nap_gia_tri(&mut self, toi_da: usize, mut lay: impl FnMut(&Path, &MucTep, &[i32]) -> Option<Vec<(i32, GiaTriThem)>>) -> (Vec<(PathBuf, MucTep)>, bool) {
+        let cot = self.cot_can_nap();
+        let mut thieu = Vec::new();
+        if cot.is_empty() || self.dang_tai {
+            self.dang_nap = false;
+            return (thieu, false);
+        }
+        let mut moi = false;
+        for i in 0..self.muc.len() {
+            let m = &self.muc[i];
+            if m.la_thu_muc || cot.iter().all(|c| m.gia_tri_them(*c).is_some()) {
+                continue;
+            }
+            let thu_muc = self.thu_muc_cua(m);
+            match lay(&thu_muc, m, &cot) {
+                Some(gia_tri) => {
+                    self.muc[i].dat_gia_tri_them(gia_tri);
+                    moi = true;
+                }
+                None => {
+                    thieu.push((thu_muc, m.clone()));
+                    if thieu.len() >= toi_da {
+                        break;
+                    }
+                }
+            }
+        }
+        // Values of earlier rounds wait for the last one, so "was reading" also counts as new.
+        // Giá trị của các đợt trước chờ đợt cuối, nên "đang đọc" cũng tính là có giá trị mới.
+        let xong = thieu.is_empty() && (moi || self.dang_nap);
+        self.dang_nap = !thieu.is_empty();
+        if xong {
+            let ten_tro = self.ten_tro();
+            sap_xep(&mut self.muc, self.sap_xep);
+            self.dung_lai_hien(ten_tro);
+        }
+        (thieu, xong)
     }
 
     /// Select the entry with key `ten` when the next listing arrives (after create, rename, paste...).
@@ -1039,6 +1132,29 @@ impl Ngan {
     /// Bỏ chọn hết (See more ▸ Select none). Hàng trỏ giữ nguyên.
     pub fn bo_chon_het(&mut self) {
         self.vung_chon.clear();
+    }
+
+    /// Keys of the selected entries.
+    /// Khoá của các mục đang chọn.
+    pub fn khoa_dang_chon(&self) -> &HashSet<String> {
+        &self.vung_chon
+    }
+
+    /// Drag-select: the rows `hang` the rectangle touches, on top of the selection `giu` kept from
+    /// before; `dao` (Ctrl) toggles the touched rows instead of adding them.
+    /// Quét chọn: các hàng `hang` khung chạm tới, cộng với vùng chọn `giu` giữ từ trước; `dao`
+    /// (Ctrl) thì đảo các hàng chạm tới thay vì thêm.
+    pub fn chon_quet(&mut self, hang: &[usize], giu: HashSet<String>, dao: bool) {
+        self.vung_chon = giu;
+        for khoa in hang.iter().filter_map(|h| self.hien.get(*h)).map(|i| self.muc[*i as usize].khoa_chon().into_owned()) {
+            if !(dao && self.vung_chon.remove(&khoa)) {
+                self.vung_chon.insert(khoa);
+            }
+        }
+        if let Some(h) = hang.first().filter(|h| **h < self.hien.len()) {
+            self.chon = Some(*h);
+            self.neo = Some(*h);
+        }
     }
 
     /// Invert selection (See more ▸ Invert selection): unselected displayed entries become
@@ -1660,6 +1776,36 @@ mod kiem_thu {
     }
 
     #[test]
+    fn nap_thuoc_tinh_roi_sap_va_nhom() {
+        let mut ngan = ngan_mau();
+        ngan.dat_nhom(NhomTheo::Khong);
+        assert!(ngan.cot_can_nap().is_empty());
+        ngan.dat_sap_xep(SapXep { cot: Cot::Them(8), giam: false });
+        let so_tep = (0..ngan.so_hien()).filter(|&i| !ngan.muc_hien(i).unwrap().la_thu_muc).count();
+        assert!(so_tep >= 2);
+        // Nothing known: one file at a time is asked for, nothing re-sorted.
+        // Chưa biết gì: mỗi lần hỏi một tệp, chưa sắp lại.
+        let (thieu, xong) = ngan.nap_gia_tri(1, |_, _, _| None);
+        assert!(thieu.len() == 1 && !xong && ngan.dang_nap());
+        // All known (longest name first): sorted once, then nothing left to do.
+        // Đã biết hết (tên dài nhất trước): sắp một lần, rồi không còn việc gì.
+        let lay = |_: &Path, m: &MucTep, cot: &[i32]| {
+            let so = -(m.ten.chars().count() as f64);
+            Some(cot.iter().map(|c| (*c, GiaTriThem { khoa: Some(KhoaThem::So(so)), chu: format!("{so}") })).collect())
+        };
+        let (thieu, xong) = ngan.nap_gia_tri(64, lay);
+        assert!(thieu.is_empty() && xong && !ngan.dang_nap());
+        let dai: Vec<usize> = (0..ngan.so_hien()).filter_map(|i| ngan.muc_hien(i)).filter(|m| !m.la_thu_muc).map(|m| m.ten.chars().count()).collect();
+        assert!(dai.windows(2).all(|w| w[0] >= w[1]), "{dai:?}");
+        assert!(!ngan.nap_gia_tri(64, lay).1);
+        // Grouped by the same property: groups follow the value, not the text ("-10" before "-9").
+        // Nhóm theo cùng thuộc tính: nhóm theo giá trị, không theo chữ ("-10" trước "-9").
+        ngan.dat_nhom(NhomTheo::Them(8));
+        let nhan: Vec<f64> = ngan.cac_nhom().iter().filter_map(|n| n.nhan.parse().ok()).collect();
+        assert!(!nhan.is_empty() && nhan.windows(2).all(|w| w[0] < w[1]), "{nhan:?}");
+    }
+
+    #[test]
     fn bo_chon_dao_chon_ctrl_space_go_nhanh() {
         let mut ngan = ngan_mau();
         ngan.bam_chon(1, false, false);
@@ -1682,6 +1828,22 @@ mod kiem_thu {
         assert!(ngan.go_nhanh_toi("b"));
         assert_eq!(ngan.muc_chon().unwrap().ten, "bao_cao_T10.docx");
         assert!(!ngan.go_nhanh_toi("zz"));
+    }
+
+    #[test]
+    fn quet_chon_thay_them_dao() {
+        let mut ngan = ngan_mau();
+        ngan.chon_quet(&[1, 2], HashSet::new(), false);
+        assert_eq!((ngan.cac_hang_chon(), ngan.chon()), (vec![1, 2], Some(1)));
+        // Shift adds to the kept selection, Ctrl toggles; rows past the end are ignored.
+        // Shift thêm vào vùng chọn giữ lại, Ctrl đảo; hàng quá cuối thì bỏ qua.
+        let giu = ngan.khoa_dang_chon().clone();
+        ngan.chon_quet(&[2, 3, 99], giu.clone(), false);
+        assert_eq!(ngan.cac_hang_chon(), [1, 2, 3]);
+        ngan.chon_quet(&[2, 3], giu.clone(), true);
+        assert_eq!(ngan.cac_hang_chon(), [1, 3]);
+        ngan.chon_quet(&[], giu, true);
+        assert_eq!(ngan.cac_hang_chon(), [1, 2]);
     }
 
     #[test]

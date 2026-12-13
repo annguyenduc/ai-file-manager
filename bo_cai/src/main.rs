@@ -1,4 +1,4 @@
-//! Bộ cài đặt / gỡ của Quản lý tệp (QuanLyTep-1.0.0-setup.exe).
+//! Bộ cài đặt / gỡ của Quản lý tệp (QuanLyTep-1.2.2-setup.exe).
 //!
 //! Có gói nối sau thì là bộ cài; không có gói (bản chép vào thư mục cài thành
 //! go_cai_dat.exe) thì là bộ gỡ / sửa đổi. Cài cho cả máy: manifest
@@ -318,6 +318,9 @@ fn an_cua_so(ui: &CuaSoCai) {
 /// Sáng / tối theo Windows (chỉ đọc), phông dự phòng như ứng dụng.
 fn ap_mau(ui: &CuaSoCai) {
     let token = ui.global::<Token>();
+    // The window has a fixed size: keep the smaller text steps.
+    // Cửa sổ có cỡ cố định: giữ bậc chữ nhỏ hơn.
+    token.set_them_chu(0.0);
     let toi = DangKyThat
         .doc(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme")
         .is_some_and(|g| g.du_lieu.first() == Some(&0));

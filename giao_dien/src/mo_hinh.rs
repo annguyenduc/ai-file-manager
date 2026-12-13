@@ -126,10 +126,8 @@ impl Model for MoHinhNgan {
             bt_goc: goc,
             // Windows property columns: only in Details with such a column on, for files of real folders.
             // Cột thuộc tính Windows: chỉ ở kiểu Chi tiết có bật cột đó, cho tệp của thư mục thật.
-            shell: if kieu == loi::xem::kieu::CHI_TIET && xem_gd::co_cot_shell() && (ngan.vi_tri_ao().is_none() || phu.is_some()) {
-                crate::cot_shell::cua(&ngan.thu_muc_cua(muc), muc)
-                    .map(|g| ModelRc::new(VecModel::from(g.into_iter().map(SharedString::from).collect::<Vec<_>>())))
-                    .unwrap_or_default()
+            shell: if kieu == loi::xem::kieu::CHI_TIET && (ngan.vi_tri_ao().is_none() || phu.is_some()) {
+                chu_cot_shell(crate::cot_shell::cua(&ngan.thu_muc_cua(muc), muc, &xem_gd::cot_shell_bat()))
             } else {
                 ModelRc::default()
             },
@@ -139,6 +137,19 @@ impl Model for MoHinhNgan {
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.bao
     }
+}
+
+/// Texts of the Windows property columns, each at its column id − 7 (what the row draws from).
+/// Chữ của các cột thuộc tính Windows, mỗi cột ở vị trí mã cột − 7 (hàng lấy từ đây để vẽ).
+fn chu_cot_shell(gia_tri: crate::cot_shell::GiaTri) -> ModelRc<SharedString> {
+    let Some(cuoi) = gia_tri.iter().map(|(ma, _)| ma - crate::cot_shell::MA_DAU).max() else { return ModelRc::default() };
+    let mut chu = vec![SharedString::new(); cuoi.max(0) as usize + 1];
+    for (ma, g) in gia_tri {
+        if let Some(o) = usize::try_from(ma - crate::cot_shell::MA_DAU).ok().and_then(|i| chu.get_mut(i)) {
+            *o = g.chu.into();
+        }
+    }
+    ModelRc::new(VecModel::from(chu))
 }
 
 /// Name color of an entry (Folder Options ▸ Show encrypted or compressed NTFS files in color):

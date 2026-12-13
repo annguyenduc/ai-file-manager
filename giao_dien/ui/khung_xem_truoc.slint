@@ -61,6 +61,14 @@ export component KhungXemTruoc inherits VerticalLayout {
     init => {
         GD.dat_o_xem(self.o_rong, self.o_cao, self.o_cao_tl);
     }
+    // Quick look closed: the image goes back to the size of this pane.
+    // Xem nhanh vừa đóng: hình trở về cỡ của khung này.
+    property <bool> dang_xem_nhanh: GD.xem_nhanh;
+    changed dang_xem_nhanh => {
+        if (!self.dang_xem_nhanh) {
+            GD.dat_o_xem(self.o_rong, self.o_cao, self.o_cao_tl);
+        }
+    }
     spacing: Token.k4;
 
     // Preview image of the selected file (store `xem_truoc`): as wide as the pane, keeping the
@@ -122,6 +130,7 @@ export component KhungXemTruoc inherits VerticalLayout {
                 font-size: Token.co_nhan;
                 color: Token.chu_3;
                 horizontal-alignment: center;
+                wrap: word-wrap;
             }
         }
     }

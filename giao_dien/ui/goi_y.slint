@@ -49,7 +49,11 @@ export component LopGoiY inherits Rectangle {
     }
 
     if GoiY.hien: Rectangle {
-        property <length> rong: chu_gy.preferred-width + 2 * Token.k2;
+        // As wide as its text, up to a limit and never wider than the window: a long tip wraps
+        // onto more lines instead of running off the window edge.
+        // Rộng bằng chữ, tới một giới hạn và không bao giờ rộng hơn cửa sổ: lời nhắc dài thì xuống
+        // dòng thay vì chạy ra ngoài mép cửa sổ.
+        property <length> rong: min(chu_gy.preferred-width + 2 * Token.k2 + 1px, Token.rong_goi_y_toi_da, root.width - 2 * Token.k1);
         width: rong;
         height: max(Token.cao_nho, chu_gy.preferred-height + 2 * Token.k1);
         x: max(Token.k1, min(root.width - rong - Token.k1, GoiY.x - rong / 2));
@@ -63,6 +67,8 @@ export component LopGoiY inherits Rectangle {
         drop-shadow-blur: Token.bong_mo / 2;
         chu_gy := Text {
             x: Token.k2;
+            width: parent.width - 2 * Token.k2;
+            wrap: word-wrap;
             text: GoiY.them == "" ? GoiY.chu : GoiY.chu + "\n" + GoiY.them;
             font-size: Token.co_nhan;
             color: Token.chu;

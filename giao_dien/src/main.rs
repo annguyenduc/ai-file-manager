@@ -26,6 +26,7 @@ mod cay_thu_muc;
 mod chuot;
 mod cong_cu;
 mod chi_tiet;
+mod chon_chi_tiet;
 mod cot_shell;
 mod dai_dien;
 mod chup;
@@ -46,6 +47,7 @@ mod kich_ban;
 mod keo_tab;
 mod lenh_tep;
 mod lien_ket;
+mod md_khoi;
 mod menu_moi;
 mod mang;
 mod thung_rac;
@@ -62,6 +64,9 @@ mod phien;
 mod phim_tat;
 mod quy_tac_gd;
 mod tham_so;
+mod ti_le;
+mod quet;
+mod tieu_diem;
 mod the_bay;
 mod tim_ca_may;
 mod tim_thu_muc;
@@ -70,6 +75,7 @@ mod theo_doi;
 mod tu_do;
 mod tuy_chon;
 mod xem_gd;
+mod xem_nhanh;
 
 slint::include_modules!();
 
@@ -165,6 +171,9 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     // Thư mục dữ liệu (kho hình, chỉ mục, cài đặt, nhật ký). Chế độ tự chạy
     // không có `--du-lieu` thì không ghi gì.
     du_lieu::dat(tham_so.thu_muc_du_lieu());
+    // Interface scale: a pinned size must reach Slint before any window or thread exists.
+    // Tỷ lệ giao diện: cỡ đã ghim phải tới Slint trước khi có cửa sổ hay luồng nào.
+    ti_le::khoi_dau();
     let cai_dat = cai_dat::CaiDat::doc();
     // Language for Rust texts from here on (Slint texts follow once the window exists).
     // Ngôn ngữ cho chữ phía Rust từ đây (chữ Slint đổi theo khi đã có cửa sổ).

@@ -10,7 +10,7 @@ Trình quản lý tệp cho Windows có một AI Agent làm việc ngay trong th
 
 AI File Manager giữ bố cục quen thuộc của File Explorer, thêm tab, chia đôi và tìm tức thì. Điểm cốt lõi là khung Agent: nó chạy Claude Code hoặc Antigravity CLI thật ngay trong thư mục đang xem, nên bạn hỏi và giao việc về tệp mà không phải rời cửa sổ.
 
-> Phiên bản **1.0.0** · Windows 10/11 64 bit · Viết bằng Rust, giao diện [Slint](https://slint.dev) · Giấy phép MIT
+> Phiên bản **1.2.2** · Windows 10/11 64 bit · Viết bằng Rust, giao diện [Slint](https://slint.dev) · Giấy phép MIT
 
 ## Khác biệt ở đâu
 
@@ -43,8 +43,8 @@ Danh sách đầy đủ: [Tính năng và cách dùng](docs/vi/su-dung.md).
 
 Lấy tệp ở [trang Releases](https://github.com/gabeohp91/ai-file-manager/releases/latest):
 
-- `AIFileManager-1.0.0-setup.exe`: bộ cài (nên dùng), kèm chỉ mục tìm nhanh.
-- `AIFileManager-1.0.0-win64.zip`: bản không cài, giải nén rồi chạy `quanlytep.exe`.
+- `AIFileManager-1.2.2-setup.exe`: bộ cài (nên dùng), kèm chỉ mục tìm nhanh.
+- `AIFileManager-1.2.2-win64.zip`: bản không cài, giải nén rồi chạy `quanlytep.exe`.
 
 Tệp chưa ký số nên Windows SmartScreen có thể cảnh báo: bấm *More info* → *Run anyway*. Trong menu Start và trong giao diện tiếng Việt, ứng dụng hiện tên **Quản lý tệp**.
 
@@ -63,6 +63,7 @@ CLI gửi những gì nó đọc cho máy chủ của nó (Anthropic hoặc Goog
 - [Cài đặt, chạy và gỡ bỏ](docs/vi/cai-dat.md)
 - [Dữ liệu và thay đổi hệ thống](docs/vi/du-lieu.md)
 - [Dựng từ mã nguồn](docs/vi/ma-nguon.md)
+- [Nhật ký thay đổi](CHANGELOG.md)
 
 ## Giấy phép
 
@@ -83,7 +84,7 @@ A Windows file manager with an AI agent that works right in the folder you have 
 
 AI File Manager keeps the familiar File Explorer layout and adds tabs, a split view and instant search. Its core is the Agent panel: it runs the real Claude Code or Antigravity CLI in the folder you are looking at, so you can ask about your files and hand off work without leaving the window.
 
-> Version **1.0.0** · Windows 10/11 64-bit · Written in Rust with a [Slint](https://slint.dev) user interface · MIT License
+> Version **1.2.2** · Windows 10/11 64-bit · Written in Rust with a [Slint](https://slint.dev) user interface · MIT License
 
 The screenshots above show the Vietnamese interface; the app also runs in English.
 
@@ -112,8 +113,8 @@ Full list: [Features and everyday use](docs/en/usage.md).
 
 Get the files from the [Releases page](https://github.com/gabeohp91/ai-file-manager/releases/latest):
 
-- `AIFileManager-1.0.0-setup.exe`: installer (recommended), includes the fast search index.
-- `AIFileManager-1.0.0-win64.zip`: portable, unzip and run `quanlytep.exe`.
+- `AIFileManager-1.2.2-setup.exe`: installer (recommended), includes the fast search index.
+- `AIFileManager-1.2.2-win64.zip`: portable, unzip and run `quanlytep.exe`.
 
 The files are not code-signed, so Windows SmartScreen may warn: click *More info* → *Run anyway*. In the Start menu the app is listed under its Vietnamese name **Quản lý tệp**.
 
@@ -132,6 +133,7 @@ The CLI sends what it reads to its own servers (Anthropic or Google) under your 
 - [Install, run and uninstall](docs/en/install.md)
 - [Data and system changes](docs/en/data.md)
 - [Build from source](docs/en/source.md)
+- [Changelog](CHANGELOG.md#english)
 
 ## License
 

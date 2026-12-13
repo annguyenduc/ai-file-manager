@@ -8,6 +8,7 @@
 use crate::bo_dau;
 use crate::muc::MucTep;
 use crate::ngon_ngu::tr;
+use crate::muc::KhoaThem;
 use crate::sap_xep::{Cot, SapXep};
 use std::collections::VecDeque;
 
@@ -96,11 +97,15 @@ pub fn la_hang(k: u8) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NhomTheo {
     #[default]
-    Khong = 0,
-    Ten = 1,
-    NgaySua = 2,
-    Loai = 3,
-    KichThuoc = 4,
+    Khong,
+    Ten,
+    NgaySua,
+    Loai,
+    KichThuoc,
+    NgayTao,
+    /// A Windows property, by column id (`sap_xep::MA_THEM_DAU`…).
+    /// Một thuộc tính Windows, theo mã cột (`sap_xep::MA_THEM_DAU`…).
+    Them(i32),
 }
 
 impl NhomTheo {
@@ -110,7 +115,20 @@ impl NhomTheo {
             2 => NhomTheo::NgaySua,
             3 => NhomTheo::Loai,
             4 => NhomTheo::KichThuoc,
+            5 => NhomTheo::NgayTao,
+            n if n >= crate::sap_xep::MA_THEM_DAU => NhomTheo::Them(n),
             _ => NhomTheo::Khong,
+        }
+    }
+    pub fn so(self) -> i32 {
+        match self {
+            NhomTheo::Khong => 0,
+            NhomTheo::Ten => 1,
+            NhomTheo::NgaySua => 2,
+            NhomTheo::Loai => 3,
+            NhomTheo::KichThuoc => 4,
+            NhomTheo::NgayTao => 5,
+            NhomTheo::Them(n) => n,
         }
     }
 }
@@ -254,6 +272,25 @@ pub fn khoa_nhom(muc: &MucTep, nhom: NhomTheo, hom_nay: Ngay, ngay_cua: &dyn Fn(
             let i = nhom_ngay(muc.ngay_sua.and_then(ngay_cua), hom_nay);
             (i as u32, tr(NHOM_NGAY_EN[i], NHOM_NGAY[i]).to_string())
         }
+        NhomTheo::NgayTao => {
+            let i = nhom_ngay(muc.ngay_tao.and_then(ngay_cua), hom_nay);
+            (i as u32, tr(NHOM_NGAY_EN[i], NHOM_NGAY[i]).to_string())
+        }
+        // Folders first, then the values (`Ngan::chia_nhom` puts them in order), files without one last.
+        // Thư mục trước, rồi tới các giá trị (`Ngan::chia_nhom` xếp thứ tự), tệp không có giá trị ở cuối.
+        NhomTheo::Them(ma) => {
+            if muc.la_thu_muc {
+                return (0, tr(NHOM_CO_EN[0], NHOM_CO[0]).to_string());
+            }
+            match muc.gia_tri_them(ma).map(|g| (&g.khoa, &g.chu)) {
+                Some((Some(KhoaThem::Ngay(giay)), _)) => {
+                    let i = nhom_ngay(ngay_cua(*giay), hom_nay);
+                    (1 + i as u32, tr(NHOM_NGAY_EN[i], NHOM_NGAY[i]).to_string())
+                }
+                Some((Some(_), chu)) => (1, chu.clone()),
+                _ => (u32::MAX, tr("Unspecified", "Không có").to_string()),
+            }
+        }
         NhomTheo::KichThuoc => {
             let i = nhom_co(muc);
             (i as u32, tr(NHOM_CO_EN[i], NHOM_CO[i]).to_string())
@@ -350,7 +387,7 @@ impl KhoXem {
     pub fn ghi(&self) -> String {
         let mut ra = String::new();
         for (d, x) in &self.muc {
-            ra.push_str(&format!("{}\t{}\t{}\t{}\t{}\n", x.kieu, x.sap_xep.cot as i32, u8::from(x.sap_xep.giam), x.nhom as i32, d));
+            ra.push_str(&format!("{}\t{}\t{}\t{}\t{}\n", x.kieu, x.sap_xep.cot.so(), u8::from(x.sap_xep.giam), x.nhom.so(), d));
         }
         ra
     }

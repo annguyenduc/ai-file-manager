@@ -303,6 +303,17 @@ fn nhan_o(goc: &Path) -> String {
     String::from_utf16_lossy(&nhan[..dai])
 }
 
+/// Google Drive labels its drives "address - Google Drive" cut to 32 characters ("me@example.com -
+/// Goog..."): the cut-off ending says nothing, so only the part before it is shown.
+/// Google Drive đặt nhãn ổ là "địa chỉ - Google Drive" cắt còn 32 ký tự ("me@example.com - Goog..."):
+/// phần đuôi bị cắt không nói lên gì, nên chỉ hiện phần trước nó.
+fn gon_nhan(nhan: &str) -> &str {
+    match nhan.strip_suffix("...").and_then(|n| n.rsplit_once(" - ")) {
+        Some((dau, duoi)) if !dau.trim().is_empty() && "Google Drive".starts_with(duoi.trim()) => dau.trim(),
+        _ => nhan,
+    }
+}
+
 /// The drives currently present. Only reads labels of fixed drives to avoid waiting on network drives
 /// or removable drives that are not ready. With `doc_nhan` off no label is read and every drive
 /// shows a generic name (used for automated screenshots, since drive labels are the user's
@@ -333,7 +344,7 @@ pub fn o_dia(doc_nhan: bool) -> Vec<LoiTat> {
         }
         let nhan = if doc_nhan && kieu == O_CO_DINH { nhan_o(&goc) } else { String::new() };
         let ten = if !nhan.is_empty() {
-            nhan
+            gon_nhan(&nhan).to_string()
         } else if kieu == O_CO_DINH {
             tr("Local Disk", "Ổ đĩa").to_string()
         } else {
@@ -436,6 +447,10 @@ mod kiem_thu {
 
     #[test]
     fn co_o_dia_va_trang_chu() {
+        assert_eq!(gon_nhan("me@example.com - Google ..."), "me@example.com");
+        assert_eq!(gon_nhan("me@example.com - Goo..."), "me@example.com");
+        assert_eq!(gon_nhan("Dữ liệu - cũ..."), "Dữ liệu - cũ...");
+        assert_eq!(gon_nhan("Data - Google Drive"), "Data - Google Drive");
         let o = o_dia(true);
         assert_eq!(o.len(), o_dia(false).len());
         assert!(!o.is_empty());

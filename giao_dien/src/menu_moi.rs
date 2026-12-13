@@ -614,26 +614,19 @@ fn mo_con(bo: &BoDieuKhien, i: i32) {
         .map(|(ten, k, ky)| chon(muc(ten, ky, "", format!("xem:{k}")), ngan.kieu == k))
         .collect(),
         "sx" => {
-            let mut v: Vec<MucMenuGD> = [
-                (tr("Name", "Tên"), 0),
-                (tr("Date modified", "Ngày sửa đổi"), 1),
-                (tr("Type", "Loại"), 2),
-                (tr("Size", "Kích thước"), 3),
-                (tr("Date created", "Ngày tạo"), 4),
-            ]
-            .into_iter()
-            .map(|(ten, c)| chon(muc(ten, "", "", format!("sx:{c}:{}", u8::from(ngan.giam))), ngan.cot == c))
-            .collect();
+            let mut v: Vec<MucMenuGD> =
+                gd.get_cot_xep().iter().map(|c| chon(muc(&c.ten, "", "", format!("sx:{}:{}", c.ma, u8::from(ngan.giam))), c.bat)).collect();
+            v.push(muc(tr("More…", "Thêm…"), "", "", "them_ct:0"));
             v.push(vach());
             v.push(chon(muc(tr("Ascending", "Tăng dần"), "", "", format!("sx:{}:0", ngan.cot)), !ngan.giam));
             v.push(chon(muc(tr("Descending", "Giảm dần"), "", "", format!("sx:{}:1", ngan.cot)), ngan.giam));
             v
         }
-        "nhom" => [tr("(None)", "(Không)"), tr("Name", "Tên"), tr("Date modified", "Ngày sửa đổi"), tr("Type", "Loại"), tr("Size", "Kích thước")]
-            .into_iter()
-            .enumerate()
-            .map(|(k, ten)| chon(muc(ten, "", "", format!("nhom:{k}")), gd.get_nhom_theo() == k as i32))
-            .collect(),
+        "nhom" => {
+            let mut v: Vec<MucMenuGD> = gd.get_nhom_xep().iter().map(|n| chon(muc(&n.ten, "", "", format!("nhom:{}", n.ma)), n.bat)).collect();
+            v.push(muc(tr("More…", "Thêm…"), "", "", "them_ct:0"));
+            v
+        }
         "moi" => {
             let mut v = vec![
                 muc(tr("Folder", "Thư mục"), kh::THU_MUC_MOI, "Ctrl+Shift+N", "moi:0"),
@@ -765,6 +758,7 @@ fn chay(bo: &BoDieuKhien, lenh: &str) {
                     gd.invoke_dat_sap_xep(so(c), g == "1");
                 }
                 "nhom" => gd.invoke_dat_nhom(so(gia_tri)),
+                "them_ct" => gd.invoke_mo_chon_chi_tiet(false),
                 "moi" => gd.invoke_tao_moi(so(gia_tri)),
                 "moi_loai" => gd.invoke_tao_moi_loai(so(gia_tri)),
                 _ => {}

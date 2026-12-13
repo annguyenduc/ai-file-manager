@@ -235,13 +235,21 @@ export global Token {
     // chữ tăng thêm `them_dong` cho mỗi dòng chữ nó chứa.
     in property <float> ti_le_chu: 1.0;
     out property <length> them_dong: (ti_le_chu - 1) * 18px;
+    // Text sizes 13 / 14 / 15 / 16 / 18, the same steps as EDT Dịch truyện. The installer window
+    // has a fixed size and keeps the smaller steps (`them_chu` 0).
+    // Cỡ chữ 13 / 14 / 15 / 16 / 18, cùng các bậc với EDT Dịch truyện. Cửa sổ bộ cài có cỡ cố định
+    // nên giữ bậc nhỏ hơn (`them_chu` 0).
+    in property <length> them_chu: 1px;
+    // Widths that hold text.
+    // Các bề rộng chứa chữ.
+    out property <float> ti_le_rong: ti_le_chu * 1.07;
     // Default widths of the text columns and of the navigation pane grow with the text too (read
     // when the app opens; widths the user dragged are kept).
     // Bề rộng mặc định của các cột chữ và ngăn điều hướng cũng to theo chữ (đọc lúc mở ứng dụng;
     // bề rộng người dùng đã kéo thì giữ).
-    out property <length> co_nhan: 12px * ti_le_chu;
-    out property <length> co_nut: 13px * ti_le_chu;
-    out property <length> co_than: 14px * ti_le_chu;
+    out property <length> co_nhan: (12px + them_chu) * ti_le_chu;
+    out property <length> co_nut: (13px + them_chu) * ti_le_chu;
+    out property <length> co_than: (14px + them_chu) * ti_le_chu;
     out property <length> co_khoi: 16px * ti_le_chu;
     out property <length> co_lon: 18px * ti_le_chu;
     out property <int> dam: 600;
@@ -324,8 +332,8 @@ export global Token {
     // ----- Bề rộng, nét -----
     // Default widths (the user drags the splitters; the real widths live in GD and cai_dat.txt).
     // Bề rộng mặc định (người dùng kéo thanh chia; bề rộng thật nằm ở GD và cai_dat.txt).
-    out property <length> rong_ngan_trai: 220px * ti_le_chu;
-    out property <length> rong_ngan_trai_min: 160px * ti_le_chu;
+    out property <length> rong_ngan_trai: 220px * ti_le_rong;
+    out property <length> rong_ngan_trai_min: 160px * ti_le_rong;
     out property <length> rong_ngan_trai_toi_da: 480px;
     // Navigation pane collapsed to icons only; dragging narrower than nguong_gon collapses it.
     // Ngăn điều hướng thu về chỉ còn biểu tượng; kéo hẹp hơn nguong_gon thì thu lại.
@@ -342,8 +350,8 @@ export global Token {
     out property <length> vach_keo: 2px;
     // Layout breakpoints (window width).
     // Điểm gãy bố cục (bề ngang cửa sổ).
-    out property <length> diem_lenh_gon: 1180px;   // Sort / View lose their labels, Single/Split becomes one button / Sắp xếp / Xem bỏ chữ, Một ngăn/Chia đôi thành một nút
-    out property <length> diem_lenh_an: 980px;     // secondary commands move into "…" / lệnh phụ dồn vào "…"
+    out property <length> diem_lenh_gon: 1220px;   // Sort / View lose their labels, Single/Split becomes one button / Sắp xếp / Xem bỏ chữ, Một ngăn/Chia đôi thành một nút
+    out property <length> diem_lenh_an: 1000px;     // secondary commands move into "…" / lệnh phụ dồn vào "…"
     out property <length> diem_hep: 900px;         // right pane floats over the list, search box narrows / khung phải nổi trên danh sách, ô tìm hẹp lại
     out property <length> diem_rat_hep: 760px;     // navigation pane collapses to icons, clipboard commands move into "…" / ngăn điều hướng thu về biểu tượng, lệnh bảng tạm dồn vào "…"
     out property <length> rong_tim_hep: 200px;
@@ -356,6 +364,13 @@ export global Token {
     out property <length> cao_nhap_min: 44px;
     out property <length> cao_nhap_toi_da: 320px;
     out property <length> rong_tim: 340px;
+    // Address box: what the row holds beside the trail and the search box (buttons, icon, paddings),
+    // and the trail widths under which only one, then two, named segments are kept.
+    // Ô địa chỉ: phần hàng chứa ngoài chuỗi mảnh và ô tìm (các nút, biểu tượng, đệm), và các bề
+    // rộng chuỗi mà dưới đó chỉ giữ một, rồi hai, mảnh có tên.
+    out property <length> rong_quanh_dia_chi: 240px;
+    out property <length> diem_dia_chi_1: 230px * ti_le_rong;
+    out property <length> diem_dia_chi_2: 380px * ti_le_rong;
     out property <length> rong_nut_cua_so: 46px;
     out property <length> rong_tab_toi_da: 220px;
     out property <length> canh_doi_kich: 6px;
@@ -390,10 +405,10 @@ export global Token {
     out property <length> rong_dia_chi_min: 220px;
     out property <length> rong_tab_min: 96px;
     out property <length> rong_khoang_keo_min: 48px;
-    out property <length> rong_cot_ngay: 136px * ti_le_chu;
-    out property <length> rong_cot_loai: 132px * ti_le_chu;
-    out property <length> rong_cot_kich_thuoc: 80px * ti_le_chu;
-    out property <length> rong_nhan_thong_tin: 96px;
+    out property <length> rong_cot_ngay: 136px * ti_le_rong;
+    out property <length> rong_cot_loai: 132px * ti_le_rong;
+    out property <length> rong_cot_kich_thuoc: 80px * ti_le_rong;
+    out property <length> rong_nhan_thong_tin: 104px;
     out property <length> cao_vach: 20px;
     out property <length> cao_nhan_phim: (20px) + them_dong;
     // "Large icons" view: grid tiles, thumbnail 96 (exactly the store's CO_NHO size).
@@ -402,33 +417,35 @@ export global Token {
     // Minimum grid tile width; columns stretch evenly to fill the width.
     // Bề rộng tối thiểu của ô lưới; các cột giãn đều cho hết bề ngang.
     out property <length> rong_o_luoi: 120px;
-    out property <length> cao_o_luoi: (148px) + 2 * them_dong;
+    out property <length> cao_o_luoi: (152px) + 2 * them_dong;
     // A dragged tab this far above or below the tab strip leaves into a card of its own.
     // Tab đang kéo cách dải tab chừng này lên trên hay xuống dưới thì tách ra thành thẻ riêng.
     out property <length> nguong_tach_tab: 24px;
-    // Two lines of a tile name (12 px text), the most a grid tile shows.
-    // Hai dòng tên ô (chữ 12 px), nhiều nhất một ô lưới hiện.
-    out property <length> cao_hai_dong_nhan: (32px) + 2 * them_dong;
+    // Two lines of a tile name (13 px text), the most a grid tile shows.
+    // Hai dòng tên ô (chữ 13 px), nhiều nhất một ô lưới hiện.
+    out property <length> cao_hai_dong_nhan: (36px) + 2 * them_dong;
     // "Extra large icons" view: 256 thumbnail (the store's CO_LON) shown at 192.
     // Kiểu xem "Biểu tượng rất lớn": hình 256 (CO_LON của kho) hiện ở cỡ 192.
     out property <length> co_hinh_rat_lon: 192px;
     out property <length> rong_o_rat_lon: 216px;
-    out property <length> cao_o_rat_lon: (252px) + 2 * them_dong;
+    out property <length> cao_o_rat_lon: (256px) + 2 * them_dong;
     // "Content" view: one row per item, thumbnail, date and size column on the right.
     // Kiểu xem "Nội dung": mỗi mục một hàng, hình, cột ngày và kích thước bên phải.
     out property <length> cao_o_noi_dung: (72px) + 2 * them_dong;
     out property <length> co_hinh_noi_dung: 56px;
-    out property <length> rong_cot_noi_dung: 240px * ti_le_chu;
+    out property <length> rong_cot_noi_dung: 240px * ti_le_rong;
     // "Location" column of Whole PC search results.
     // Cột "Vị trí" của kết quả tìm cả máy.
-    out property <length> rong_cot_vi_tri: 220px * ti_le_chu;
+    out property <length> rong_cot_vi_tri: 220px * ti_le_rong;
     // Search mode button in the search box, search settings panel.
     // Nút chọn chế độ tìm trong ô tìm, bảng cài đặt tìm.
-    out property <length> rong_bang_cai_dat: 300px;
-    // Settings page: group column, maximum content width, toggle switch.
-    // Trang Cài đặt: cột nhóm, bề rộng tối đa của nội dung, công tắc.
-    out property <length> rong_cot_cai_dat: 248px;
-    out property <length> rong_noi_dung_cai_dat: 860px;
+    out property <length> rong_bang_cai_dat: 320px;
+    // Settings page: group column, toggle switch.
+    // Trang Cài đặt: cột nhóm, công tắc.
+    out property <length> rong_cot_cai_dat: 268px;
+    // Narrowest the settings column stays beside the full group column; under it the group column folds to icons.
+    // Bề rộng hẹp nhất mà cột cài đặt còn nằm cạnh cột nhóm đầy đủ; hẹp hơn thì cột nhóm thu về biểu tượng.
+    out property <length> rong_noi_dung_cai_dat_min: 370px * ti_le_rong;
     out property <length> rong_cong_tac: 40px;
     out property <length> cao_cong_tac: 20px;
     // Installer / uninstaller window (bo_cai/ui/bo_cai.slint).
@@ -436,10 +453,22 @@ export global Token {
     out property <length> rong_bo_cai: 480px;
     // In-app confirmation dialog, dims the background while open.
     // Hộp xác nhận nội bộ, phủ nền khi hộp mở.
-    out property <length> rong_hop: 420px;
+    out property <length> rong_hop: 440px;
     // "New", "Sort" menus; copy progress bar in the status bar.
     // Bảng chọn "Mới", "Sắp xếp"; thanh tiến độ chép ở thanh trạng thái.
     out property <length> rong_bang_chon: 248px;
+    // Narrowest a folded segmented control gets (current choice + chevron).
+    // Bề rộng hẹp nhất của phân đoạn khi gập (lựa chọn đang dùng + mũi tên).
+    out property <length> rong_phan_doan_gap: 120px;
+    // Narrowest the text of a Settings card (icon chip included) stays beside its control.
+    // Bề rộng hẹp nhất mà phần chữ của thẻ Cài đặt (kể cả ô biểu tượng) còn nằm cạnh điều khiển.
+    out property <length> rong_chu_the_min: 220px * ti_le_rong;
+    // Narrowest a file list gets when the view is split in two.
+    // Bề rộng hẹp nhất của một danh sách tệp khi chia đôi.
+    out property <length> rong_ngan_ds_min_doi: 180px;
+    // Widest a tooltip gets before its text wraps.
+    // Bề rộng lớn nhất của lời nhắc trước khi chữ xuống dòng.
+    out property <length> rong_goi_y_toi_da: 420px * ti_le_rong;
     out property <length> rong_thanh_tien_do: 120px;
     out property <color> phu_nen: tuong_phan_cao ? hc_nen.with-alpha(0.6) : toi ? #000000a0 : #0b0e1666;
     // Plan step list: max height before scrolling, height of one step.
@@ -470,25 +499,25 @@ export global Token {
     // Medium icons: minimum tile width, height (48 image and a two-line name).
     // Biểu tượng vừa: ô rộng tối thiểu, cao (hình 48 và tên hai dòng).
     out property <length> rong_o_vua: 104px;
-    out property <length> cao_o_vua: (100px) + 2 * them_dong;
+    out property <length> cao_o_vua: (104px) + 2 * them_dong;
     // Small icons, List view columns: single-row tile (16 icon and name).
     // Biểu tượng nhỏ, cột của kiểu Danh sách: ô một hàng (biểu tượng 16 và tên).
     out property <length> rong_o_nho: 220px;
-    out property <length> rong_cot_ds: 240px * ti_le_chu;
+    out property <length> rong_cot_ds: 240px * ti_le_rong;
     // Tiles: 48 icon, name, type, size.
     // Ô (Tiles): biểu tượng 48, tên, loại, kích thước.
     out property <length> rong_o_tile: 264px;
     out property <length> cao_o_tile: (72px) + 3 * them_dong;
     // Details columns: default width of the Date created, Attributes columns; minimum width
-    // of a column and of the Name column; resize handle; estimated width of one size-13 character (size to fit).
+    // of a column and of the Name column; resize handle; estimated width of one size-14 character (size to fit).
     // Cột Chi tiết: bề rộng mặc định của cột Ngày tạo, Thuộc tính; bề rộng tối thiểu
-    // một cột, của cột Tên; tay kéo giãn; bề rộng ước của một ký tự chữ 13 (vừa nội dung).
-    out property <length> rong_cot_ngay_tao: 136px * ti_le_chu;
+    // một cột, của cột Tên; tay kéo giãn; bề rộng ước của một ký tự chữ 14 (vừa nội dung).
+    out property <length> rong_cot_ngay_tao: 136px * ti_le_rong;
     // Windows property columns (src/cot_shell.rs): Authors, Title, Tags, Dimensions, Length, Pages
     // (Date taken uses rong_cot_ngay).
     // Cột thuộc tính Windows (src/cot_shell.rs): Tác giả, Tiêu đề, Thẻ, Kích thước ảnh, Thời lượng,
     // Số trang (Ngày chụp dùng rong_cot_ngay).
-    out property <length> rong_cot_tac_gia: 160px * ti_le_chu;
+    out property <length> rong_cot_tac_gia: 160px * ti_le_rong;
     // Folder tile with a picture inside (ThuMucCoAnh, like the File Explorer 11 folder): back with
     // its tab, front flap; the picture is framed in white.
     // Ô thư mục có ảnh bên trong (ThuMucCoAnh, như thư mục của File Explorer 11): thân sau có tai,
@@ -497,17 +526,17 @@ export global Token {
     out property <color> thu_muc_truoc: #ffc83d;
     out property <color> thu_muc_truoc_vien: #ffd96b;
     out property <color> vien_anh_thu_muc: #ffffff;
-    out property <length> rong_cot_tieu_de: 200px * ti_le_chu;
-    out property <length> rong_cot_the: 160px * ti_le_chu;
-    out property <length> rong_cot_kich_thuoc_anh: 112px * ti_le_chu;
-    out property <length> rong_cot_thoi_luong: 88px * ti_le_chu;
-    out property <length> rong_cot_so_trang: 72px * ti_le_chu;
-    out property <length> rong_cot_thuoc_tinh: 88px * ti_le_chu;
+    out property <length> rong_cot_tieu_de: 200px * ti_le_rong;
+    out property <length> rong_cot_the: 160px * ti_le_rong;
+    out property <length> rong_cot_kich_thuoc_anh: 112px * ti_le_rong;
+    out property <length> rong_cot_thoi_luong: 88px * ti_le_rong;
+    out property <length> rong_cot_so_trang: 72px * ti_le_rong;
+    out property <length> rong_cot_thuoc_tinh: 88px * ti_le_rong;
     out property <length> rong_cot_min: 56px;
-    out property <length> rong_cot_ten_min: 160px * ti_le_chu;
+    out property <length> rong_cot_ten_min: 160px * ti_le_rong;
     out property <length> rong_cot_toi_da: 480px;
     out property <length> rong_keo_cot: 8px;
-    out property <length> rong_ky_tu: 7px;
+    out property <length> rong_ky_tu: 7.5px;
     // Item check boxes for selection (View ▸ Show ▸ Item check boxes).
     // Ô đánh dấu để chọn (Xem ▸ Hiện ▸ Ô đánh dấu).
     out property <length> rong_o_danh_dau: 20px;
@@ -531,10 +560,10 @@ export global Token {
     out property <length> rong_mui_ten: 20px;
     // The search box's "Filter" panel (three columns: Type, Date modified, Size).
     // Bảng "Bộ lọc" của ô tìm (ba cột: Loại, Ngày sửa, Cỡ).
-    out property <length> rong_bo_loc: 600px;
+    out property <length> rong_bo_loc: 640px;
     // Keyboard shortcuts panel (F1): width, max height, key column.
     // Bảng phím tắt (F1): bề rộng, cao tối đa, cột phím.
-    out property <length> rong_phim_tat: 680px;
+    out property <length> rong_phim_tat: 720px;
     out property <length> cao_phim_tat_toi_da: 600px;
     out property <length> rong_cot_phim: 280px;
     // Insertion marker when dragging a tab.

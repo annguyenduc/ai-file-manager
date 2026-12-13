@@ -997,6 +997,9 @@ mod nguon_ole {
 /// Starts dragging the selected items of pane `ngan` (selecting row `hang` first if not selected).
 /// Bắt đầu kéo các mục đang chọn của ngăn `ngan` (chọn hàng `hang` trước nếu chưa chọn).
 fn bat_dau_keo(hwnd: isize, x: i32, y: i32, phai: bool, ngan: usize, hang: usize) {
+    // A drag is neither half of a double-click nor a slow click to rename.
+    // Kéo không phải nửa lần bấm đúp, cũng không phải bấm chậm để đổi tên.
+    crate::noi_day::quen_bam();
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
     use windows::Win32::System::Ole::{DoDragDrop, IDropSource, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
@@ -1095,6 +1098,11 @@ unsafe extern "system" fn xu_ly(hwnd: windows_sys::Win32::Foundation::HWND, msg:
                     let (x, y) = xy();
                     if (x - x0).abs() > GetSystemMetrics(SM_CXDRAG) || (y - y0).abs() > GetSystemMetrics(SM_CYDRAG) {
                         NHAN.with(|n| n.set(None));
+                        // The press was on the empty part of a row: a drag-select (src/quet.rs).
+                        // Cú nhấn vào phần trống của hàng: là quét chọn (src/quet.rs).
+                        if !phai && crate::quet::dang_cho() {
+                            return DefSubclassProc(hwnd, msg, wparam, lparam);
+                        }
                         CHO_CHON.with(|c| c.set(None));
                         bat_dau_keo(hwnd as isize, x0, y0, phai, ngan, hang);
                         return 0;

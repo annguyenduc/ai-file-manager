@@ -22,8 +22,16 @@
 //! - "dai" / "dài": kết quả công cụ 300 KB, chữ 300 KB;
 //! - "ma" / "mã": trả lời có tiêu đề, danh sách, khối mã;
 //! - "cham" / "chậm": không trả lời (ngủ một giờ);
+//! - "nghi lau" / "nghĩ lâu": (claude) báo đang chờ máy chủ, lỗi 529 sẽ thử lại, rồi suy nghĩ
+//!   `AGENT_GIA_NGHI_GIAY` giây (mặc định 30) với tin `thinking_tokens` mỗi nửa giây, viết
+//!   tham số một công cụ Write, rồi trả lời "Nghĩ xong.";
 //! - "chet" / "chết": thoát giữa chừng (mã 3), in một dòng vào stderr;
 //! - "dang nhap" / "đăng nhập": lỗi chưa đăng nhập;
+//! - "tu choi muc" / "từ chối mức": có `--effort` thì từ chối như agy 1.5.29 ("invalid model
+//!   selection … conflicts with --effort", 0 token; kiểu agy thoát mã 1), không có thì trả lời
+//!   các cờ đã nhận;
+//! - "tu choi mo hinh" / "từ chối mô hình": có `--model` thì từ chối như Claude Code ("There's an
+//!   issue with the selected model", 0 token), không có thì trả lời các cờ đã nhận;
 //! - khác: "Đã nhận: <lời nhắn>" chạy dần ba mẩu.
 //!
 //! Ngoài phiên, chương trình còn trả lời các lệnh mà thẻ CLI trong Cài đặt › Agent chạy
@@ -257,9 +265,54 @@ impl Gia {
             let e = if self.claude { "Invalid API key · Please run /login" } else { "Not authenticated: please sign in to Antigravity" };
             return self.ket_qua(false, e, Vec::new());
         }
+        if co(&["tu choi"]) {
+            let (mo_hinh, muc) = (self.sau("--model"), self.sau("--effort"));
+            let loi = match (co(&["mo hinh"]), &mo_hinh, &muc) {
+                (false, m, Some(n)) => {
+                    let m = m.clone().unwrap_or_else(|| "mac-dinh".into());
+                    Some(format!("invalid model selection (--model \"{m}\" --effort \"{n}\"): --model {m} conflicts with --effort={n}"))
+                }
+                (true, Some(m), _) => Some(format!("There's an issue with the selected model ({m}). It may not exist or you may not have access to it.")),
+                _ => None,
+            };
+            if let Some(loi) = loi {
+                self.ket_qua(false, &loi, Vec::new());
+                if !self.claude {
+                    std::process::exit(1);
+                }
+                return;
+            }
+            let cuoi = format!("Đã chạy với --model {} --effort {}", mo_hinh.as_deref().unwrap_or("(không)"), muc.as_deref().unwrap_or("(không)"));
+            self.chu(3, std::slice::from_ref(&cuoi));
+            return self.ket_qua(true, &cuoi, Vec::new());
+        }
         if co(&["chet"]) {
             eprintln!("agent giả: dừng giữa chừng");
             std::process::exit(3);
+        }
+        if co(&["nghi lau"]) && self.claude {
+            in_dong(json!({"type":"system","subtype":"status","status":"requesting","session_id":self.phien}));
+            std::thread::sleep(Duration::from_millis(600));
+            in_dong(json!({"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":1500,"error_status":529,"error":"overloaded","session_id":self.phien}));
+            std::thread::sleep(Duration::from_millis(1500));
+            let id = self.id_tin();
+            self.su(json!({"type":"message_start","message":{"id":id,"type":"message","role":"assistant","content":[],"model":"gia"}}));
+            self.su(json!({"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}));
+            let giay: u64 = std::env::var("AGENT_GIA_NGHI_GIAY").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
+            for i in 1..=giay * 2 {
+                std::thread::sleep(Duration::from_millis(500));
+                in_dong(json!({"type":"system","subtype":"thinking_tokens","estimated_tokens":i * 137,"estimated_tokens_delta":137,"session_id":self.phien}));
+            }
+            self.su(json!({"type":"content_block_stop","index":0}));
+            self.su(json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_nghi","name":"Write","input":{}}}));
+            self.su(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"file_path\": \"khung.py\", \"content\": \""}}));
+            for _ in 0..6 {
+                std::thread::sleep(Duration::from_millis(300));
+                self.su(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"x".repeat(1500)}}));
+            }
+            self.su(json!({"type":"content_block_stop","index":1}));
+            self.chu(2, &["Nghĩ ".into(), "xong.".into()]);
+            return self.ket_qua(true, "Nghĩ xong.", Vec::new());
         }
         if co(&["cham"]) {
             self.chu(1, &["Đang làm…".into()]);
@@ -515,7 +568,10 @@ fn main() {
             None => Muc::ToanQuyen,
         }
     };
-    let phien = co_sau(if claude { "--resume" } else { "--conversation" }).unwrap_or_else(|| format!("gia-{}", std::process::id()));
+    // `--fork-session` (Claude) continues a copy under a new id, like the real CLI.
+    // `--fork-session` (Claude) nối tiếp một bản sao mang mã mới, như CLI thật.
+    let tach = claude && args.iter().any(|a| a == "--fork-session");
+    let phien = co_sau(if claude { "--resume" } else { "--conversation" }).filter(|_| !tach).unwrap_or_else(|| format!("gia-{}", std::process::id()));
     let mut g = Gia { claude, muc, phien, so_tin: 0, args: args.clone() };
     if !claude {
         g.init();

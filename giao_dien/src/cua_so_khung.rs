@@ -103,7 +103,9 @@ unsafe fn tren_nut_phong_to(hwnd: HWND, lparam: LPARAM) -> bool {
     }
     let mut khung = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     GetClientRect(hwnd, &mut khung);
-    let ty_le = GetDpiForWindow(hwnd).max(96) as f64 / 96.0;
+    // The app's own scale, which a pinned interface scale makes differ from the monitor's.
+    // Tỷ lệ của chính ứng dụng; khi ghim tỷ lệ giao diện thì nó khác tỷ lệ của màn hình.
+    let ty_le = crate::ti_le::dang_ve(GetDpiForWindow(hwnd).max(96) as f64 / 96.0);
     let (rong, cao) = ((RONG_NUT * ty_le).round() as i32, (CAO_NUT.with(|c| c.get()) * ty_le).round() as i32);
     let phai = khung.right - rong;
     diem.y >= 0 && diem.y < cao && diem.x >= phai - rong && diem.x < phai

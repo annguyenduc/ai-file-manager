@@ -65,6 +65,27 @@ pub enum SuKien {
     YeuCauLa { ma: String, loai: String },
     /// Lượt xong.
     XongLuot(KetThuc),
+    /// Tiến độ giữa lượt (chỉ để hiện dòng trạng thái, không vào bản ghi).
+    TienDo(TienDo),
+}
+
+/// Điều mô hình đang làm lúc chưa có chữ hay công cụ nào để hiện (Claude Code báo qua các
+/// tin `system` và `stream_event`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TienDo {
+    /// Đã gửi yêu cầu, đang chờ máy chủ trả lời.
+    ChoMayChu,
+    /// Đang suy nghĩ; `token` là số token suy nghĩ ước lượng của khối này.
+    SuyNghi { token: u64 },
+    /// Đang viết tham số cho công cụ (nội dung tệp, lệnh...): `byte` đã nhận, `tom_tat` là tệp /
+    /// lệnh nếu đã đọc được.
+    VietThamSo { ten: String, byte: usize, tom_tat: String },
+    /// Đang viết chữ trả lời.
+    VietChu,
+    /// Đang tóm gọn hội thoại cho vừa ngữ cảnh.
+    TomGon,
+    /// Máy chủ báo lỗi, CLI sẽ thử lại sau `cho_ms`.
+    ThuLai { lan: u64, toi_da: u64, cho_ms: u64, ma_loi: Option<u64>, loi: String },
 }
 
 fn chu(v: &Value) -> String {
@@ -105,6 +126,35 @@ pub fn ten_hien_agy(ten: &str) -> String {
         khac => khac,
     }
     .to_string()
+}
+
+/// Tệp / lệnh đọc được từ phần đầu JSON tham số đang nhận dần (chưa trọn nên không phân tích
+/// JSON được): giá trị chuỗi đầu tiên của một khoá đáng hiện, khi đã có dấu nháy đóng.
+fn tom_tat_dang_viet(json: &str) -> String {
+    for khoa in ["\"file_path\"", "\"command\"", "\"notebook_path\"", "\"path\"", "\"pattern\"", "\"url\"", "\"query\"", "\"description\""] {
+        let Some(vt) = json.find(khoa) else { continue };
+        let sau = &json[vt + khoa.len()..];
+        let Some(mo) = sau.find('"') else { continue };
+        let gia_tri = &sau[mo + 1..];
+        let mut ket = String::new();
+        let mut thoat = false;
+        for c in gia_tri.chars() {
+            if thoat {
+                ket.push(match c {
+                    'n' | 't' | 'r' => ' ',
+                    khac => khac,
+                });
+                thoat = false;
+            } else if c == '\\' {
+                thoat = true;
+            } else if c == '"' {
+                return mot_dong(&ket, 80);
+            } else {
+                ket.push(c);
+            }
+        }
+    }
+    String::new()
 }
 
 /// Phần đáng hiện của tham số công cụ: lệnh, tệp, mẫu tìm, địa chỉ...
@@ -190,6 +240,17 @@ pub fn la_tu_choi(loi: &str) -> bool {
         .any(|k| t.contains(k))
 }
 
+/// Tham số của một công cụ đang được mô hình viết dần.
+#[derive(Debug, Default)]
+struct ThamSoDangViet {
+    ten: String,
+    /// Phần đầu JSON (tối đa 4 KB: tệp / lệnh luôn nằm ở đầu), để đọc tóm tắt.
+    dau: String,
+    tom_tat: String,
+    byte: usize,
+    da_bao: usize,
+}
+
 /// Bộ đọc giữ trạng thái giữa các dòng (một bộ cho một tiến trình).
 #[derive(Debug)]
 pub struct BoDoc {
@@ -203,11 +264,24 @@ pub struct BoDoc {
     da_tu_choi: HashSet<String>,
     /// Lượt này đã có chữ nào chưa (agy: không có thì in `response` của kết quả).
     co_chu_luot: bool,
+    /// Claude: tham số công cụ đang nhận dần, theo số khối.
+    tham_so_dang_viet: HashMap<u64, ThamSoDangViet>,
+    /// Tiến độ báo gần nhất (không báo lại cùng một điều).
+    tien_do_cuoi: Option<TienDo>,
 }
 
 impl BoDoc {
     pub fn moi(noi: NoiChay) -> BoDoc {
-        BoDoc { noi, tin_co_mau: HashSet::new(), tin_hien: None, cong_cu: HashMap::new(), da_tu_choi: HashSet::new(), co_chu_luot: false }
+        BoDoc {
+            noi,
+            tin_co_mau: HashSet::new(),
+            tin_hien: None,
+            cong_cu: HashMap::new(),
+            da_tu_choi: HashSet::new(),
+            co_chu_luot: false,
+            tham_so_dang_viet: HashMap::new(),
+            tien_do_cuoi: None,
+        }
     }
 
     /// Hiểu một dòng; dòng không phải JSON hoặc không cần hiện thì trả rỗng.
@@ -221,6 +295,8 @@ impl BoDoc {
 
     /// Hết lượt: quên trạng thái của lượt (mã công cụ chỉ cần duy nhất trong một lượt).
     fn het_luot(&mut self) {
+        self.tham_so_dang_viet.clear();
+        self.tien_do_cuoi = None;
         self.co_chu_luot = false;
         self.tin_co_mau.clear();
         self.cong_cu.clear();
@@ -238,6 +314,15 @@ impl BoDoc {
         }
         let (ten, ten_goc, tom_tat) = self.cong_cu.get(id).cloned().unwrap_or_default();
         Some(SuKien::TuChoi { id: id.to_string(), ten, ten_goc, tom_tat, ly_do })
+    }
+
+    /// Báo tiến độ khi nó khác lần trước.
+    fn tien_do(&mut self, td: TienDo) -> Option<SuKien> {
+        if self.tien_do_cuoi.as_ref() == Some(&td) {
+            return None;
+        }
+        self.tien_do_cuoi = Some(td.clone());
+        Some(SuKien::TienDo(td))
     }
 
     fn chu_moi(&mut self, s: &str) -> Option<SuKien> {
@@ -390,6 +475,24 @@ impl BoDoc {
         // Tin của tác tử con (Task): chỉ hiện khối công cụ Task của tác tử chính.
         let cua_con = v.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
         match v.get("type").and_then(Value::as_str) {
+            Some("system") if v.get("subtype").and_then(Value::as_str) == Some("status") && !cua_con => match v.get("status").and_then(Value::as_str) {
+                Some("requesting") => ra.extend(self.tien_do(TienDo::ChoMayChu)),
+                Some("compacting") => ra.extend(self.tien_do(TienDo::TomGon)),
+                _ => {}
+            },
+            Some("system") if v.get("subtype").and_then(Value::as_str) == Some("thinking_tokens") && !cua_con => {
+                let token = so(v.get("estimated_tokens")).unwrap_or(0);
+                ra.extend(self.tien_do(TienDo::SuyNghi { token }));
+            }
+            Some("system") if v.get("subtype").and_then(Value::as_str) == Some("api_retry") => {
+                ra.extend(self.tien_do(TienDo::ThuLai {
+                    lan: so(v.get("attempt")).unwrap_or(1),
+                    toi_da: so(v.get("max_retries")).unwrap_or(0),
+                    cho_ms: v.get("retry_delay_ms").and_then(Value::as_f64).map(|m| m.max(0.0) as u64).unwrap_or(0),
+                    ma_loi: so(v.get("error_status")),
+                    loi: chu(v.get("error").unwrap_or(&Value::Null)),
+                }));
+            }
             Some("system") if v.get("subtype").and_then(Value::as_str) == Some("init") => {
                 ra.push(SuKien::Init {
                     phien: v.get("session_id").and_then(Value::as_str).map(str::to_string),
@@ -406,6 +509,16 @@ impl BoDoc {
                     }
                     Some("content_block_start") => {
                         let k = e.get("content_block").cloned().unwrap_or(Value::Null);
+                        let khoi = so(e.get("index")).unwrap_or(0);
+                        match k.get("type").and_then(Value::as_str) {
+                            Some("thinking" | "redacted_thinking") => ra.extend(self.tien_do(TienDo::SuyNghi { token: 0 })),
+                            Some("tool_use") => {
+                                let ten = chu(k.get("name").unwrap_or(&Value::Null));
+                                self.tham_so_dang_viet.insert(khoi, ThamSoDangViet { ten: ten.clone(), ..ThamSoDangViet::default() });
+                                ra.extend(self.tien_do(TienDo::VietThamSo { ten, byte: 0, tom_tat: String::new() }));
+                            }
+                            _ => {}
+                        }
                         if k.get("type").and_then(Value::as_str) == Some("tool_use") {
                             let id = chu(k.get("id").unwrap_or(&Value::Null));
                             let ten = chu(k.get("name").unwrap_or(&Value::Null));
@@ -416,6 +529,30 @@ impl BoDoc {
                     }
                     Some("content_block_delta") => {
                         let d = e.get("delta").cloned().unwrap_or(Value::Null);
+                        if d.get("type").and_then(Value::as_str) == Some("input_json_delta") {
+                            let khoi = so(e.get("index")).unwrap_or(0);
+                            let them = d.get("partial_json").and_then(Value::as_str).unwrap_or("");
+                            let bao = self.tham_so_dang_viet.get_mut(&khoi).and_then(|t| {
+                                t.byte += them.len();
+                                let mut moi_tom_tat = false;
+                                if t.tom_tat.is_empty() && t.dau.len() < 4096 {
+                                    t.dau.push_str(them);
+                                    t.tom_tat = tom_tat_dang_viet(&t.dau);
+                                    moi_tom_tat = !t.tom_tat.is_empty();
+                                }
+                                // Báo khi vừa đọc được tệp / lệnh, rồi cứ mỗi 2 KB (đỡ vẽ lại liên tục).
+                                (moi_tom_tat || t.byte >= t.da_bao + 2048).then(|| {
+                                    t.da_bao = t.byte;
+                                    (t.ten.clone(), t.byte, t.tom_tat.clone())
+                                })
+                            });
+                            if let Some((ten, byte, tom_tat)) = bao {
+                                ra.extend(self.tien_do(TienDo::VietThamSo { ten, byte, tom_tat }));
+                            }
+                        }
+                        if d.get("type").and_then(Value::as_str) == Some("text_delta") && self.tien_do_cuoi != Some(TienDo::VietChu) {
+                            ra.extend(self.tien_do(TienDo::VietChu));
+                        }
                         if d.get("type").and_then(Value::as_str) == Some("text_delta") {
                             if let Some(t) = d.get("text").and_then(Value::as_str) {
                                 if let Some(id) = &self.tin_hien {
@@ -482,6 +619,11 @@ impl BoDoc {
                 }
                 let mut loi = String::new();
                 if la_loi {
+                    // `subtype` names the kind of failure ("error_max_turns"); "success" with
+                    // `is_error` (a refused model) says nothing, the text alone is shown.
+                    // `subtype` cho biết loại lỗi ("error_max_turns"); "success" kèm `is_error`
+                    // (mô hình bị từ chối) không nói gì thêm, chỉ hiện lời báo.
+                    let loai = if loai == "success" { "" } else { loai };
                     loi = format!("{loai} {van_ban}").trim().to_string();
                     if let Some(e) = v.get("errors") {
                         loi.push(' ');
@@ -622,6 +764,36 @@ mod kiem_thu {
     }
 
     #[test]
+    fn claude_tien_do() {
+        let ds = [
+            r#"{"type":"system","subtype":"status","status":"requesting","session_id":"s"}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}},"parent_tool_use_id":null}"#,
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":192,"estimated_tokens_delta":142}"#,
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":192,"estimated_tokens_delta":0}"#,
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":15768,"estimated_tokens_delta":800}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_9","name":"Write","input":{}}},"parent_tool_use_id":null}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"file_path\": \"D:\\\\Do"}},"parent_tool_use_id":null}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"wnload\\\\khung.py\", \"content\": \"x"}},"parent_tool_use_id":null}"#,
+            r#"{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":4000.5,"error_status":529,"error":"overloaded"}"#,
+            r#"{"type":"system","subtype":"status","status":"compacting"}"#,
+        ];
+        let td: Vec<TienDo> = doc_het(NoiChay::ClaudeCode, &ds).into_iter().filter_map(|s| if let SuKien::TienDo(t) = s { Some(t) } else { None }).collect();
+        assert_eq!(
+            td,
+            vec![
+                TienDo::ChoMayChu,
+                TienDo::SuyNghi { token: 0 },
+                TienDo::SuyNghi { token: 192 },
+                TienDo::SuyNghi { token: 15768 },
+                TienDo::VietThamSo { ten: "Write".into(), byte: 0, tom_tat: String::new() },
+                TienDo::VietThamSo { ten: "Write".into(), byte: 53, tom_tat: "D:\\Download\\khung.py".into() },
+                TienDo::ThuLai { lan: 2, toi_da: 10, cho_ms: 4000, ma_loi: Some(529), loi: "overloaded".into() },
+                TienDo::TomGon,
+            ]
+        );
+    }
+
+    #[test]
     fn claude_mau_va_cong_cu() {
         let ds = [
             r#"{"type":"system","subtype":"init","cwd":"T:\\tam","session_id":"s-1","tools":["Read"],"model":"claude-sonnet","permissionMode":"dontAsk"}"#,
@@ -635,7 +807,10 @@ mod kiem_thu {
             r#"{"type":"assistant","message":{"id":"msg_9","content":[{"type":"text","text":"(tác tử con)"}]},"parent_tool_use_id":"toolu_7"}"#,
             r#"{"type":"result","subtype":"success","is_error":false,"duration_ms":2500,"result":"Để xem.","session_id":"s-1","total_cost_usd":0.0123,"usage":{"input_tokens":10,"cache_read_input_tokens":100,"output_tokens":20},"permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_1","tool_input":{"command":"rm -rf x"}},{"tool_name":"Write","tool_use_id":"toolu_2","tool_input":{"file_path":"a.txt"}}]}"#,
         ];
-        let sk = doc_het(NoiChay::ClaudeCode, &ds);
+        let tat_ca = doc_het(NoiChay::ClaudeCode, &ds);
+        // Tiến độ được báo (viết chữ, viết tham số công cụ), các phần dưới kiểm riêng phần còn lại.
+        assert!(tat_ca.contains(&SuKien::TienDo(TienDo::VietChu)), "{tat_ca:?}");
+        let sk: Vec<SuKien> = tat_ca.into_iter().filter(|s| !matches!(s, SuKien::TienDo(_))).collect();
         assert!(matches!(&sk[0], SuKien::Init { phien: Some(p), .. } if p == "s-1"));
         assert_eq!(sk[1], SuKien::Chu("Để ".into()));
         assert_eq!(sk[2], SuKien::Chu("xem.".into()));

@@ -250,9 +250,11 @@ export component HopTrungTen inherits Rectangle {
 
                     Text {
                         text: @tr("Do this for the {n} remaining conflict" | "Do this for the {n} remaining conflicts" % GD.trung_ten_con_lai);
+                        horizontal-stretch: 1;
                         font-size: Token.co_nut;
                         color: Token.chu;
                         vertical-alignment: center;
+                        wrap: word-wrap;
                     }
                 }
             }

@@ -16,7 +16,7 @@ path = "src/main.rs"
 test = false
 
 # ghep_goi.exe: công cụ đóng gói, chỉ dùng trong dong_goi.ps1 (nối gói nén
-# vào sau bo_cai.exe để thành QuanLyTep-1.0.0-setup.exe).
+# vào sau bo_cai.exe để thành QuanLyTep-1.2.2-setup.exe).
 [[bin]]
 name = "ghep_goi"
 path = "src/bin/ghep_goi.rs"

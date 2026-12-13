@@ -834,7 +834,7 @@ pub(crate) fn lam_app(bo: &BoDieuKhien, lenh: LenhApp, kieu: &KieuMenu) {
         }
         (LenhApp::LamMoi, KieuMenu::Nen { so_ngan, .. }) => {
             bo.sua(|t| t.kich_hoat_ngan(*so_ngan));
-            bo.dieu_huong(|n| Some(n.tai_lai()));
+            bo.lam_moi();
         }
         (LenhApp::TabMoi, _) => {
             if let Some(ui) = bo.ui() {

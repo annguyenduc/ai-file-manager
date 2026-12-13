@@ -7,6 +7,7 @@ use crate::dinh_dang;
 use crate::liet_ke::{KetQuaLietKe, LoTim, YeuCauLietKe};
 use crate::ngan::Ngan;
 use crate::ngon_ngu::tr;
+use crate::vi_tri_ao::ViTriAo;
 use std::path::PathBuf;
 
 #[derive(Debug)]
@@ -19,6 +20,12 @@ pub struct Tab {
 }
 
 impl Tab {
+    /// Whether the tab shows the Settings page (the hidden right pane does not count).
+    /// Tab có đang hiện trang Cài đặt không (ngăn phải đang ẩn thì không tính).
+    pub fn la_cai_dat(&self) -> bool {
+        let la = |n: &Ngan| n.vi_tri_ao() == Some(ViTriAo::CaiDat);
+        la(&self.ngan[0]) || (self.chia_doi && la(&self.ngan[1]))
+    }
     pub fn ngan_hd(&self) -> &Ngan {
         &self.ngan[self.hoat_dong]
     }
@@ -314,19 +321,42 @@ impl TrangThai {
     /// the left pane and needs listing: that request is returned.
     /// Bật hoặc tắt chia đôi. Lần đầu bật, ngăn phải mở cùng thư mục với
     /// ngăn trái và cần liệt kê: trả về yêu cầu đó.
+    ///
+    /// Settings always takes the whole tab: nothing happens there.
+    /// Cài đặt luôn chiếm trọn tab: ở đó không làm gì.
     pub fn bat_tat_chia_doi(&mut self) -> Option<YeuCauLietKe> {
         let ma = self.ma_moi();
         let tab = self.tab_hien_mut();
+        if !tab.chia_doi && tab.la_cai_dat() {
+            return None;
+        }
         tab.chia_doi = !tab.chia_doi;
         if !tab.chia_doi {
             tab.hoat_dong = 0;
             return None;
         }
-        if tab.ngan[1].da_yeu_cau() {
+        if tab.ngan[1].da_yeu_cau() && tab.ngan[1].vi_tri_ao() != Some(ViTriAo::CaiDat) {
             return None;
         }
         tab.ngan[1] = Ngan::moi(ma, tab.ngan[0].duong_dan().to_path_buf());
         Some(tab.ngan[1].tai_lai())
+    }
+
+    /// A split tab that reached Settings (Back / Forward, an old session, a tab from another
+    /// window) goes back to one pane, with Settings in it. The other pane keeps its directory.
+    /// Tab chia đôi mà tới trang Cài đặt (lùi / tới, phiên cũ, tab từ cửa sổ khác) thì về một
+    /// ngăn, là ngăn Cài đặt. Ngăn kia vẫn giữ thư mục của nó.
+    pub fn giu_cai_dat_mot_ngan(&mut self) -> bool {
+        let mut doi = false;
+        for tab in self.tab.iter_mut().filter(|t| t.chia_doi && t.la_cai_dat()) {
+            if tab.ngan[0].vi_tri_ao() != Some(ViTriAo::CaiDat) {
+                tab.ngan.swap(0, 1);
+            }
+            tab.chia_doi = false;
+            tab.hoat_dong = 0;
+            doi = true;
+        }
+        doi
     }
 
     /// Set the active pane (only meaningful when split).
@@ -560,6 +590,39 @@ mod kiem_thu {
         assert_eq!(tt.tab_hien().hoat_dong, 0);
         assert!(tt.bat_tat_chia_doi().is_none());
         assert_eq!(tt.tab_hien().ngan[1].duong_dan(), p(r"X:\dich"));
+    }
+
+    #[test]
+    fn cai_dat_khong_chia_doi() {
+        let cai_dat = ViTriAo::CaiDat.duong();
+        let (mut tt, _) = TrangThai::moi(cai_dat.clone());
+        assert!(tt.bat_tat_chia_doi().is_none());
+        assert!(!tt.tab_hien().chia_doi && tt.tab_hien().la_cai_dat());
+
+        // Settings reached in the right pane: one pane left, with Settings in it.
+        // Cài đặt tới ở ngăn phải: còn một ngăn, là ngăn Cài đặt.
+        let (mut tt, _) = TrangThai::moi(p(r"X:\a"));
+        tt.bat_tat_chia_doi();
+        assert!(!tt.giu_cai_dat_mot_ngan());
+        tt.kich_hoat_ngan(1);
+        tt.ngan_hd_mut().di_toi(cai_dat.clone());
+        assert!(tt.giu_cai_dat_mot_ngan());
+        let tab = tt.tab_hien();
+        assert!(!tab.chia_doi && tab.hoat_dong == 0);
+        assert_eq!(tab.ngan[0].duong_dan(), cai_dat);
+        assert_eq!(tab.ngan[1].duong_dan(), p(r"X:\a"));
+
+        // An old session with Settings in both panes: one pane; splitting again after leaving
+        // Settings does not bring Settings back on the right.
+        // Phiên cũ có Cài đặt ở cả hai ngăn: còn một ngăn; rời Cài đặt rồi chia đôi lại thì ngăn
+        // phải không hiện lại Cài đặt.
+        let (mut tt, _) = TrangThai::moi(p(r"X:\a"));
+        tt.ap_phien(&[TabPhien { trai: cai_dat.clone(), phai: Some(cai_dat), hoat_dong: 1 }], 0);
+        assert!(tt.giu_cai_dat_mot_ngan());
+        tt.ngan_hd_mut().di_toi(p(r"X:\b"));
+        assert!(!tt.tab_hien().la_cai_dat());
+        assert_eq!(tt.bat_tat_chia_doi().unwrap().duong_dan, p(r"X:\b"));
+        assert!(!tt.giu_cai_dat_mot_ngan() && tt.tab_hien().chia_doi);
     }
 
     #[test]

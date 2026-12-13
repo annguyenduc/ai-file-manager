@@ -132,6 +132,11 @@ fn kieu_cua(duong: &Path, muc: &MucTep, khong_hinh: bool) -> Option<Kieu> {
 
 /// Whether this file shows its text, so no thumbnail is asked for.
 /// Tệp này hiện chữ, nên không xin hình thu nhỏ.
+/// The extension (lower case, no dot) is one shown as text. / Đuôi (chữ thường, không chấm) là loại hiện chữ.
+pub fn la_duoi_chu(duoi: &str) -> bool {
+    DUOI_CHU.contains(&duoi)
+}
+
 pub fn hien_chu(duong: &Path, muc: &MucTep) -> bool {
     bat() && !muc.la_thu_muc && DUOI_CHU.contains(&duoi(&muc.ten).as_str()) && !TT.with(|t| {
         let t = t.borrow();

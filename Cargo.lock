@@ -26,7 +26,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent_lon"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "loi",
  "rusqlite",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "bo_cai"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "flate2",
  "loi",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "chi_muc_nen"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "loi",
  "memchr",
@@ -1372,11 +1372,12 @@ dependencies = [
 
 [[package]]
 name = "giao_dien"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "agent_lon",
  "loi",
  "png",
+ "pulldown-cmark",
  "quy_tac",
  "slint",
  "slint-build",
@@ -2450,7 +2451,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loi"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "windows-sys 0.59.0",
 ]
@@ -3382,7 +3383,7 @@ dependencies = [
 
 [[package]]
 name = "quy_tac"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "flate2",
  "loi",
@@ -4276,7 +4277,7 @@ dependencies = [
 
 [[package]]
 name = "tich_hop"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "loi",
  "windows-sys 0.59.0",
@@ -4284,7 +4285,7 @@ dependencies = [
 
 [[package]]
 name = "tim"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "flate2",
  "loi",
@@ -5571,7 +5572,7 @@ checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
 
 [[package]]
 name = "xem_truoc"
-version = "1.0.0"
+version = "1.2.2"
 dependencies = [
  "fast_image_resize",
  "flate2",

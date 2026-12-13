@@ -56,6 +56,54 @@ pub struct MucTep {
     /// quả tìm ở thư mục con, mục của Trang chủ, Máy này). `None` với mục
     /// thường để danh sách dài không tốn thêm bộ nhớ.
     pub phu: Option<Box<PhuMuc>>,
+    /// Windows property values read so far (only when the list is sorted or grouped by one).
+    /// Giá trị thuộc tính Windows đã đọc (chỉ khi danh sách sắp xếp hoặc nhóm theo thuộc tính đó).
+    pub them: Option<Box<ThemMuc>>,
+}
+
+/// Sortable form of a Windows property value.
+/// Dạng so sánh được của một giá trị thuộc tính Windows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KhoaThem {
+    So(f64),
+    /// Seconds since 1970 (UTC).
+    /// Giây tính từ 1970 (UTC).
+    Ngay(i64),
+    /// Folded text (lowercase, no diacritics).
+    /// Chữ đã gập (chữ thường, không dấu).
+    Chu(String),
+}
+
+impl KhoaThem {
+    pub fn so_voi(&self, khac: &KhoaThem) -> std::cmp::Ordering {
+        use KhoaThem::*;
+        let bac = |k: &KhoaThem| match k {
+            So(_) => 0,
+            Ngay(_) => 1,
+            Chu(_) => 2,
+        };
+        match (self, khac) {
+            (So(a), So(b)) => a.total_cmp(b),
+            (Ngay(a), Ngay(b)) => a.cmp(b),
+            (Chu(a), Chu(b)) => crate::sap_xep::so_tu_nhien(a, b),
+            _ => bac(self).cmp(&bac(khac)),
+        }
+    }
+}
+
+/// One Windows property value: how it sorts (`None` when the file has no value) and its text.
+/// Một giá trị thuộc tính Windows: cách so sánh (`None` khi tệp không có) và chữ để hiện.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GiaTriThem {
+    pub khoa: Option<KhoaThem>,
+    pub chu: String,
+}
+
+/// Property values of an entry, by column id.
+/// Các giá trị thuộc tính của một mục, theo mã cột.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThemMuc {
+    pub gia_tri: Vec<(i32, GiaTriThem)>,
 }
 
 /// Extra info for an entry located outside the open directory.
@@ -125,7 +173,18 @@ impl MucTep {
             nhom,
             loai,
             phu: None,
+            them: None,
         }
+    }
+
+    /// Value of property column `ma` (`None`: not read yet).
+    /// Giá trị của cột thuộc tính `ma` (`None`: chưa đọc).
+    pub fn gia_tri_them(&self, ma: i32) -> Option<&GiaTriThem> {
+        self.them.as_ref()?.gia_tri.iter().find(|(m, _)| *m == ma).map(|(_, g)| g)
+    }
+
+    pub fn dat_gia_tri_them(&mut self, gia_tri: Vec<(i32, GiaTriThem)>) {
+        self.them = Some(Box::new(ThemMuc { gia_tri }));
     }
 }
 

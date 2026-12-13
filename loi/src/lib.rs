@@ -29,7 +29,7 @@ pub mod xem;
 
 pub use lich_su::LichSu;
 pub use liet_ke::{liet_ke, thuc_hien, KetQuaLietKe, LoTim, LoiLietKe, YeuCauLietKe, YeuCauTim};
-pub use muc::{MucTep, NhomLoai, PhuMuc};
+pub use muc::{GiaTriThem, KhoaThem, MucTep, NhomLoai, PhuMuc};
 pub use ngan::{Ngan, GIOI_HAN_KET_QUA};
 pub use sap_xep::{sap_xep, Cot, SapXep};
 pub use tab::{Tab, TabPhien, TrangThai};

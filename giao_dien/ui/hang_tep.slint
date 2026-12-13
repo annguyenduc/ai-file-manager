@@ -63,50 +63,84 @@ export global Cot {
 export component ODoiTen inherits Rectangle {
     in property <length> co_chu: Token.co_than;
     in property <TextHorizontalAlignment> canh: left;
+    // Height of one line: the box never gets shorter. A long name wraps and the box grows
+    // downward (over the items below, like File Explorer), up to 8 lines, then scrolls.
+    // Chiều cao một dòng: ô không thấp hơn mức này. Tên dài tự xuống dòng và ô giãn xuống dưới
+    // (đè lên các mục bên dưới, như File Explorer), tối đa 8 dòng, quá thì cuộn.
+    in property <length> cao_dong: Token.cao_nho;
+    property <length> le_doc: max(0px, (root.cao_dong - root.co_chu * 1.4) / 2);
+    height: max(root.cao_dong, min(o_go.preferred-height, root.co_chu * 1.4 * 8) + 2 * root.le_doc);
     border-radius: Token.bo_28 - Token.vien_chon;
     background: Token.mat;
     border-width: Token.vien_chon;
     border-color: Token.nhan;
+    // Drawn above the items that follow it.
+    // Vẽ trên các mục đứng sau nó.
+    z: 10;
     FocusScope {
-        key-pressed(su_kien) => {
+        // Enter confirms and Esc cancels before the text box sees them (a wrapping box would
+        // otherwise insert a line break: a name has no line breaks).
+        // Enter xác nhận, Esc huỷ trước khi ô chữ nhận phím (không thì ô nhiều dòng chèn dấu
+        // xuống dòng: tên không có xuống dòng).
+        capture-key-pressed(su_kien) => {
             if (su_kien.text == Key.Escape) {
                 GD.huy_doi_ten();
                 return accept;
             }
+            if (su_kien.text == Key.Return) {
+                GD.xac_nhan_doi_ten(o_go.text);
+                return accept;
+            }
             reject
         }
-        o_go := TextInput {
+        khung_cuon := Flickable {
             x: Token.k1;
-            width: parent.width - 2 * Token.k1;
-            text: GD.doi_ten_chu;
-            font-size: root.co_chu;
-            color: Token.chu;
-            selection-background-color: Token.boi_den;
-            selection-foreground-color: Token.chu;
-            vertical-alignment: center;
-            horizontal-alignment: root.canh;
-            single-line: true;
-            accessible-role: text-input;
-            accessible-label: @tr("New name");
-            init => {
-                self.focus();
-                self.set-selection-offsets(0, GD.doi_ten_cuoi);
-            }
-            edited => {
-                // Forbidden characters are removed as soon as they're typed (Rust reports why via a notification).
-                // Ký tự cấm bị bỏ ngay khi gõ (Rust báo lý do bằng thông báo).
-                let sach = GD.loc_ten(self.text);
-                if (sach != self.text) {
-                    self.text = sach;
+            y: root.le_doc;
+            width: root.width - 2 * Token.k1;
+            height: root.height - 2 * root.le_doc;
+            content-height: max(self.height, o_go.preferred-height);
+            interactive: false;
+            o_go := TextInput {
+                width: parent.width;
+                height: max(parent.height, self.preferred-height);
+                text: GD.doi_ten_chu;
+                font-size: root.co_chu;
+                color: Token.chu;
+                selection-background-color: Token.boi_den;
+                selection-foreground-color: Token.chu;
+                vertical-alignment: top;
+                horizontal-alignment: root.canh;
+                single-line: false;
+                wrap: word-wrap;
+                accessible-role: text-input;
+                accessible-label: @tr("New name");
+                init => {
+                    self.focus();
+                    self.set-selection-offsets(0, GD.doi_ten_cuoi);
                 }
-                GD.doi_ten_chu = self.text;
-            }
-            accepted => {
-                GD.xac_nhan_doi_ten(self.text);
-            }
-            changed has-focus => {
-                if (!self.has-focus && GD.doi_ten_hang >= 0) {
-                    GD.xac_nhan_doi_ten(self.text);
+                edited => {
+                    // Forbidden characters (and line breaks from a paste) are removed as soon as they're
+                    // typed (Rust reports why via a notification).
+                    // Ký tự cấm (và dấu xuống dòng khi dán) bị bỏ ngay khi gõ (Rust báo lý do bằng thông báo).
+                    let sach = GD.loc_ten(self.text);
+                    if (sach != self.text) {
+                        self.text = sach;
+                    }
+                    GD.doi_ten_chu = self.text;
+                }
+                // Keeps the cursor in view when the name is longer than 8 lines.
+                // Giữ con trỏ trong tầm nhìn khi tên dài hơn 8 dòng.
+                cursor-position-changed(vi_tri) => {
+                    if (vi_tri.y + khung_cuon.content-y < 0px) {
+                        khung_cuon.content-y = -vi_tri.y;
+                    } else if (vi_tri.y + root.co_chu * 1.4 + khung_cuon.content-y > khung_cuon.height) {
+                        khung_cuon.content-y = min(0px, khung_cuon.height - vi_tri.y - root.co_chu * 1.4);
+                    }
+                }
+                changed has-focus => {
+                    if (!self.has-focus && GD.doi_ten_hang >= 0) {
+                        GD.xac_nhan_doi_ten(self.text);
+                    }
                 }
             }
         }
@@ -180,6 +214,7 @@ export component HangDanhSach inherits Rectangle {
             pointer-event(su_kien) => {
                 if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
                     GoiY.tat(self.mo_ta);
+                    GD.nhan_hang(self.absolute-position.x + self.mouse-x > ten.absolute-position.x + min(ten.width, ten.preferred-width) + Token.k1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                     root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
                 }
                 if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
@@ -223,21 +258,31 @@ export component HangDanhSach inherits Rectangle {
                 }
             }
 
-            if !root.dang_doi_ten: Text {
-                text: root.du_lieu.ten;
+            Rectangle {
                 horizontal-stretch: 1;
-                min-width: Token.rong_cot_ten_min - Token.co_bt_tep - Cot.cach;
-                font-size: Token.co_than;
-                color: Token.mau_ten(root.du_lieu.mau_ten);
-                vertical-alignment: center;
-                overflow: elide;
-                opacity: root.du_lieu.an ? Token.mo_an : 1;
-            }
-            if root.dang_doi_ten: VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                ODoiTen {
-                    height: Cot.buoc_hang - Token.k1;
+                // Keeps a readable width while other columns give way; in a pane narrower than
+                // that (split view in a small window) it follows the pane, so the name ends
+                // with "…" instead of being cut at the pane's edge.
+                // Giữ bề rộng đọc được trong khi các cột khác nhường chỗ; ở ngăn hẹp hơn mức đó
+                // (chia đôi trong cửa sổ nhỏ) thì theo ngăn, để tên kết thúc bằng "…" thay vì bị
+                // cắt ở mép ngăn.
+                min-width: max(Token.k6, min(Token.rong_cot_ten_min, root.width - 2 * Token.k3 - (root.o_danh_dau ? Token.k5 + Cot.cach : 0px)) - Token.co_bt_tep - Cot.cach);
+                ten := Text {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: !root.dang_doi_ten;
+                    text: root.du_lieu.ten;
+                    font-size: Token.co_than;
+                    color: Token.mau_ten(root.du_lieu.mau_ten);
+                    vertical-alignment: center;
+                    overflow: elide;
+                    opacity: root.du_lieu.an ? Token.mo_an : 1;
+                }
+                if root.dang_doi_ten: ODoiTen {
+                    width: parent.width;
+                    y: (parent.height - self.cao_dong) / 2;
+                    cao_dong: Cot.buoc_hang - Token.k1;
                 }
             }
 
@@ -383,7 +428,10 @@ export component OLuoi inherits Rectangle {
         pointer-event(su_kien) => {
             if (su_kien.kind == PointerEventKind.down && su_kien.button == PointerEventButton.left) {
                 GoiY.tat(self.mo_ta);
-                    root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
+                // Beside the picture, or at the edges next to the name.
+                // Bên cạnh hình, hoặc ở mép cạnh tên.
+                GD.nhan_hang(abs(self.mouse-x - self.width / 2) > (self.mouse-y < root.co_hinh + Token.k2 ? root.co_hinh / 2 : self.width / 2 - Token.k2), self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                root.bam(su_kien.modifiers.control, su_kien.modifiers.shift);
             }
             if (su_kien.kind == PointerEventKind.up && su_kien.button == PointerEventButton.right) {
                 root.bam_phai();
@@ -459,7 +507,7 @@ export component OLuoi inherits Rectangle {
             vertical-stretch: 1;
             alignment: start;
             ODoiTen {
-                height: Token.cao_nho;
+                cao_dong: Token.cao_nho;
                 co_chu: Token.co_nhan;
                 canh: center;
             }
@@ -500,6 +548,7 @@ export component TieuDeCot inherits Rectangle {
             font-weight: root.dang_xep ? Token.dam : Token.thuong;
             color: root.dang_xep || vung.has-hover ? Token.chu_2 : Token.chu_3;
             vertical-alignment: center;
+            overflow: elide;
         }
 
         if root.dang_xep: BieuTuong {
