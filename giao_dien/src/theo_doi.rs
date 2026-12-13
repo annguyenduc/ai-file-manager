@@ -128,8 +128,11 @@ mod he_thong {
     use super::{Gop, KhiDoi};
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
-    use std::time::Instant;
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_OPERATION_ABORTED, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_BAD_NET_NAME, ERROR_INVALID_HANDLE, ERROR_NETNAME_DELETED, ERROR_OPERATION_ABORTED, HANDLE,
+        INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES,
         FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
@@ -234,15 +237,25 @@ mod he_thong {
                     }
                     dang_doc = true;
                 }
-                let cho = gop.con_cho(Instant::now()).map_or(INFINITE, |d| d.as_millis().min(u32::MAX as u128 - 1) as u32);
+                let cho = gop.con_cho(Instant::now()).map_or(INFINITE, |d| {
+                    if d.is_zero() { 0 } else { d.as_millis().max(1).min(u32::MAX as u128 - 1) as u32 }
+                });
                 let cac = [co_doi, dung];
                 let kq = WaitForMultipleObjects(2, cac.as_ptr(), 0, cho);
                 if kq == WAIT_OBJECT_0 {
                     let mut so: u32 = 0;
                     let ok = GetOverlappedResult(thu_muc, &ov, &mut so, 0);
                     dang_doc = false;
-                    if ok == 0 && GetLastError() == ERROR_OPERATION_ABORTED {
-                        break;
+                    if ok == 0 {
+                        let err = GetLastError();
+                        if matches!(
+                            err,
+                            ERROR_OPERATION_ABORTED | ERROR_ACCESS_DENIED | ERROR_INVALID_HANDLE | ERROR_NETNAME_DELETED | ERROR_BAD_NET_NAME
+                        ) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
                     }
                     gop.co_doi(Instant::now());
                 } else if kq == WAIT_OBJECT_0 + 1 {
