@@ -27,6 +27,14 @@ pub struct CauHinhMcp {
     pub deny_commands: Vec<String>,
     #[serde(default = "mac_dinh_max_read")]
     pub max_read_bytes: usize,
+    #[serde(default)]
+    pub writable_dirs: Vec<PathBuf>,
+    #[serde(default = "mac_dinh_max_write")]
+    pub max_write_bytes: usize,
+    #[serde(default = "mac_dinh_cmd_timeout")]
+    pub command_timeout_secs: u64,
+    #[serde(default = "mac_dinh_max_cmd_output")]
+    pub max_command_output_bytes: usize,
     #[serde(default = "mac_dinh_audit_log")]
     pub audit_log_path: PathBuf,
     #[serde(default)]
@@ -42,6 +50,18 @@ fn mac_dinh_bind() -> String {
 }
 
 fn mac_dinh_max_read() -> usize {
+    262_144
+}
+
+fn mac_dinh_max_write() -> usize {
+    2_097_152
+}
+
+fn mac_dinh_cmd_timeout() -> u64 {
+    60
+}
+
+fn mac_dinh_max_cmd_output() -> usize {
     262_144
 }
 
@@ -62,6 +82,7 @@ fn mac_dinh_tools() -> Vec<String> {
 pub struct PolicyEngine {
     pub cau_hinh: CauHinhMcp,
     allow_canon: Vec<PathBuf>,
+    writable_canon: Vec<PathBuf>,
     deny_canon: Vec<PathBuf>,
     audit_lock: Mutex<()>,
 }
@@ -117,6 +138,22 @@ impl PolicyEngine {
             allow_canon.push(c);
         }
 
+        cau_hinh.command_timeout_secs = cau_hinh.command_timeout_secs.clamp(1, 180);
+
+        let mut writable_canon = Vec::new();
+        for dir in &cau_hinh.writable_dirs {
+            let c = chuan_hoa_ton_tai(dir).map_err(|e| {
+                format!(
+                    "Thư mục trong `writable_dirs` không hợp lệ ('{}'): {e}",
+                    dir.display()
+                )
+            })?;
+            if !c.is_dir() {
+                return Err(format!("'{}' trong `writable_dirs` không phải thư mục.", dir.display()));
+            }
+            writable_canon.push(c);
+        }
+
         let deny_canon = cau_hinh
             .deny_dirs
             .iter()
@@ -126,6 +163,7 @@ impl PolicyEngine {
         Ok(Self {
             cau_hinh,
             allow_canon,
+            writable_canon,
             deny_canon,
             audit_lock: Mutex::new(()),
         })
@@ -133,6 +171,10 @@ impl PolicyEngine {
 
     pub fn cac_goc_cho_phep(&self) -> Vec<PathBuf> {
         self.allow_canon.clone()
+    }
+
+    pub fn cac_goc_ghi(&self) -> Vec<PathBuf> {
+        self.writable_canon.clone()
     }
 
     pub fn public_base_url(&self) -> String {
@@ -167,6 +209,117 @@ impl PolicyEngine {
             ));
         }
         Ok(canon)
+    }
+
+    /// Kiểm tra đường dẫn có nằm trong `writable_dirs` (kể cả khi tệp/thư mục đích chưa tồn tại),
+    /// chặn `..` và symlink/junction thoát vùng ghi, đồng thời áp dụng `deny_dirs` và `deny_globs`.
+    pub fn kiem_tra_duong_dan_ghi(&self, raw: &str) -> Result<PathBuf, String> {
+        if self.writable_canon.is_empty() {
+            return Err("Từ chối ghi: `writable_dirs` đang rỗng trong cấu hình.".into());
+        }
+        if raw.trim().is_empty() {
+            return Err("Đường dẫn ghi không được để trống.".into());
+        }
+
+        let path = Path::new(raw);
+        let target_canon = if path.exists() {
+            chuan_hoa_ton_tai(path)
+                .map_err(|e| format!("Không chuẩn hóa được đường dẫn ghi: {e}"))?
+        } else {
+            // Tìm thư mục cha gần nhất đã tồn tại, thu thập các thành phần đuôi chưa tồn tại
+            let mut duoi: Vec<std::ffi::OsString> = Vec::new();
+            let mut cur = Some(path);
+            let mut cha_ton_tai: Option<PathBuf> = None;
+
+            while let Some(p) = cur {
+                if p.exists() {
+                    cha_ton_tai = Some(
+                        chuan_hoa_ton_tai(p)
+                            .map_err(|e| format!("Không chuẩn hóa được thư mục cha: {e}"))?,
+                    );
+                    break;
+                }
+                match p.components().next_back() {
+                    Some(Component::Normal(name)) => {
+                        duoi.push(name.to_os_string());
+                        cur = p.parent();
+                    }
+                    Some(Component::CurDir) => {
+                        cur = p.parent();
+                    }
+                    Some(Component::ParentDir) => {
+                        return Err(
+                            "Từ chối ghi: đường dẫn chứa `..` (path traversal không được phép)."
+                                .into(),
+                        );
+                    }
+                    _ => {
+                        return Err(format!(
+                            "Từ chối ghi: không tìm thấy thư mục cha tồn tại cho '{}'.",
+                            path.display()
+                        ));
+                    }
+                }
+            }
+
+            let mut base = cha_ton_tai.ok_or_else(|| {
+                format!(
+                    "Từ chối ghi: không tìm thấy thư mục cha tồn tại cho '{}'.",
+                    path.display()
+                )
+            })?;
+            for part in duoi.into_iter().rev() {
+                base.push(part);
+            }
+            base
+        };
+
+        // 1. Phải nằm trong ít nhất một thư mục writable_dirs
+        let trong_writable = self
+            .writable_canon
+            .iter()
+            .any(|g| bat_dau_bang(&target_canon, g));
+        if !trong_writable {
+            return Err(format!(
+                "Từ chối ghi (ngoài vùng `writable_dirs`): {}",
+                target_canon.display()
+            ));
+        }
+
+        // 2. Không nằm trong deny_dirs
+        if self
+            .deny_canon
+            .iter()
+            .any(|d| bat_dau_bang(&target_canon, d))
+        {
+            return Err(format!(
+                "Từ chối ghi (nằm trong `deny_dirs`): {}",
+                target_canon.display()
+            ));
+        }
+
+        // 3. Không khớp mẫu nhạy cảm trong deny_globs
+        for comp in target_canon.components() {
+            if let Component::Normal(os_name) = comp {
+                let name = os_name.to_string_lossy().to_ascii_lowercase();
+                for mau in &self.cau_hinh.deny_globs {
+                    if khop_mau_don_gian(&name, &mau.to_ascii_lowercase()) {
+                        return Err(format!(
+                            "Từ chối ghi (khớp `deny_globs` '{mau}'): {}",
+                            target_canon.display()
+                        ));
+                    }
+                }
+            }
+        }
+
+        Ok(target_canon)
+    }
+
+    /// Kiểm tra xem đường dẫn có phải chính là một thư mục gốc trong `writable_dirs` hay không.
+    pub fn la_goc_ghi(&self, path: &Path) -> bool {
+        let chuan = chuan_hoa_ton_tai(path).unwrap_or_else(|_| path.to_path_buf());
+        self.writable_canon.iter().any(|g| bang_duong_dan(&chuan, g))
     }
 
     /// Kiểm tra nhanh một `Path` đã tồn tại (dùng để lọc kết quả liệt kê/tìm kiếm).
@@ -286,6 +439,19 @@ fn bat_dau_bang(duong_dan: &Path, goc: &Path) -> bool {
     }
 }
 
+fn bang_duong_dan(a: &Path, b: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let sa = a.to_string_lossy().to_ascii_lowercase();
+        let sb = b.to_string_lossy().to_ascii_lowercase();
+        sa.trim_end_matches(['\\', '/']) == sb.trim_end_matches(['\\', '/'])
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
+}
+
 /// Khớp glob đơn giản hỗ trợ `*` ở đầu/cuối (ví dụ `*.pem`, `.env.*`, `.env`).
 fn khop_mau_don_gian(ten: &str, mau: &str) -> bool {
     if mau == "*" {
@@ -379,6 +545,76 @@ mod tests {
                 "Phải chặn tham số chứa metacharacter: {arg}"
             );
         }
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    fn tao_engine_ghi_tam(ten_test: &str) -> (PathBuf, PolicyEngine) {
+        let goc = std::env::temp_dir().join(format!("mcp_write_test_{ten_test}_{}", std::process::id()));
+        let allow_dir = goc.join("allow_readonly");
+        let write_dir = goc.join("writable");
+        let _ = fs::remove_dir_all(&goc);
+        fs::create_dir_all(&allow_dir).unwrap();
+        fs::create_dir_all(&write_dir).unwrap();
+
+        let allow_str = allow_dir.to_string_lossy().replace('\\', "\\\\");
+        let write_str = write_dir.to_string_lossy().replace('\\', "\\\\");
+        let audit_str = goc.join("audit.log").to_string_lossy().replace('\\', "\\\\");
+        let cfg_path = goc.join("config.toml");
+        let toml_text = format!(
+            "secure_key = \"test-key-du-dai-it-nhat-32-ky-tu-123456\"\n\
+             allow_dirs = [\"{allow_str}\", \"{write_str}\"]\n\
+             writable_dirs = [\"{write_str}\"]\n\
+             deny_globs = [\".env\", \"*.key\", \"mcp_config.toml\"]\n\
+             allow_commands = [\"git\"]\n\
+             audit_log_path = \"{audit_str}\"\n"
+        );
+        fs::write(&cfg_path, toml_text).unwrap();
+
+        let engine = PolicyEngine::tu_tep(&cfg_path).unwrap();
+        (goc, engine)
+    }
+
+    #[test]
+    fn test_ghi_cho_phep_tep_moi_trong_writable_dirs() {
+        let (goc, engine) = tao_engine_ghi_tam("allow_new");
+        let tep_moi = goc.join("writable").join("sub").join("moi.txt");
+        assert!(engine.kiem_tra_duong_dan_ghi(&tep_moi.to_string_lossy()).is_ok());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_ghi_chan_allow_dirs_khong_thuoc_writable_dirs() {
+        let (goc, engine) = tao_engine_ghi_tam("block_readonly");
+        let tep_ro = goc.join("allow_readonly").join("khong_duoc_ghi.txt");
+        assert!(engine.kiem_tra_duong_dan_ghi(&tep_ro.to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_ghi_chan_path_traversal() {
+        let (goc, engine) = tao_engine_ghi_tam("block_traversal");
+        let trav = goc.join("writable").join("..").join("allow_readonly").join("evil.txt");
+        assert!(engine.kiem_tra_duong_dan_ghi(&trav.to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_ghi_chan_deny_globs_env_va_config() {
+        let (goc, engine) = tao_engine_ghi_tam("block_globs");
+        let env_p = goc.join("writable").join(".env");
+        let cfg_p = goc.join("writable").join("mcp_config.toml");
+        assert!(engine.kiem_tra_duong_dan_ghi(&env_p.to_string_lossy()).is_err());
+        assert!(engine.kiem_tra_duong_dan_ghi(&cfg_p.to_string_lossy()).is_err());
+        let _ = fs::remove_dir_all(&goc);
+    }
+
+    #[test]
+    fn test_la_goc_ghi_chan_xoa_thu_muc_goc() {
+        let (goc, engine) = tao_engine_ghi_tam("block_root");
+        let write_dir = goc.join("writable");
+        let tep_con = write_dir.join("con.txt");
+        assert!(engine.la_goc_ghi(&write_dir));
+        assert!(!engine.la_goc_ghi(&tep_con));
         let _ = fs::remove_dir_all(&goc);
     }
 }

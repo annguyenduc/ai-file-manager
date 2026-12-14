@@ -17,7 +17,13 @@ allow_dirs = [
     "C:\\Users\\TenBan\\Documents\\Workspace",
 ]
 
-# Danh sách thư mục BỊ CHẶN CỨNG (ưu tiên cao hơn allow_dirs).
+# Danh sách thư mục ĐƯỢC PHÉP GHI / CHẠY LỆNH (mặc định rỗng để bảo vệ các thư mục chỉ đọc).
+# Mọi tool ghi (ghi_tep, va_tep, tao_thu_muc, di_chuyen, xoa_tep) và chay_lenh chỉ hoạt động trong vùng này.
+writable_dirs = [
+    # "D:\\DuAn\\Sandbox",
+]
+
+# Danh sách thư mục BỊ CHẶN CỨNG (ưu tiên cao hơn allow_dirs và writable_dirs).
 deny_dirs = [
     "C:\\Windows",
     "C:\\Program Files",
@@ -39,7 +45,10 @@ deny_globs = [
 ]
 
 # Các tool được bật. Mặc định CHỈ ĐỌC (an toàn tối đa).
-# Muốn mở thêm chạy lệnh shell whitelist thì thêm "chay_lenh" vào danh sách dưới.
+# Danh sách tool mở rộng (tắt mặc định, tự thêm vào khi cần):
+#   - Đọc ảnh (chỉ đọc trong allow_dirs): "doc_anh"
+#   - Ghi/sửa trong writable_dirs: "ghi_tep", "va_tep", "tao_thu_muc", "di_chuyen", "xoa_tep"
+#   - Chạy lệnh whitelist trong writable_dirs: "chay_lenh"
 enabled_tools = [
     "trang_thai_chi_muc",
     "liet_ke_thu_muc",
@@ -54,6 +63,15 @@ deny_commands = ["rm", "del", "rmdir", "format", "shutdown", "powershell", "pwsh
 
 # Giới hạn dung lượng đọc mỗi lần (byte) - mặc định 256 KB
 max_read_bytes = 262144
+
+# Giới hạn dung lượng ghi/vá mỗi lần (byte) - mặc định 2 MB
+max_write_bytes = 2097152
+
+# Thời gian chờ tối đa của `chay_lenh` (giây, tự động giới hạn trong 1..=180) - mặc định 60s
+command_timeout_secs = 60
+
+# Giới hạn dung lượng stdout/stderr của `chay_lenh` (byte) - mặc định 256 KB
+max_command_output_bytes = 262144
 
 # Đường dẫn tệp nhật ký kiểm toán (JSONL) ghi lại mọi tool AI gọi về máy
 audit_log_path = "mcp_audit.log"
