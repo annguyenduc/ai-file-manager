@@ -4,6 +4,7 @@
 mod cau_hinh;
 mod cong_cu;
 mod oauth;
+mod sao_luu;
 mod xac_thuc;
 
 use axum::{middleware, routing::get, Router};

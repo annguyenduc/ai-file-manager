@@ -2,7 +2,7 @@
 # Sao chép tệp này thành `mcp_config.toml` rồi điền đường dẫn và khóa bí mật thật của bạn.
 # KHÔNG commit `mcp_config.toml` lên Git!
 
-# Chỉ lắng nghe trên loopback để tránh lộ ra mạng LAN; đưa ra ngoài qua Cloudflare Tunnel.
+# Chỉ lắng nghe trên loopback để tránh lộ ra mạng LAN; đưa ra ngoài qua Tailscale Funnel / Cloudflare Tunnel.
 bind_addr = "127.0.0.1:8787"
 
 # Khóa bí mật (tối thiểu 24 ký tự). Có thể ghi đè bằng biến môi trường MCP_SECURE_KEY.
@@ -18,7 +18,7 @@ allow_dirs = [
 ]
 
 # Danh sách thư mục ĐƯỢC PHÉP GHI / CHẠY LỆNH (mặc định rỗng để bảo vệ các thư mục chỉ đọc).
-# Mọi tool ghi (ghi_tep, va_tep, tao_thu_muc, di_chuyen, xoa_tep) và chay_lenh chỉ hoạt động trong vùng này.
+# Mọi tool ghi (ghi_tep, va_tep, hoan_tac_sua, tao_thu_muc, di_chuyen, xoa_tep) và chay_lenh chỉ hoạt động trong vùng này.
 writable_dirs = [
     # "D:\\DuAn\\Sandbox",
 ]
@@ -31,6 +31,7 @@ deny_dirs = [
 ]
 
 # Mẫu tên tệp / thư mục nhạy cảm bị chặn đọc và chặn hiện trong kết quả tìm kiếm.
+# Lưu ý: các tệp mẫu như `.env.example`, `.env.sample`, `.env.template` vẫn được phép đọc để tham khảo cấu trúc.
 deny_globs = [
     ".env",
     ".env.*",
@@ -46,15 +47,18 @@ deny_globs = [
 
 # Các tool được bật. Mặc định CHỈ ĐỌC (an toàn tối đa).
 # Danh sách tool mở rộng (tắt mặc định, tự thêm vào khi cần):
-#   - Đọc ảnh (chỉ đọc trong allow_dirs): "doc_anh"
-#   - Ghi/sửa trong writable_dirs: "ghi_tep", "va_tep", "tao_thu_muc", "di_chuyen", "xoa_tep"
+#   - Chỉ đọc nâng cao trong allow_dirs: "doc_anh", "doc_nhieu_tep", "tong_quan_du_an", "xem_git"
+#   - Ghi/sửa/hoàn tác trong writable_dirs: "ghi_tep", "va_tep", "hoan_tac_sua", "tao_thu_muc", "di_chuyen", "xoa_tep"
 #   - Chạy lệnh whitelist trong writable_dirs: "chay_lenh"
 enabled_tools = [
     "trang_thai_chi_muc",
     "liet_ke_thu_muc",
     "tim_tep",
     "doc_tep",
+    "doc_nhieu_tep",
     "tim_noi_dung",
+    "tong_quan_du_an",
+    "xem_git",
 ]
 
 # Chỉ dùng khi bạn bật tool "chay_lenh". Whitelist tên lệnh (không dùng shell cmd/powershell).
@@ -75,6 +79,10 @@ max_command_output_bytes = 262144
 
 # Đường dẫn tệp nhật ký kiểm toán (JSONL) ghi lại mọi tool AI gọi về máy
 audit_log_path = "mcp_audit.log"
+
+# Thư mục tự sao lưu bản gốc ngoài Git trước mỗi lần ghi/vá/xóa (mặc định lưu 50 bản gần nhất)
+backup_dir = "mcp_backups"
+max_backups = 50
 
 # Tùy chọn OAuth 2.1 cho Gemini Web / ChatGPT (có thể ghi đè qua biến môi trường MCP_PUBLIC_URL)
 # public_base_url = "https://ten-mien.trycloudflare.com"

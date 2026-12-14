@@ -37,6 +37,10 @@ pub struct CauHinhMcp {
     pub max_command_output_bytes: usize,
     #[serde(default = "mac_dinh_audit_log")]
     pub audit_log_path: PathBuf,
+    #[serde(default = "mac_dinh_backup_dir")]
+    pub backup_dir: PathBuf,
+    #[serde(default = "mac_dinh_max_backups")]
+    pub max_backups: usize,
     #[serde(default)]
     pub public_base_url: Option<String>,
     #[serde(default)]
@@ -69,13 +73,24 @@ fn mac_dinh_audit_log() -> PathBuf {
     PathBuf::from("mcp_audit.log")
 }
 
+fn mac_dinh_backup_dir() -> PathBuf {
+    PathBuf::from("mcp_backups")
+}
+
+fn mac_dinh_max_backups() -> usize {
+    50
+}
+
 fn mac_dinh_tools() -> Vec<String> {
     vec![
         "trang_thai_chi_muc".into(),
         "liet_ke_thu_muc".into(),
         "tim_tep".into(),
         "doc_tep".into(),
+        "doc_nhieu_tep".into(),
         "tim_noi_dung".into(),
+        "tong_quan_du_an".into(),
+        "xem_git".into(),
     ]
 }
 
@@ -84,6 +99,7 @@ pub struct PolicyEngine {
     allow_canon: Vec<PathBuf>,
     writable_canon: Vec<PathBuf>,
     deny_canon: Vec<PathBuf>,
+    backup_dir_resolved: PathBuf,
     audit_lock: Mutex<()>,
 }
 
@@ -139,6 +155,7 @@ impl PolicyEngine {
         }
 
         cau_hinh.command_timeout_secs = cau_hinh.command_timeout_secs.clamp(1, 180);
+        cau_hinh.max_backups = cau_hinh.max_backups.clamp(1, 500);
 
         let mut writable_canon = Vec::new();
         for dir in &cau_hinh.writable_dirs {
@@ -149,7 +166,10 @@ impl PolicyEngine {
                 )
             })?;
             if !c.is_dir() {
-                return Err(format!("'{}' trong `writable_dirs` không phải thư mục.", dir.display()));
+                return Err(format!(
+                    "'{}' trong `writable_dirs` không phải thư mục.",
+                    dir.display()
+                ));
             }
             writable_canon.push(c);
         }
@@ -160,11 +180,21 @@ impl PolicyEngine {
             .filter_map(|d| chuan_hoa_ton_tai(d).ok())
             .collect();
 
+        // Đặt thư mục sao lưu ngoài Git: nếu là đường dẫn tương đối thì neo theo thư mục chứa tệp cấu hình
+        let backup_dir_resolved = if cau_hinh.backup_dir.is_absolute() {
+            cau_hinh.backup_dir.clone()
+        } else if let Some(parent) = duong_dan.parent().filter(|p| !p.as_os_str().is_empty()) {
+            parent.join(&cau_hinh.backup_dir)
+        } else {
+            cau_hinh.backup_dir.clone()
+        };
+
         Ok(Self {
             cau_hinh,
             allow_canon,
             writable_canon,
             deny_canon,
+            backup_dir_resolved,
             audit_lock: Mutex::new(()),
         })
     }
@@ -175,6 +205,14 @@ impl PolicyEngine {
 
     pub fn cac_goc_ghi(&self) -> Vec<PathBuf> {
         self.writable_canon.clone()
+    }
+
+    pub fn thu_muc_sao_luu(&self) -> PathBuf {
+        self.backup_dir_resolved.clone()
+    }
+
+    pub fn so_ban_sao_luu_toi_da(&self) -> usize {
+        self.cau_hinh.max_backups
     }
 
     pub fn public_base_url(&self) -> String {
@@ -302,6 +340,9 @@ impl PolicyEngine {
         for comp in target_canon.components() {
             if let Component::Normal(os_name) = comp {
                 let name = os_name.to_string_lossy().to_ascii_lowercase();
+                if la_tep_env_mau(&name) {
+                    continue;
+                }
                 for mau in &self.cau_hinh.deny_globs {
                     if khop_mau_don_gian(&name, &mau.to_ascii_lowercase()) {
                         return Err(format!(
@@ -344,6 +385,9 @@ impl PolicyEngine {
         for comp in canon.components() {
             if let Component::Normal(os_name) = comp {
                 let name = os_name.to_string_lossy().to_ascii_lowercase();
+                if la_tep_env_mau(&name) {
+                    continue;
+                }
                 for mau in &self.cau_hinh.deny_globs {
                     if khop_mau_don_gian(&name, &mau.to_ascii_lowercase()) {
                         return true;
@@ -414,6 +458,11 @@ impl PolicyEngine {
     }
 }
 
+/// Ngoại lệ an toàn: các tệp mẫu `.env.example`, `.env.sample`, `.env.template` không chứa bí mật thật.
+fn la_tep_env_mau(ten_thuong: &str) -> bool {
+    matches!(ten_thuong, ".env.example" | ".env.sample" | ".env.template")
+}
+
 /// Canonicalize và bỏ tiền tố verbatim `\\?\` trên Windows để so sánh tiền tố đồng nhất.
 fn chuan_hoa_ton_tai(p: &Path) -> std::io::Result<PathBuf> {
     let c = std::fs::canonicalize(p)?;
@@ -481,6 +530,8 @@ mod tests {
 
         fs::write(allow_dir.join("hop_le.txt"), "ok").unwrap();
         fs::write(allow_dir.join(".env"), "SECRET=1").unwrap();
+        fs::write(allow_dir.join(".env.local"), "SECRET=2").unwrap();
+        fs::write(allow_dir.join(".env.example"), "API_KEY=your_key_here").unwrap();
         fs::write(allow_dir.join("secret.key"), "KEY=1").unwrap();
         fs::write(outside_dir.join("ngoai.txt"), "outside").unwrap();
 
@@ -490,7 +541,7 @@ mod tests {
         let toml_text = format!(
             "secure_key = \"test-key-du-dai-it-nhat-32-ky-tu-123456\"\n\
              allow_dirs = [\"{allow_str}\"]\n\
-             deny_globs = [\".env\", \"*.key\"]\n\
+             deny_globs = [\".env\", \".env.*\", \"*.key\"]\n\
              allow_commands = [\"git\"]\n\
              audit_log_path = \"{audit_str}\"\n"
         );
@@ -523,8 +574,12 @@ mod tests {
     fn test_edge_deny_globs_env_va_key() {
         let (goc, engine) = tao_engine_tam("edge_globs");
         let env_file = goc.join("allow").join(".env");
+        let env_local = goc.join("allow").join(".env.local");
+        let env_example = goc.join("allow").join(".env.example");
         let key_file = goc.join("allow").join("secret.key");
         assert!(engine.kiem_tra_duong_dan(&env_file.to_string_lossy()).is_err());
+        assert!(engine.kiem_tra_duong_dan(&env_local.to_string_lossy()).is_err());
+        assert!(engine.kiem_tra_duong_dan(&env_example.to_string_lossy()).is_ok());
         assert!(engine.kiem_tra_duong_dan(&key_file.to_string_lossy()).is_err());
         let _ = fs::remove_dir_all(&goc);
     }
@@ -564,7 +619,7 @@ mod tests {
             "secure_key = \"test-key-du-dai-it-nhat-32-ky-tu-123456\"\n\
              allow_dirs = [\"{allow_str}\", \"{write_str}\"]\n\
              writable_dirs = [\"{write_str}\"]\n\
-             deny_globs = [\".env\", \"*.key\", \"mcp_config.toml\"]\n\
+             deny_globs = [\".env\", \".env.*\", \"*.key\", \"mcp_config.toml\"]\n\
              allow_commands = [\"git\"]\n\
              audit_log_path = \"{audit_str}\"\n"
         );
