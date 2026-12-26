@@ -33,14 +33,14 @@ Chọn CLI là chạy đúng lệnh của CLI đó như gõ trong cửa sổ dò
 **Bộ não dự án.** Thư mục gần nhất có chứa `.agents`, `.agent`, `_agents` hoặc `_agent` là gốc dự án, và thư mục đó là bộ não của nó: quy tắc và hiểu biết mà agent theo trước tiên. Lần đầu khung hỏi "Tin thư mục này?". Bộ não mặc định chỉ đọc:
 
 - Claude Code hỏi trước mỗi lần ghi vào đó và cho xem nội dung sẽ ghi.
-- Antigravity bị chặn ghi; bấm dòng *Bộ não* › *Cho ghi trong một lượt* để mở. Ở mức Toàn quyền, lệnh shell của nó vẫn với tới được bộ não và ứng dụng không chặn được; hộp xác nhận có nói rõ.
+- Antigravity bị chặn ghi; bấm dòng *Bộ não* › *Cho ghi trong một lượt* để mở. Ở mức Cho sửa tệp, lệnh nào có tên thư mục bộ não cũng bị chặn; luật này chỉ xét chữ của câu lệnh, nên lệnh cố ý viết vòng vẫn có thể lọt. Ở mức Toàn quyền, lệnh shell của nó vẫn với tới được bộ não và ứng dụng không chặn được; hộp xác nhận có nói rõ.
 
 Ba mức quyền (viên màu ở đầu khung, hoặc `/quyen`) là chế độ quyền của CLI:
 
 ![Bảng chọn mức quyền](../images/agent-quyen.png)
 
 - **Chỉ đọc** (mặc định): không sửa tệp. Việc khác Claude Code sẽ hỏi; Antigravity thì chặn.
-- **Cho sửa tệp**: Claude Code chạy chế độ auto, tự làm việc an toàn (đọc, liệt kê, sửa tệp, lệnh xem) và chỉ hỏi hoặc chặn việc rủi ro. Cần Claude Code bản 2.1.336 trở lên; bản cũ hơn thì tự sửa tệp, chạy lệnh vẫn hỏi (khung sẽ nhắc cập nhật). Antigravity: tự sửa tệp, chạy lệnh bị chặn.
+- **Cho sửa tệp**: Claude Code chạy chế độ auto, tự làm việc an toàn (đọc, liệt kê, sửa tệp, lệnh xem) và chỉ hỏi hoặc chặn việc rủi ro. Cần Claude Code bản 2.1.336 trở lên; bản cũ hơn thì tự sửa tệp, chạy lệnh vẫn hỏi (khung sẽ nhắc cập nhật). Antigravity (từ 1.6.0): tự sửa nội dung tệp ở mọi nơi; xoá, đổi tên, chuyển tệp và chạy lệnh thì trong vùng cách ly của nó, chỉ ghi được trong thư mục làm việc (và thư mục tạm).
 - **Toàn quyền**: mọi công cụ, kể cả chạy lệnh. Ứng dụng chạy CLI với cờ `--dangerously-skip-permissions`: CLI làm mọi việc mà không hỏi lại, kể cả ngoài thư mục đang xem, và **không có hoàn tác**. Mỗi lần bật đều phải xác nhận; mức này không được nhớ (mở lại ứng dụng là về mức mặc định).
 
 Bước bị chặn vì thiếu quyền (Antigravity, hoặc công cụ sửa tệp ở mức Chỉ đọc) hiện nền vàng kèm liên kết đổi mức.

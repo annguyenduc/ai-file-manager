@@ -31,6 +31,7 @@ export { AG } from "agent_tt.slint";
 export { XN, HangBangGD }
 export { GoiY }
 export { DH, MucDs, PhimTatGD } from "dieu_huong_tt.slint";
+export { CuaSoViec, VG, ViecGD, TepViecGD } from "cua_so_viec.slint";
 
 
 export component CuaSo inherits Window {
@@ -649,7 +650,7 @@ export component CuaSo inherits Window {
         if GD.hien_chi_tiet_chon: HopChonChiTiet { }
         // "Details" panel of the running job, right above the status bar (src/quy_tac_gd.rs).
         // Bảng "Chi tiết" của việc đang chạy, ngay trên thanh trạng thái (src/quy_tac_gd.rs).
-        if GD.hien_chi_tiet_viec && GD.co_the_huy: BangChiTietViec {
+        if GD.hien_chi_tiet_viec && GD.co_the_huy && !GD.viec_o_cua_so_rieng: BangChiTietViec {
             x: Token.k4;
             y: parent.height - self.height - Token.cao_trang_thai - Token.k1;
         }

@@ -67,11 +67,13 @@ export global KyHieu {
             : n == 10 ? self.tai_lieu
             : n == 11 ? self.xoa
             : n == 12 ? self.dam_may
+            : n == 13 ? self.thiet_bi
             : n == 14 ? self.mang
             : n == 15 ? self.thu_vien
             : n == 16 ? self.ghim
             : self.thu_muc;
     }
+    out property <string> thiet_bi: "\u{E8EA}";    // CellPhone
     out property <string> mang: "\u{E968}";        // Network
     out property <string> thu_vien: "\u{E8F1}";    // Library
     out property <string> dam_may: "\u{E753}";     // Cloud
@@ -128,6 +130,7 @@ export global KyHieu {
     out property <string> nen_zip: "\u{F012}";      // ZipFolder
     // View modes, grouping, selection (verified present in SegoeIcons.ttf and segmdl2.ttf)
     // Kiểu xem, nhóm, chọn (đã kiểm có trong SegoeIcons.ttf và segmdl2.ttf)
+    out property <string> don_tab: "\u{EA99}";      // Broom / Broom (cây chổi)
     out property <string> xem_them: "\u{E712}";     // More ("…" button) / More (nút "…")
     out property <string> luoi_vua: "\u{F0E2}";     // GridView (medium icons) / GridView (biểu tượng vừa)
     out property <string> luoi_nho: "\u{E71D}";     // AllApps (small icons) / AllApps (biểu tượng nhỏ)

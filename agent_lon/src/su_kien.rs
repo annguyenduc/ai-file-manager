@@ -114,8 +114,8 @@ pub fn mot_dong(s: &str, n: usize) -> String {
 pub fn ten_hien_agy(ten: &str) -> String {
     match ten {
         "run_command" | "send_command_input" | "command_status" => "Shell",
-        "write_to_file" => "Write",
-        "replace_file_content" | "multi_replace_file_content" | "sed_file" => "Edit",
+        "write_file" | "write_to_file" => "Write",
+        "edit_file" | "replace_file_content" | "multi_replace_file_content" | "sed_file" => "Edit",
         "read_file" | "view_file" => "Read",
         "list_dir" => "List",
         "grep_search" => "Grep",
@@ -855,6 +855,7 @@ mod kiem_thu {
         assert_eq!(v["type"], "user");
         assert_eq!(v["message"]["role"], "user");
         assert_eq!(ten_hien_agy("write_to_file"), "Write");
+        assert_eq!((ten_hien_agy("write_file"), ten_hien_agy("edit_file")), ("Write".into(), "Edit".into()));
         assert_eq!(mot_dong("a\n  b", 10), "a b");
     }
 

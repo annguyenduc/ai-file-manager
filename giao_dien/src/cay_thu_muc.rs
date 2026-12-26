@@ -285,6 +285,11 @@ pub fn doi_mo(i: i32) {
 /// Liệt kê thư mục con của `duong` (thứ tự tự nhiên). Thư mục ẩn chỉ khi bật "Mục ẩn"; thư mục hệ
 /// thống được bảo vệ (ẩn + hệ thống, ví dụ "Documents and Settings") thì không bao giờ, như Explorer.
 fn doc_thu_muc_con(duong: &Path, hien_an: bool) -> Vec<(String, PathBuf)> {
+    if crate::thiet_bi::la(duong) {
+        let mut ds = crate::thiet_bi::thu_muc_con(duong, hien_an);
+        ds.sort_by(|a, b| so_tu_nhien(&a.0, &b.0));
+        return ds;
+    }
     let Ok(rd) = std::fs::read_dir(duong) else { return Vec::new() };
     let mut ds: Vec<(String, PathBuf)> = rd
         .flatten()
@@ -308,7 +313,9 @@ fn hien_thay(tt: u32, hien_an: bool) -> bool {
 /// Whether the folder has at least one visible subfolder (network paths: assumed yes, not read).
 /// Thư mục có ít nhất một thư mục con hiện được không (đường mạng: coi là có, không đọc).
 fn co_thu_muc_con(duong: &Path, hien_an: bool) -> bool {
-    if duong.to_string_lossy().starts_with(r"\\") {
+    // On a phone too: asking each folder over the cable is slow.
+    // Trên điện thoại cũng vậy: hỏi từng thư mục qua dây cáp rất chậm.
+    if duong.to_string_lossy().starts_with(r"\\") || crate::thiet_bi::la(duong) {
         return true;
     }
     let Ok(rd) = std::fs::read_dir(duong) else { return false };
@@ -542,7 +549,7 @@ pub fn lam_moi(duong: &Path) {
 pub fn duong_doi_ten(i: i32) -> Option<PathBuf> {
     let i = usize::try_from(i).ok()?;
     let duong = voi(|c| c.nut.get(i).filter(|n| n.cap > 0 && n.ky_hieu < 0).map(|n| n.duong.clone()))?;
-    (loi::vi_tri_ao::cua(&duong).is_none() && duong.parent().is_some() && duong.file_name().is_some() && !loi::vi_tri_ao::la_may_chu(&duong)).then_some(duong)
+    (loi::vi_tri_ao::cua(&duong).is_none() && !crate::thiet_bi::la(&duong) && duong.parent().is_some() && duong.file_name().is_some() && !loi::vi_tri_ao::la_may_chu(&duong)).then_some(duong)
 }
 
 /// Row of the parent node of row `i` (Left key on a closed node), -1 at a root.

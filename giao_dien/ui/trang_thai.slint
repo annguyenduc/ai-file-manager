@@ -317,6 +317,9 @@ export struct NganGD {
     // Một máy trong mạng (`\\tên`, các thư mục chia sẻ) hay một thư viện (các thư mục của nó gộp
     // lại): không tạo được gì ở đó.
     may_chu: bool,
+    // On a phone or camera: the search box only filters the open folder.
+    // Nằm trên điện thoại, máy ảnh: ô tìm chỉ lọc thư mục đang mở.
+    thiet_bi: bool,
     // Virtual page: item count of the first section (placed before the items of the next section).
     // Trang ảo: số mục của khối đầu (đứng trước các mục của khối sau).
     so_khoi_dau: int,
@@ -412,6 +415,8 @@ export global GD {
     // ----- Dữ liệu do Rust đặt -----
     in property <[TabGD]> tab;
     in property <int> tab_hien;
+    // Tabs that repeat the address of another one. / Số tab trùng địa chỉ với tab khác.
+    in property <int> so_tab_trung;
     in-out property <string> dia_chi;
     // The last path segments, shown in the address bar when not typing.
     // Các mảnh cuối của đường dẫn, hiện ở ô địa chỉ khi không gõ.
@@ -710,6 +715,10 @@ export global GD {
     in property <bool> dang_tam_dung;
     in property <string> chi_tiet_viec;
     in-out property <bool> hien_chi_tiet_viec;
+    // The running job is in the separate job window (src/cua_so_viec.rs).
+    // Việc đang chạy nằm ở cửa sổ việc tách rời (src/cua_so_viec.rs).
+    in property <bool> viec_o_cua_so_rieng;
+    callback xem_viec();
     callback tam_dung_viec();
     // Redo (Ctrl+Y) of the last undo, with a description for the tooltip.
     // Làm lại (Ctrl+Y) lần vừa hoàn tác, kèm câu mô tả cho tooltip.
@@ -859,6 +868,7 @@ export global GD {
     callback them_tab();
     callback dong_tab(int);
     callback dong_tab_hien();
+    callback don_tab_trung();
     callback chon_tab(int);
     callback lui();
     callback toi();

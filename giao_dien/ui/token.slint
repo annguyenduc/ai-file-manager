@@ -404,6 +404,12 @@ export global Token {
     out property <length> nguong_cot_rong: 560px;   // narrower panes hide the Date modified, Type columns / ngăn hẹp hơn thì ẩn cột Ngày sửa, Loại
     out property <length> rong_dia_chi_min: 220px;
     out property <length> rong_tab_min: 96px;
+    // With many tabs open they get narrower than `rong_tab_min` (never below `rong_tab_cuc_hep`), so the
+    // buttons after them stay reachable; under `rong_tab_hep` a tab shows its icon only.
+    // Mở nhiều tab thì tab hẹp hơn `rong_tab_min` (không dưới `rong_tab_cuc_hep`) để các nút phía sau
+    // luôn bấm được; dưới `rong_tab_hep` thì tab chỉ còn biểu tượng.
+    out property <length> rong_tab_cuc_hep: 12px;
+    out property <length> rong_tab_hep: 76px;
     out property <length> rong_khoang_keo_min: 48px;
     out property <length> rong_cot_ngay: 136px * ti_le_rong;
     out property <length> rong_cot_loai: 132px * ti_le_rong;

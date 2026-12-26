@@ -42,7 +42,7 @@
 //! (đo trên 3 giây gần nhất) và thời gian còn lại.
 
 use crate::dieu_khien::{bo_hien_tai, BoDieuKhien};
-use crate::{du_lieu, BuocGD, CuaSo, GD};
+use crate::{du_lieu, viec_ngoai, BuocGD, CuaSo, GD};
 use loi::ngon_ngu::tr;
 use quy_tac::{HanhDong, KeHoach, NhatKy, TepChon, TienDo};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -107,6 +107,18 @@ struct DangChay {
     mau: std::collections::VecDeque<(Instant, u64)>,
 }
 
+/// A job handed to the separate job window.
+/// Một việc đã giao cho cửa sổ việc tách rời.
+struct ViecNgoai {
+    ma: String,
+    dang: String,
+    mo_ta: String,
+    v: DangChay,
+    tt: Option<viec_ngoai::TinhTrang>,
+    /// Last time a job window was seen running. / Lần cuối thấy có cửa sổ việc đang chạy.
+    thay: Instant,
+}
+
 /// What the confirmation dialog is waiting to answer for.
 /// Hộp xác nhận đang chờ trả lời cho việc gì.
 enum ChoXacNhan {
@@ -116,6 +128,9 @@ enum ChoXacNhan {
     /// A toolbar job (permanent delete).
     /// Một việc của thanh công cụ (xoá vĩnh viễn).
     Viec(Viec),
+    /// Any other action (files on a phone, which `quy_tac` cannot reach).
+    /// Một việc khác (tệp trên điện thoại, nơi `quy_tac` không tới được).
+    Khac(Box<dyn FnOnce(&BoDieuKhien)>),
 }
 
 #[derive(Default)]
@@ -133,6 +148,9 @@ struct TrangThaiQT {
     lam_lai: Vec<LanLamLai>,
     cho_xac_nhan: Option<ChoXacNhan>,
     dang_chay: Option<DangChay>,
+    /// Jobs running in the separate job window (src/viec_ngoai.rs), oldest first.
+    /// Các việc đang chạy ở cửa sổ việc tách rời (src/viec_ngoai.rs), cũ trước.
+    ngoai: Vec<ViecNgoai>,
     /// Measurements, last message (printed in self-test mode).
     /// Số đo, câu báo cuối (cho chế độ tự chạy in ra).
     bao_cuoi: String,
@@ -143,6 +161,7 @@ thread_local! {
     static TT: RefCell<TrangThaiQT> = RefCell::new(TrangThaiQT::default());
     static BUOC: Rc<VecModel<BuocGD>> = Rc::new(VecModel::default());
     static HEN_GIO_TIEN_DO: Timer = Timer::default();
+    static HEN_GIO_NGOAI: Timer = Timer::default();
     /// The job about to run is a redo (do not clear the redo stack).
     /// Việc sắp chạy là một lần làm lại (không xoá ngăn xếp làm lại).
     static DANG_LAM_LAI: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -152,6 +171,10 @@ thread_local! {
 /// Gắn mô hình các bước; đọc ở nền lần làm trước còn hoàn tác được.
 pub fn khoi_tao(ui: &CuaSo) {
     ui.global::<GD>().set_buoc_ke_hoach(ModelRc::from(BUOC.with(|b| b.clone())));
+    ui.global::<GD>().on_xem_viec(xem_viec);
+    if viec_ngoai::dung_duoc() {
+        Timer::single_shot(Duration::from_millis(800), nhan_lai_viec_ngoai);
+    }
     let Some(thu_muc) = du_lieu::duong("nhat_ky") else { return };
     std::thread::spawn(move || {
         let Some((tep, nhat_ky, mo_ta)) = doc_lan_cuoi(&thu_muc) else { return };
@@ -377,7 +400,7 @@ fn ngu_canh(bo: &BoDieuKhien) -> Option<(PathBuf, Vec<TepChon>, Vec<TepChon>)> {
     }
     let trang_thai = bo.trang_thai.borrow();
     let ngan = trang_thai.ngan_hd();
-    if !ngan.la_thu_muc_that() {
+    if !ngan.la_thu_muc_that() || crate::thiet_bi::la(ngan.duong_dan()) {
         drop(trang_thai);
         bo.bao(tr(
             "Rules run on an open folder: open a folder (or clear the search box) first.",
@@ -548,6 +571,13 @@ pub fn hoi_xac_nhan(bo: &BoDieuKhien, tieu_de: &str, cau: &str, nut: &str, nguy:
     hien_hop(bo, tieu_de, cau, nut, nguy);
 }
 
+/// Same dialog, for a dangerous action that is not a `quy_tac` plan.
+/// Cùng hộp đó, cho một việc nguy hiểm không phải kế hoạch của `quy_tac`.
+pub fn hoi_roi_lam(bo: &BoDieuKhien, tieu_de: &str, cau: &str, nut: &str, viec: Box<dyn FnOnce(&BoDieuKhien)>) {
+    TT.with(|t| t.borrow_mut().cho_xac_nhan = Some(ChoXacNhan::Khac(viec)));
+    hien_hop(bo, tieu_de, cau, nut, true);
+}
+
 /// The confirmation dialog's accept button was clicked.
 /// Đã bấm nút đồng ý của hộp xác nhận.
 pub fn lam(bo: &BoDieuKhien) {
@@ -557,6 +587,7 @@ pub fn lam(bo: &BoDieuKhien) {
     let cho = TT.with(|t| t.borrow_mut().cho_xac_nhan.take());
     match cho {
         Some(ChoXacNhan::Viec(viec)) => chay_viec(bo, viec),
+        Some(ChoXacNhan::Khac(viec)) => viec(bo),
         Some(ChoXacNhan::KeHoach) | None => {
             if dang_chay() {
                 return;
@@ -584,7 +615,7 @@ fn viec_hoa(s: &str) -> String {
     }
 }
 
-fn luu_nhat_ky(thu_muc: &Path, nhat_ky: &NhatKy, mo_ta: &str) -> std::io::Result<PathBuf> {
+pub fn luu_nhat_ky(thu_muc: &Path, nhat_ky: &NhatKy, mo_ta: &str) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(thu_muc)?;
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let tep = thu_muc.join(format!("{ms:015}.nhat_ky"));
@@ -610,14 +641,69 @@ fn cau_dang(kh: &KeHoach) -> &'static str {
     }
 }
 
+/// Disk writes running in this process right now (the program waits for them before it ends).
+/// Các việc ghi đĩa đang chạy trong tiến trình này (chương trình chờ chúng xong rồi mới kết thúc).
+static DANG_GHI: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+static DANG_THOAT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Held by a thread while it writes to disk. / Luồng giữ trong lúc ghi đĩa.
+pub struct GiuGhi(());
+
+impl GiuGhi {
+    pub fn moi() -> GiuGhi {
+        *DANG_GHI.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        GiuGhi(())
+    }
+}
+
+impl Drop for GiuGhi {
+    fn drop(&mut self) {
+        *DANG_GHI.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        DANG_GHI.1.notify_all();
+    }
+}
+
+/// The window is closed, only disk writes are being finished.
+/// Cửa sổ đã đóng, chỉ còn làm nốt việc ghi đĩa.
+pub fn dang_thoat() -> bool {
+    DANG_THOAT.load(Ordering::Relaxed)
+}
+
+/// After the window closed: waits for the disk writes of this process (a paused one goes on).
+/// Sau khi cửa sổ đóng: chờ các việc ghi đĩa của tiến trình này (việc đang tạm dừng thì chạy tiếp).
+pub fn cho_ghi_xong() {
+    DANG_THOAT.store(true, Ordering::Relaxed);
+    TT.with(|t| {
+        if let Some(v) = &t.borrow().dang_chay {
+            v.td.tam_dung.store(false, Ordering::Relaxed);
+        }
+    });
+    let mut so = DANG_GHI.0.lock().unwrap_or_else(|e| e.into_inner());
+    while *so > 0 {
+        so = DANG_GHI.1.wait(so).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
 /// Runs a disk-writing job on a background thread: progress shows in the status bar, cancellable; when
 /// done, saves the log (if undoable), reloads the panes, notifies with an Undo button. If another job is
-/// running, notifies and does not run.
+/// running, notifies and does not run. Big copy / move / delete jobs go to the separate job window
+/// instead (src/viec_ngoai.rs): any number of them, and they outlive this window.
 /// Chạy một việc ghi đĩa ở luồng nền: tiến độ hiện ở thanh trạng thái, huỷ được; xong thì lưu
 /// nhật ký (nếu hoàn tác được), tải lại các ngăn, báo kèm nút Hoàn tác. Đang có việc khác thì
-/// báo và không chạy.
+/// báo và không chạy. Việc chép / chuyển / xoá lớn thì giao cho cửa sổ việc tách rời
+/// (src/viec_ngoai.rs): bao nhiêu việc cũng được, và chúng sống lâu hơn cửa sổ này.
 pub fn chay_viec(bo: &BoDieuKhien, viec: Viec) {
+    let cach = if viec_ngoai::dung_duoc() && viec_ngoai::la_viec_tep(&viec.ke_hoach) { viec_ngoai::cach_gui() } else { None };
     if dang_chay() {
+        // Something small is running here: this job can still go to the job window.
+        // Ở đây đang có việc nhỏ chạy: việc này vẫn giao cho cửa sổ việc được.
+        if let Some(cach) = cach {
+            let goi = viec_ngoai::GoiViec { mo_ta: viec.mo_ta.clone(), cau_xong: viec.cau_xong.clone(), thu_muc: viec.thu_muc.clone(), ke_hoach: viec.ke_hoach.clone() };
+            if let Ok(ma) = viec_ngoai::gui(&cach, &goi) {
+                let v = DangChay { cau_xong: viec.cau_xong, thu_muc: viec.thu_muc, sau: viec.sau, td: Default::default(), bat_dau: Instant::now(), mau: Default::default() };
+                return theo_viec_ngoai(ma, cau_dang(&goi.ke_hoach).to_string(), viec.mo_ta, v);
+            }
+        }
         bo.bao(tr("Another task is running; wait for it to finish, then try again.", "Đang có việc khác chạy; chờ xong rồi làm tiếp."));
         return;
     }
@@ -643,11 +729,162 @@ pub fn chay_viec(bo: &BoDieuKhien, viec: Viec) {
     bo.dong_bo();
     HEN_GIO_TIEN_DO.with(|h| h.start(TimerMode::Repeated, Duration::from_millis(100), cap_nhat_tien_do));
     let thu_muc_nk = du_lieu::duong("nhat_ky");
+    let goi = cach.map(|cach| {
+        TT.with(|t| {
+            let t = t.borrow();
+            let v = t.dang_chay.as_ref().expect("vừa đặt ở trên");
+            (cach, viec_ngoai::GoiViec { mo_ta: mo_ta.clone(), cau_xong: v.cau_xong.clone(), thu_muc: v.thu_muc.clone(), ke_hoach: ke_hoach.clone() })
+        })
+    });
+    let giu = GiuGhi::moi();
     std::thread::spawn(move || {
+        let _giu = giu;
+        if let Some((cach, goi)) = goi {
+            if viec_ngoai::nang(&ke_hoach) && !td.da_huy() {
+                if let Ok(ma) = viec_ngoai::gui(&cach, &goi) {
+                    let (huy, tam_dung) = (td.da_huy(), td.tam_dung.load(Ordering::Relaxed));
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some((v, dang)) = TT.with(|t| {
+                            let mut t = t.borrow_mut();
+                            let dang = std::mem::take(&mut t.dang);
+                            t.dang_chay.take().map(|v| (v, dang))
+                        }) else { return };
+                        // Clicked while the job was being handed over. / Bấm đúng lúc đang giao việc.
+                        if huy || v.td.da_huy() {
+                            viec_ngoai::nho(&ma, "huy");
+                        } else if tam_dung || v.td.tam_dung.load(Ordering::Relaxed) {
+                            viec_ngoai::nho(&ma, "tam_dung");
+                        }
+                        theo_viec_ngoai(ma, dang, mo_ta, v);
+                    });
+                    return;
+                }
+            }
+        }
         let nhat_ky = quy_tac::ap_dung_voi(&ke_hoach, &td);
         let tep = if nhat_ky.hoan_tac_duoc() { thu_muc_nk.and_then(|tm| luu_nhat_ky(&tm, &nhat_ky, &mo_ta).ok()) } else { None };
         let _ = slint::invoke_from_event_loop(move || da_lam(nhat_ky, tep, mo_ta));
     });
+}
+
+/// Follows a job handed to the job window until its result comes.
+/// Theo một việc đã giao cho cửa sổ việc tới khi có kết quả.
+fn theo_viec_ngoai(ma: String, dang: String, mo_ta: String, v: DangChay) {
+    TT.with(|t| t.borrow_mut().ngoai.push(ViecNgoai { ma, dang, mo_ta, v, tt: None, thay: Instant::now() }));
+    HEN_GIO_NGOAI.with(|h| h.start(TimerMode::Repeated, Duration::from_millis(250), xem_viec_ngoai));
+    cap_nhat();
+    if let Some(bo) = bo_hien_tai() {
+        bo.dong_bo();
+    }
+}
+
+/// App start: shows again the jobs still running since the app was closed; tells about the ones
+/// that were cut short.
+/// Lúc mở ứng dụng: hiện lại các việc còn chạy từ lần đóng trước; báo các việc đã bị đứt ngang.
+fn nhan_lai_viec_ngoai() {
+    let (con, dut) = viec_ngoai::xem_lai();
+    for (ma, g) in con {
+        let v = DangChay { cau_xong: g.cau_xong, thu_muc: g.thu_muc, sau: None, td: Default::default(), bat_dau: Instant::now(), mau: Default::default() };
+        theo_viec_ngoai(ma, cau_dang(&g.ke_hoach).to_string(), g.mo_ta, v);
+    }
+    if let (Some(dau), Some(bo)) = (dut.first(), bo_hien_tai()) {
+        bo.bao(&loi::trf!("The last job was cut short: {dau}. Check the destination and run it again if needed; a file ending in “.dang-chep” there is an unfinished copy and can be deleted.", "Lần trước có việc bị đứt giữa chừng: {dau}. Hãy xem lại ở nơi đến, thiếu thì làm lại; tệp đuôi «.dang-chep» ở đó là bản chép dở, xoá được."));
+    }
+}
+
+fn xem_viec_ngoai() {
+    /// The job window needs a moment to start; after this long without one, the job is lost.
+    /// Cửa sổ việc cần một lúc để mở; quá chừng này mà không thấy thì coi như việc đã đứt.
+    const CHO_MO: Duration = Duration::from_secs(10);
+    let co_cua_so = viec_ngoai::dang_mo();
+    let mut xong = Vec::new();
+    let con = TT.with(|t| {
+        let mut t = t.borrow_mut();
+        let mut i = 0;
+        while i < t.ngoai.len() {
+            if co_cua_so {
+                t.ngoai[i].thay = Instant::now();
+            }
+            let kq = viec_ngoai::lay_ket_qua(&t.ngoai[i].ma).or_else(|| {
+                (t.ngoai[i].thay.elapsed() > CHO_MO).then(|| viec_ngoai::KetQuaViec {
+                    loi: Some((0, tr("the job window stopped before finishing; check the destination", "cửa sổ việc bị dừng trước khi xong; hãy xem lại ở nơi đến").into())),
+                    ..Default::default()
+                })
+            });
+            if let Some(kq) = kq {
+                let n = t.ngoai.remove(i);
+                viec_ngoai::don(&n.ma);
+                xong.push((n, kq));
+                continue;
+            }
+            if let Some(tt) = viec_ngoai::doc_tinh_trang(&t.ngoai[i].ma) {
+                t.ngoai[i].tt = Some(tt);
+            }
+            i += 1;
+        }
+        !t.ngoai.is_empty()
+    });
+    if !con {
+        HEN_GIO_NGOAI.with(|h| h.stop());
+    }
+    for (n, kq) in xong {
+        let mut nhat_ky = kq.nhat_ky;
+        nhat_ky.loi = kq.loi.map(|(chi_so, thong_bao)| quy_tac::LoiBuoc {
+            chi_so,
+            hanh_dong: HanhDong::XoaThuMucRong { duong: PathBuf::new() },
+            thong_bao,
+        });
+        bao_xong(n.v, nhat_ky, kq.tep_nhat_ky, n.mo_ta, kq.so_bo_qua);
+    }
+    ve_viec_ngoai();
+}
+
+/// Shows the job window's progress in the status bar (when nothing is running in this process).
+/// Hiện tiến độ của cửa sổ việc ở thanh trạng thái (khi tiến trình này không có việc nào chạy).
+fn ve_viec_ngoai() {
+    let Some(ui) = bo_hien_tai().and_then(|bo| bo.ui()) else { return };
+    let gd = ui.global::<GD>();
+    let Some((co, tt)) = TT.with(|t| {
+        let t = t.borrow();
+        t.dang_chay.is_none().then(|| (!t.ngoai.is_empty(), t.ngoai.first().and_then(|n| n.tt)))
+    }) else { return };
+    gd.set_co_the_huy(co);
+    gd.set_viec_o_cua_so_rieng(co);
+    gd.set_dang_tam_dung(tt.is_some_and(|t| t.tam_dung));
+    let phan = |(a, b): (u64, u64)| (b > 0).then(|| (a as f64 / b as f64).min(1.0) as f32);
+    gd.set_tien_do(tt.and_then(|t| phan(t.byte).or(phan(t.muc))).unwrap_or(-1.0));
+    gd.set_viec_dang_chay(viec_nen().into());
+}
+
+/// "Details" in the status bar: brings up the job window, or the small sheet for a job of this process.
+/// "Chi tiết" ở thanh trạng thái: đưa cửa sổ việc lên, hoặc mở bảng nhỏ cho việc của tiến trình này.
+fn xem_viec() {
+    let ngoai = TT.with(|t| {
+        let t = t.borrow();
+        if t.dang_chay.is_some() { None } else { t.ngoai.first().map(|n| (n.ma.clone(), n.tt.map(|t| t.pid))) }
+    });
+    match ngoai {
+        Some((ma, pid)) => {
+            if let Some(pid) = pid {
+                // SAFETY: plain call, no pointers: lets the job window come to the foreground.
+                // SAFETY: lời gọi thường, không con trỏ: cho cửa sổ việc được lên tiền cảnh.
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
+            }
+            viec_ngoai::nho(&ma, "hien");
+        }
+        None => {
+            if let Some(ui) = bo_hien_tai().and_then(|bo| bo.ui()) {
+                let gd = ui.global::<GD>();
+                gd.set_hien_chi_tiet_viec(!gd.get_hien_chi_tiet_viec());
+            }
+        }
+    }
+}
+
+/// Jobs still running in the job window (sent by this window).
+/// Số việc còn chạy ở cửa sổ việc (do cửa sổ này gửi).
+pub fn so_viec_ngoai() -> usize {
+    TT.with(|t| t.borrow().ngoai.len())
 }
 
 /// Running-job text for the status bar (with byte counts while copying); empty means none.
@@ -655,6 +892,22 @@ pub fn chay_viec(bo: &BoDieuKhien, viec: Viec) {
 pub fn viec_nen() -> String {
     TT.with(|t| {
         let t = t.borrow();
+        if let (None, true, Some(n)) = (&t.dang_chay, t.dang.is_empty(), t.ngoai.first()) {
+            let mut cau = match n.tt {
+                Some(tt) if tt.cho => tr("Waiting", "Đang chờ").to_string(),
+                Some(tt) if tt.tam_dung => tr("Paused", "Đã tạm dừng").to_string(),
+                _ => n.dang.trim_end_matches('…').to_string(),
+            };
+            if let Some(tt) = n.tt.filter(|t| t.byte.1 > 0) {
+                cau += &format!(" {} / {}", loi::dinh_dang::kich_thuoc(tt.byte.0), loi::dinh_dang::kich_thuoc(tt.byte.1));
+            } else if let Some(tt) = n.tt.filter(|t| t.muc.1 > 0) {
+                cau += &format!(" {} / {}", tt.muc.0, tt.muc.1);
+            }
+            if t.ngoai.len() > 1 {
+                cau += &loi::trf!(" (+{} more)", " (+{} việc)", t.ngoai.len() - 1);
+            }
+            return cau;
+        }
         if let Some(v) = &t.dang_chay {
             let dang = if v.td.tam_dung.load(Ordering::Relaxed) { tr("Paused", "Đã tạm dừng") } else { t.dang.trim_end_matches('…') };
             let tong = v.td.tong.load(Ordering::Relaxed);
@@ -701,6 +954,7 @@ fn cap_nhat_tien_do() {
         Some((p, chi_tiet, tam_dung)) => {
             gd.set_tien_do(p);
             gd.set_co_the_huy(true);
+            gd.set_viec_o_cua_so_rieng(false);
             gd.set_dang_tam_dung(tam_dung);
             gd.set_chi_tiet_viec(chi_tiet.into());
             gd.set_viec_dang_chay(viec_nen().into());
@@ -755,6 +1009,8 @@ pub fn huy_viec() {
         if let Some(v) = &t.borrow().dang_chay {
             v.td.huy.store(true, Ordering::Relaxed);
             v.td.tam_dung.store(false, Ordering::Relaxed);
+        } else if let Some(n) = t.borrow().ngoai.first() {
+            viec_ngoai::nho(&n.ma, "huy");
         }
     });
 }
@@ -763,6 +1019,10 @@ pub fn huy_viec() {
 /// "Tạm dừng" / "Tiếp tục" ở thanh trạng thái.
 pub fn tam_dung_viec() {
     let tam_dung = TT.with(|t| {
+        if let (None, Some(n)) = (&t.borrow().dang_chay, t.borrow().ngoai.first()) {
+            viec_ngoai::nho(&n.ma, "tam_dung");
+            return None;
+        }
         t.borrow().dang_chay.as_ref().map(|v| {
             let moi = !v.td.tam_dung.load(Ordering::Relaxed);
             v.td.tam_dung.store(moi, Ordering::Relaxed);
@@ -788,10 +1048,23 @@ fn da_lam(nhat_ky: NhatKy, tep: Option<PathBuf>, mo_ta: String) {
         gd.set_hien_chi_tiet_viec(false);
         gd.set_chi_tiet_viec(SharedString::new());
     }
-    let Some(v) = TT.with(|t| t.borrow_mut().dang_chay.take()) else { return };
+    let Some(v) = TT.with(|t| {
+        let mut t = t.borrow_mut();
+        t.dang.clear();
+        t.dang_chay.take()
+    }) else { return };
+    bao_xong(v, nhat_ky, tep, mo_ta, 0);
+    ve_viec_ngoai();
+}
+
+/// A job ended (here or in the job window): message, reload, the extra work, the undo entry.
+/// Một việc đã xong (ở đây hay ở cửa sổ việc): câu báo, tải lại, việc kèm theo, mục hoàn tác.
+fn bao_xong(v: DangChay, nhat_ky: NhatKy, tep: Option<PathBuf>, mo_ta: String, so_bo_qua: usize) {
+    let Some(bo) = bo_hien_tai() else { return };
     let ms = v.bat_dau.elapsed().as_secs_f64() * 1000.0;
     let lam_duoc = nhat_ky.da_lam.len();
-    let cau = match &nhat_ky.loi {
+    let mut cau = match &nhat_ky.loi {
+        None if so_bo_qua > 0 => loi::trf!("{mo_ta}: finished, {so_bo_qua} skipped.", "{mo_ta}: đã xong, bỏ qua {so_bo_qua} mục."),
         None => v.cau_xong.clone(),
         Some(_) if nhat_ky.da_huy => loi::trf!("Canceled. {}/{} steps done.", "Đã huỷ. Làm được {}/{} bước.", lam_duoc, nhat_ky.so_buoc),
         Some(l) if nhat_ky.so_buoc == 1 => loi::trf!("Couldn't do it: {}", "Không làm được: {}", rut_gon(&l.thong_bao, &v.thu_muc)),
@@ -804,10 +1077,12 @@ fn da_lam(nhat_ky: NhatKy, tep: Option<PathBuf>, mo_ta: String) {
             rut_gon(&l.thong_bao, &v.thu_muc)
         ),
     };
+    if nhat_ky.loi.is_some() && !nhat_ky.da_huy && so_bo_qua > 0 {
+        cau += &loi::trf!(" Skipped: {so_bo_qua}.", " Bỏ qua: {so_bo_qua}.");
+    }
     let hoan_tac_duoc = nhat_ky.hoan_tac_duoc();
     TT.with(|t| {
         let mut t = t.borrow_mut();
-        t.dang.clear();
         t.bao_cuoi = cau.clone();
         t.ms_cuoi = Some(ms);
     });
@@ -852,7 +1127,9 @@ pub fn hoan_tac(bo: &BoDieuKhien) {
         quy_tac::ViecDaLam::VaoThungRac { duong, .. } => Some(duong.clone()),
         _ => None,
     });
+    let giu = GiuGhi::moi();
     std::thread::spawn(move || {
+        let _giu = giu;
         let kq = quy_tac::hoan_tac(&lan.nhat_ky);
         // Fully undone: prepare a redo plan (in the background, since it includes disk checks).
         // Hoàn tác trọn vẹn: lập sẵn kế hoạch làm lại (ở nền, vì có bước kiểm tra đĩa).

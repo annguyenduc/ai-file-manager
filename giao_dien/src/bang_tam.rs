@@ -43,6 +43,9 @@ thread_local! {
     static TEP: RefCell<Option<(Vec<PathBuf>, bool)>> = const { RefCell::new(None) };
     static CHU: RefCell<String> = const { RefCell::new(String::new()) };
     static SO_THU_TU: Cell<u32> = const { Cell::new(0) };
+    /// Items of a phone put here by this window: (clipboard sequence number, is cut).
+    /// Mục trên điện thoại do cửa sổ này đặt lên: (số thứ tự bảng tạm, là cắt).
+    static CAT_THIET_BI: Cell<(u32, bool)> = const { Cell::new((0, false)) };
 }
 
 /// Chooses internal mode (automated mode) or the Windows clipboard.
@@ -122,7 +125,25 @@ pub fn ghi_tep(ds: &[PathBuf], cat: bool, hwnd: isize) -> Result<(), String> {
         return Ok(());
     }
     let hieu_ung = if cat { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+    if crate::thiet_bi::co_thiet_bi(ds) {
+        return ghi_doi_tuong(ds, hieu_ung);
+    }
     win::ghi(hwnd, &[(CF_HDROP, dung_dropfiles(ds)), (win::dinh_dang_hieu_ung(), hieu_ung.to_le_bytes().to_vec())])
+}
+
+/// Items of a phone have no path to write: the shell's data object goes on the clipboard, so
+/// pasting works here and in File Explorer.
+/// Mục trên điện thoại không có đường dẫn để ghi: đặt đối tượng dữ liệu của shell lên bảng tạm, nên
+/// dán được cả ở đây lẫn trong File Explorer.
+fn ghi_doi_tuong(ds: &[PathBuf], hieu_ung: u32) -> Result<(), String> {
+    use windows::Win32::System::Ole::OleSetClipboard;
+    let dl = crate::thiet_bi::du_lieu(ds)?;
+    crate::lenh_tep::keo_tha::ghi_so_du_lieu(&dl, "Preferred DropEffect", hieu_ung);
+    // SAFETY: UI thread, where OLE is initialized; the clipboard keeps its own reference.
+    // SAFETY: luồng giao diện, đã khởi tạo OLE; bảng tạm giữ tham chiếu riêng.
+    unsafe { OleSetClipboard(&dl) }.map_err(|e| loi::trf!("Windows didn't accept the clipboard data ({}).", "Windows không nhận dữ liệu bảng tạm ({}).", e.message()))?;
+    CAT_THIET_BI.with(|c| c.set((win::so_thu_tu(), hieu_ung == DROPEFFECT_MOVE)));
+    Ok(())
 }
 
 /// Files on the clipboard and whether it's a cut. `None` when the clipboard has no files.
@@ -131,12 +152,16 @@ pub fn doc_tep(hwnd: isize) -> Option<(Vec<PathBuf>, bool)> {
     if la_noi_bo() {
         return TEP.with(|t| t.borrow().clone());
     }
-    let du_lieu = win::doc(hwnd, CF_HDROP)?;
-    let ds = doc_dropfiles(&du_lieu);
+    // Copied from a phone (here or in File Explorer): no CF_HDROP, only item id lists.
+    // Chép từ điện thoại (ở đây hay ở File Explorer): không có CF_HDROP, chỉ có danh sách định danh.
+    let ds = match win::doc(hwnd, CF_HDROP) {
+        Some(du_lieu) => doc_dropfiles(&du_lieu),
+        None => crate::thiet_bi::tu_khoi_dinh_danh(&win::doc(hwnd, win::dinh_dang_dinh_danh())?),
+    };
     if ds.is_empty() {
         return None;
     }
-    let cat = win::doc(hwnd, win::dinh_dang_hieu_ung()).is_some_and(|h| la_cat(&h));
+    let cat = CAT_THIET_BI.with(|c| c.get()) == (win::so_thu_tu(), true) || win::doc(hwnd, win::dinh_dang_hieu_ung()).is_some_and(|h| la_cat(&h));
     Some((ds, cat))
 }
 
@@ -146,7 +171,7 @@ pub fn co_tep() -> bool {
     if la_noi_bo() {
         return TEP.with(|t| t.borrow().is_some());
     }
-    win::co_dinh_dang(CF_HDROP)
+    win::co_dinh_dang(CF_HDROP) || win::co_dinh_dang(win::dinh_dang_dinh_danh())
 }
 
 /// Clipboard change sequence number (to know when to re-check the Paste button).
@@ -200,7 +225,16 @@ mod win {
     use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 
     pub fn dinh_dang_hieu_ung() -> u32 {
-        let ten: Vec<u16> = "Preferred DropEffect".encode_utf16().chain(std::iter::once(0)).collect();
+        dang_ky("Preferred DropEffect")
+    }
+
+    /// Item id lists of the shell (CFSTR_SHELLIDLIST). / Danh sách định danh của shell (CFSTR_SHELLIDLIST).
+    pub fn dinh_dang_dinh_danh() -> u32 {
+        dang_ky("Shell IDList Array")
+    }
+
+    fn dang_ky(ten: &str) -> u32 {
+        let ten: Vec<u16> = ten.encode_utf16().chain(std::iter::once(0)).collect();
         // SAFETY: the string is zero-terminated and lives until the call ends.
         // SAFETY: chuỗi kết thúc bằng 0 và sống tới hết lời gọi.
         unsafe { RegisterClipboardFormatW(ten.as_ptr()) }

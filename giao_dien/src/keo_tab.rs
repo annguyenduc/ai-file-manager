@@ -744,7 +744,7 @@ fn bao_khong_nhap(bo: &BoDieuKhien) {
 /// Cửa sổ này (một tab) được thả lên dải tab của cửa sổ khác: trao tab rồi đóng.
 fn nhap_ca_cua_so(ui: &CuaSo, hwnd: HWND, dich: HWND, diem: (i32, i32)) {
     let Some(bo) = bo_hien_tai() else { return bao_re(None, diem) };
-    if crate::quy_tac_gd::dang_chay() || crate::agent_gd::ban() {
+    if crate::quy_tac_gd::dang_chay() || crate::quy_tac_gd::so_viec_ngoai() > 0 || crate::agent_gd::ban() {
         bao_re(None, diem);
         return bo.bao(loi::ngon_ngu::tr(
             "This window is still working. Wait for it to finish, then drag it again.",

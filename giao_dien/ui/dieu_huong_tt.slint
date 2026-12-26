@@ -75,7 +75,7 @@ export global DH {
     in property <bool> nhap_tuc: false;
     in property <length> nhap_x;
     in property <length> nhap_rong;
-    out property <length> rong_chen: clamp((nhap_rong - Token.k2 - 3 * Token.rong_nut_cua_so - Token.rong_khoang_keo_min - Token.cao_nut - (GD.tab.length + 3) * Token.k1) / (GD.tab.length + 1), Token.rong_tab_min, Token.rong_tab_toi_da);
+    out property <length> rong_chen: clamp((nhap_rong - Token.k2 - 3 * Token.rong_nut_cua_so - Token.rong_khoang_keo_min - 2 * Token.cao_nut - (GD.tab.length + 4) * Token.k1) / (GD.tab.length + 1), Token.rong_tab_cuc_hep, Token.rong_tab_toi_da);
     out property <int> cho_chen: nhap_bat ? clamp(floor((nhap_x - Token.k2) / (rong_chen + Token.k1)), 0, GD.tab.length) : -1;
     callback ke_tab(int);
     callback chon_tab_so(int);

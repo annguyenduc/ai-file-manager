@@ -1439,7 +1439,7 @@ export component TrangCaiDat inherits Rectangle {
                     nhom: 6;
                     ten: @tr("Starting permission level");
                     ky_hieu: KyHieu.chan;
-                    chu_thich: AG.quyen_mac_dinh == 0 ? @tr("The agent can only read and search. Full access must be turned on in the Agent panel and is confirmed every time.") : @tr("The agent can edit files in the working folder but can't run commands. Full access must be turned on in the Agent panel.");
+                    chu_thich: AG.quyen_mac_dinh == 0 ? @tr("The agent can only read and search. Full access must be turned on in the Agent panel and is confirmed every time.") : @tr("The agent can edit files, and run safe commands inside the working folder. Full access must be turned on in the Agent panel.");
                     Chon {
                         muc: [@tr("Read-only"), @tr("Edit files")];
                         chon: AG.quyen_mac_dinh;

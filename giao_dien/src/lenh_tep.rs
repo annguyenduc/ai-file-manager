@@ -33,9 +33,9 @@
 
 use crate::dieu_khien::BoDieuKhien;
 use crate::quy_tac_gd::{self, rut_gon, ten, Viec};
-use crate::{bang_tam, che_do, tim_ca_may, GD};
+use crate::{bang_tam, che_do, thiet_bi, tim_ca_may, GD};
 use loi::{Cot, SapXep};
-use quy_tac::{thao_tac, HanhDong, KeHoach};
+use quy_tac::{thao_tac, HanhDong, KeHoach, XungDot};
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -258,7 +258,7 @@ fn cac_muc_chon(bo: &BoDieuKhien) -> Result<CacChon, String> {
 
 /// Selects item `ten` in the pane with id `ma` (of the current tab) once that pane finishes loading.
 /// Chọn mục `ten` ở ngăn có mã `ma` (của tab đang hiện) khi ngăn đó tải xong.
-fn chon_sau(bo: &BoDieuKhien, ma: u64, ten: String) {
+pub(crate) fn chon_sau(bo: &BoDieuKhien, ma: u64, ten: String) {
     bo.sua(|t| {
         for n in t.tab_hien_mut().ngan.iter_mut() {
             if n.ma() == ma {
@@ -383,6 +383,10 @@ fn cau_doi_ten_vi_trung(kh: &KeHoach) -> String {
 /// Chép hay chuyển `cac_muc` vào thư mục của ngăn có mã `ma_dich` (0: không ngăn nào);
 /// xong thì chọn mục đầu ở đó. Có tên trùng ở đích thì hỏi trước ([`trung_ten`]).
 pub(crate) fn chep_chuyen(bo: &BoDieuKhien, cac_muc: &[PathBuf], thu_muc_dich: &Path, ma_dich: u64, chuyen: bool, sau_them: Option<Box<dyn FnOnce()>>) {
+    // A phone at either end: Windows does the transfer. / Một đầu là điện thoại: Windows lo việc truyền.
+    if thiet_bi::co_thiet_bi(cac_muc) || thiet_bi::la(thu_muc_dich) {
+        return thiet_bi::chep_chuyen(bo, cac_muc, thu_muc_dich, ma_dich, chuyen, sau_them);
+    }
     let trung = thao_tac::tim_trung_ten(cac_muc, thu_muc_dich, chuyen);
     if trung.is_empty() {
         let kh = thao_tac::dan_giai(cac_muc, thu_muc_dich, chuyen, &|_| thao_tac::CachGiai::GiuCaHai);
@@ -496,22 +500,20 @@ fn xoa(bo: &BoDieuKhien, vinh_vien: bool) {
         Ok(c) => c,
         Err(e) => return bo.bao(&e),
     };
+    if thiet_bi::co_thiet_bi(&c.duong()) {
+        return thiet_bi::xoa(bo, c.duong(), c.ma, c.ke_ben.clone());
+    }
     let thu_muc = c.thu_muc.clone();
     let kh = thao_tac::xoa(&c.duong(), vinh_vien);
     let (ma, ke_ben) = (c.ma, c.ke_ben.clone());
+    if !vinh_vien {
+        return vao_thung_rac(bo, c.duong(), c.goi(), thu_muc, ma, ke_ben);
+    }
     let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, _| {
         if let Some(ten) = ke_ben {
             chon_sau(bo, ma, ten);
         }
     });
-    if !vinh_vien {
-        if let Some(x) = kh.buoc.iter().find_map(|b| b.xung_dot.as_ref()) {
-            return bo.bao(&loi::trf!("Couldn't move to the Recycle Bin: {}. Use Shift+Delete to delete permanently.", "Không xoá vào Thùng rác được: {}. Dùng Shift+Delete nếu muốn xoá vĩnh viễn.", rut_gon(&x.to_string(), &thu_muc)));
-        }
-        let mo_ta = loi::trf!("Move {} to the Recycle Bin", "Xoá {} vào Thùng rác", c.goi());
-        let cau_xong = loi::trf!("Moved {} to the Recycle Bin.", "Đã đưa {} vào Thùng rác.", c.goi());
-        return chay(bo, kh, mo_ta, cau_xong, thu_muc, Some(sau));
-    }
     if let Some(x) = kh.buoc.iter().find_map(|b| b.xung_dot.as_ref()) {
         return bo.bao(&loi::trf!("Couldn't delete: {}.", "Không xoá được: {}.", rut_gon(&x.to_string(), &thu_muc)));
     }
@@ -540,6 +542,74 @@ fn xoa(bo: &BoDieuKhien, vinh_vien: bool) {
     quy_tac_gd::hoi_xac_nhan(bo, loi::ngon_ngu::tr("Delete permanently?", "Xoá vĩnh viễn?"), &cau, loi::ngon_ngu::tr("Delete permanently", "Xoá vĩnh viễn"), true, viec);
 }
 
+/// Delete key. What the Recycle Bin can't take (memory card, USB stick, network drive, a file too
+/// large or a path too long) is offered for permanent deletion at once, like File Explorer; the
+/// other items still go to the Recycle Bin.
+/// Phím Delete. Thứ Thùng rác không nhận được (thẻ nhớ, USB, ổ mạng, tệp quá lớn, đường dẫn quá dài)
+/// thì hỏi xoá vĩnh viễn ngay, như File Explorer; các mục khác vẫn vào Thùng rác.
+fn vao_thung_rac(bo: &BoDieuKhien, cac: Vec<PathBuf>, goi: String, thu_muc: PathBuf, ma: u64, ke_ben: Option<String>) {
+    let kh = thao_tac::xoa(&cac, false);
+    if let Some(x) = kh.buoc.iter().filter_map(|b| b.xung_dot.as_ref()).find(|x| **x != XungDot::KhongCoThungRac) {
+        return bo.bao(&loi::trf!("Couldn't delete: {}.", "Không xoá được: {}.", rut_gon(&x.to_string(), &thu_muc)));
+    }
+    let khong_thung: Vec<PathBuf> = cac.iter().zip(&kh.buoc).filter(|(_, b)| b.xung_dot.is_some()).map(|(d, _)| d.clone()).collect();
+    if khong_thung.is_empty() {
+        let mo_ta = loi::trf!("Move {goi} to the Recycle Bin", "Xoá {goi} vào Thùng rác");
+        let cau_xong = loi::trf!("Moved {goi} to the Recycle Bin.", "Đã đưa {goi} vào Thùng rác.");
+        let sau = sau_khi_xoa(cac, thu_muc.clone(), ma, ke_ben);
+        return chay(bo, kh, mo_ta, cau_xong, thu_muc, Some(sau));
+    }
+    let o = khong_thung[0].components().next().map(|o| o.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+    let ly_do = loi::trf!("The drive {o} has no Recycle Bin.", "Ổ {o} không có Thùng rác.");
+    hoi_xoa_han(bo, cac, khong_thung, ly_do, thu_muc, ma, ke_ben);
+}
+
+/// Asks, then deletes `han` for good and moves the rest of `cac` to the Recycle Bin.
+/// Hỏi, rồi xoá hẳn các mục `han`, còn lại của `cac` vẫn vào Thùng rác.
+fn hoi_xoa_han(bo: &BoDieuKhien, cac: Vec<PathBuf>, han: Vec<PathBuf>, ly_do: String, thu_muc: PathBuf, ma: u64, ke_ben: Option<String>) {
+    let goi = |ds: &[PathBuf]| match ds {
+        [p] => ngoac(&ten(p)),
+        ds => n_muc(ds.len()),
+    };
+    let (goi_het, goi_han, con_lai) = (goi(&cac), goi(&han), cac.len() - han.len());
+    let mut cau = loi::trf!("{ly_do} {goi_han} will be permanently deleted. This can't be undone.", "{ly_do} {goi_han} sẽ bị xoá hẳn. Việc này KHÔNG hoàn tác được.");
+    if con_lai > 0 {
+        cau.push(' ');
+        cau.push_str(&loi::trf!("The other {} go to the Recycle Bin.", "{} còn lại vẫn vào Thùng rác.", n_muc(con_lai)));
+    }
+    let ke_hoach = thao_tac::xoa_tung(&cac, &|p| han.iter().any(|h| h == p));
+    if let Some(x) = ke_hoach.buoc.iter().find_map(|b| b.xung_dot.as_ref()) {
+        return bo.bao(&loi::trf!("Couldn't delete: {}.", "Không xoá được: {}.", rut_gon(&x.to_string(), &thu_muc)));
+    }
+    let viec = Viec {
+        ke_hoach,
+        mo_ta: loi::trf!("Delete {goi_het}", "Xoá {goi_het}"),
+        cau_xong: if con_lai > 0 { loi::trf!("Deleted {goi_het}.", "Đã xoá {goi_het}.") } else { loi::trf!("Permanently deleted {goi_het}.", "Đã xoá vĩnh viễn {goi_het}.") },
+        thu_muc: thu_muc.clone(),
+        sau: Some(sau_khi_xoa(cac, thu_muc, ma, ke_ben)),
+    };
+    let nut = loi::ngon_ngu::tr("Delete permanently", "Xoá vĩnh viễn");
+    quy_tac_gd::hoi_xac_nhan(bo, loi::ngon_ngu::tr("Delete permanently?", "Xoá vĩnh viễn?"), &cau, nut, true, viec);
+}
+
+/// After a deletion: Windows refused the Recycle Bin for one item (left untouched) → asks for that
+/// one, then goes on with the items not reached yet.
+/// Sau khi xoá: Windows không nhận một mục vào Thùng rác (mục còn nguyên) → hỏi riêng mục đó, rồi
+/// làm tiếp các mục chưa tới lượt.
+fn sau_khi_xoa(cac: Vec<PathBuf>, thu_muc: PathBuf, ma: u64, ke_ben: Option<String>) -> quy_tac_gd::SauKhiLam {
+    Box::new(move |bo, nk| {
+        if let Some(l) = nk.loi.as_ref().filter(|l| quy_tac::ap_dung::thung_rac::la_bi_chan(&l.thong_bao)) {
+            if let Some(con) = cac.get(l.chi_so..).filter(|c| !c.is_empty()) {
+                let ly_do = loi::ngon_ngu::tr("Too large for the Recycle Bin, or its path is too long.", "Quá lớn so với Thùng rác, hoặc đường dẫn quá dài.").to_string();
+                return hoi_xoa_han(bo, con.to_vec(), vec![con[0].clone()], ly_do, thu_muc, ma, ke_ben);
+            }
+        }
+        if let Some(ten) = ke_ben {
+            chon_sau(bo, ma, ten);
+        }
+    })
+}
+
 /// "Copy path" (instead of Share): puts the full paths of the selected items on the
 /// clipboard as text, one item per line, without quotes.
 /// "Sao chép đường dẫn" (thay cho Chia sẻ): đặt đường dẫn đầy đủ của các mục đang chọn lên
@@ -549,7 +619,7 @@ fn sao_chep_duong_dan(bo: &BoDieuKhien) {
         Ok(c) => c,
         Err(e) => return bo.bao(&e),
     };
-    let chu: Vec<String> = c.duong().iter().map(|d| d.to_string_lossy().into_owned()).collect();
+    let chu: Vec<String> = c.duong().iter().map(|d| crate::menu_phai::chu_dia_chi(d).unwrap_or_else(|| d.to_string_lossy().into_owned())).collect();
     match bang_tam::ghi_chu(&chu.join("\r\n"), hwnd(bo)) {
         Ok(()) => bo.bao(&loi::trf!("Copied the path of {}.", "Đã chép đường dẫn của {}.", c.goi())),
         Err(e) => bo.bao(&e),
@@ -563,7 +633,9 @@ fn chen_vao_agent(bo: &BoDieuKhien) {
         Ok(c) => c,
         Err(e) => return bo.bao(&e),
     };
-    crate::agent_gd::dinh_kem(c.duong());
+    if !thiet_bi::tu_choi(bo, &c.duong()) {
+        crate::agent_gd::dinh_kem(c.duong());
+    }
 }
 
 /// New: 0 folder, 1 .txt file, 2 .md file, 3 .csv file. Once created, select it and start renaming right away.
@@ -576,6 +648,15 @@ pub fn tao_moi(bo: &BoDieuKhien, kieu: i32) {
         Ok(v) => v,
         Err(e) => return bo.bao(&e),
     };
+    if thiet_bi::la(&thu_muc) {
+        if kieu != 0 {
+            return bo.bao(loi::ngon_ngu::tr("Only folders can be created on a device.", "Trên thiết bị chỉ tạo được thư mục."));
+        }
+        return thiet_bi::tao_thu_muc(bo, thu_muc, move |bo, duong| {
+            chon_sau(bo, ma, ten(&duong));
+            CHO_DOI_TEN.with(|c| *c.borrow_mut() = Some((ma, duong)));
+        });
+    }
     let (kh, duong) = match kieu {
         0 => thao_tac::tao_thu_muc(&thu_muc, loi::ngon_ngu::tr("New folder", "Thư mục mới")),
         1 => thao_tac::tao_tep(&thu_muc, loi::ngon_ngu::tr("New Text Document.txt", "Tệp văn bản mới.txt")),
@@ -606,6 +687,9 @@ pub fn tao_moi_loai(bo: &BoDieuKhien, vi_tri: i32) {
         Ok(v) => v,
         Err(e) => return bo.bao(&e),
     };
+    if thiet_bi::la(&thu_muc) {
+        return bo.bao(loi::ngon_ngu::tr("Only folders can be created on a device.", "Trên thiết bị chỉ tạo được thư mục."));
+    }
     let Some(loai) = usize::try_from(vi_tri).ok().and_then(|i| LOAI_MOI.with(|l| l.borrow().get(i).cloned())) else { return };
     let noi_dung = match loai.noi_dung() {
         Ok(v) => v,
@@ -637,6 +721,9 @@ fn nen_zip(bo: &BoDieuKhien) {
         Ok(c) => c,
         Err(e) => return bo.bao(&e),
     };
+    if thiet_bi::tu_choi(bo, &c.duong()) {
+        return;
+    }
     let (kh, den) = thao_tac::nen_zip(&c.duong(), &c.thu_muc);
     let (ma, ten_zip) = (c.ma, ten(&den));
     let sau: quy_tac_gd::SauKhiLam = Box::new(move |bo, nk| {
@@ -655,6 +742,9 @@ fn giai_nen(bo: &BoDieuKhien) {
         Ok(c) => c,
         Err(e) => return bo.bao(&e),
     };
+    if thiet_bi::tu_choi(bo, &c.duong()) {
+        return;
+    }
     let zip: Vec<PathBuf> =
         c.muc.iter().filter(|(d, _, tm)| !tm && d.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))).map(|(d, _, _)| d.clone()).collect();
     let Some(dau) = zip.first() else {
@@ -789,6 +879,9 @@ fn tat_o_doi_ten(bo: &BoDieuKhien) {
 pub fn xac_nhan_doi_ten(bo: &BoDieuKhien, chu: &str) {
     let Some((ma, duong)) = DOI_TEN.with(|d| d.borrow_mut().take()) else { return };
     tat_o_doi_ten(bo);
+    if thiet_bi::la(&duong) {
+        return thiet_bi::doi_ten(bo, duong, chu, ma);
+    }
     let thu_muc = duong.parent().map(Path::to_path_buf).unwrap_or_default();
     match thao_tac::doi_ten(&duong, chu) {
         Err(x) => bo.bao(&loi::trf!("Couldn't rename: {}.", "Không đổi tên được: {}.", rut_gon(&x.to_string(), &thu_muc))),

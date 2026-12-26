@@ -523,7 +523,7 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
     // `TOI_DA_256` hình (phần còn lại hiện biểu tượng lớn).
     let toi_da = if co > 144 { TOI_DA_256 } else { usize::MAX };
     let mut ds: Vec<(PathBuf, i64, u64)> = Vec::new();
-    for ngan in tab.ngan[..so_ngan].iter().filter(|n| !n.dang_o_tim()) {
+    for ngan in tab.ngan[..so_ngan].iter().filter(|n| !n.dang_o_tim() && !crate::thiet_bi::la(n.duong_dan())) {
         // Folders of a real folder show their first picture (`dai_dien`): asked on its background
         // thread, loaded here once found.
         // Thư mục con của một thư mục thật hiện ảnh đầu tiên của nó (`dai_dien`): hỏi ở luồng nền
@@ -640,6 +640,9 @@ pub fn nap_luoi(trang_thai: &TrangThai) {
 /// một lần xin; thư mục thì dùng ảnh đầu tiên bên trong. Được gọi lúc lõi đang bị mượn, nên không
 /// vẽ lại gì từ đây.
 pub fn can_hinh(thu_muc: &Path, muc: &MucTep) {
+    if crate::thiet_bi::la(thu_muc) {
+        return;
+    }
     let tep = if muc.la_thu_muc { crate::dai_dien::cua(thu_muc, muc) } else { xem_truoc::khoa_muc(thu_muc, muc) };
     let Some(tep) = tep else { return };
     let k = khoa(&tep.0);
@@ -779,6 +782,11 @@ fn hinh_lon(thu_muc: &Path, muc: &MucTep, net: bool) -> (Image, bool, String, bo
 /// Nội dung khung xem trước của một mục: hình, trang tài liệu, chữ hay danh sách. `hien`: khung đang mở.
 pub fn xem_mot(duong: &Path, muc: &MucTep, hien: bool) -> crate::XemTruocGD {
     use crate::noi_dung_xem as nd;
+    // On a phone: nothing is downloaded just to preview it.
+    // Trên điện thoại: không tải tệp về chỉ để xem trước.
+    if crate::thiet_bi::la(duong) {
+        return crate::XemTruocGD { co_chon: true, so_chon: 1, ..Default::default() };
+    }
     let thu_muc = duong.parent().unwrap_or(duong);
     let (mut hinh, mut co_hinh, mut chu_hinh, mut dang_tao) = Default::default();
     let co_trang = !muc.la_thu_muc && xem_truoc::co_trang(duong);

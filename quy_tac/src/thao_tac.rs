@@ -98,9 +98,16 @@ pub fn doi_ten(tu: &Path, ten_moi: &str) -> Result<Option<KeHoach>, XungDot> {
 
 /// Xoá các mục: vào Thùng rác (hoàn tác được), hoặc xoá vĩnh viễn.
 pub fn xoa(cac_muc: &[PathBuf], vinh_vien: bool) -> KeHoach {
+    xoa_tung(cac_muc, &|_| vinh_vien)
+}
+
+/// Như [`xoa`], chọn cách xoá cho từng mục: `vinh_vien` trả `true` thì mục đó xoá hẳn. Dùng khi chỉ
+/// một phần nằm trên ổ không có Thùng rác (giao diện phải hỏi trước).
+pub fn xoa_tung(cac_muc: &[PathBuf], vinh_vien: &dyn Fn(&Path) -> bool) -> KeHoach {
     let buoc = cac_muc
         .iter()
         .map(|p| {
+            let vinh_vien = vinh_vien(p);
             let hd = if vinh_vien { HanhDong::XoaVinhVien { duong: p.clone() } } else { HanhDong::VaoThungRac { duong: p.clone() } };
             Buoc::moi(hd, if vinh_vien { loi::ngon_ngu::tr("Delete permanently", "Xoá vĩnh viễn") } else { loi::ngon_ngu::tr("Move to Recycle Bin", "Xoá vào Thùng rác") }, false)
         })

@@ -5,7 +5,7 @@
 [package]
 name = "xem_truoc"
 description = "Kho hình thu nhỏ SQLite WAL, tự tạo hình ở nền bằng WIC, Windows.Data.Pdf và IShellItemImageFactory."
-version = "1.3.1"
+version = "1.6.0"
 edition = "2021"
 publish = false
 

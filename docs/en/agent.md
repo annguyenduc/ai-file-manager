@@ -33,12 +33,12 @@ Choosing a CLI runs exactly that CLI, as if typed in a terminal: your settings, 
 **Project brain.** The nearest folder holding `.agents`, `.agent`, `_agents` or `_agent` is the project root, and that folder is its brain: rules and knowledge the agent follows first. The panel asks "Trust this folder?" the first time. The brain is read-only by default:
 
 - Claude Code asks before every write to it and shows what will be written.
-- Antigravity is blocked from writing; click the *Brain* line › *Allow writing for one turn* to lift that. At Full access its shell commands can still reach the brain and the app cannot block them; the confirmation says so.
+- Antigravity is blocked from writing; click the *Brain* line › *Allow writing for one turn* to lift that. At Edit files, any command that names the brain folder is blocked too; that rule only looks at the text of the command, so one written in a roundabout way could still get through. At Full access its shell commands can still reach the brain and the app cannot block them; the confirmation says so.
 
 Three permission levels (colored pill at the top of the panel, or `/quyen`) map to the CLI's permission modes:
 
 - **Read only** (default): no file edits. Claude Code asks for anything else; Antigravity blocks it.
-- **Edit files**: Claude Code runs in auto mode — safe actions (read, list, edit files, read-only commands) run on their own and only risky ones ask or are blocked. Needs Claude Code 2.1.336 or later; older versions edit files on their own but still ask before commands (the panel reminds you to update). Antigravity edits files on its own, outside the working folder too; commands are blocked.
+- **Edit files**: Claude Code runs in auto mode — safe actions (read, list, edit files, read-only commands) run on their own and only risky ones ask or are blocked. Needs Claude Code 2.1.336 or later; older versions edit files on their own but still ask before commands (the panel reminds you to update). Antigravity (since 1.6.0) edits file contents anywhere on its own; deleting, renaming, moving and running commands happen in its sandbox, which can only write inside the working folder (and the temp folder).
 - **Full access**: every tool including commands. The app runs the CLI with `--dangerously-skip-permissions`: it does everything without asking, even outside the current folder, and there is **no undo**. You must confirm each time you turn it on; it is never remembered (restarting the app returns to the default level).
 
 Steps blocked for lack of permission (Antigravity, or editing at Read only) are shown on a yellow background with a link to change the level.

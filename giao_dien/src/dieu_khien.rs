@@ -51,7 +51,12 @@ fn theo_doi_o_dia() {
                 truoc.set(nay);
                 if let Some(bo) = bo_hien_tai() {
                     bo.dung_lai_loi_tat();
+                    bo.tai_lai_noi(|d| vi_tri_ao::cua(d) == Some(ViTriAo::MayNay));
                 }
+            }
+            // Phones and cameras have no drive letter. / Điện thoại, máy ảnh không có chữ ổ.
+            if let Some(bo) = bo_hien_tai() {
+                crate::thiet_bi::nhip(&bo);
             }
         })
     });
@@ -125,6 +130,10 @@ fn manh_dia_chi(duong: &Path, toi_da: usize) -> Vec<ManhDiaChi> {
             ManhDiaChi { ten: vi_tri_ao::ten_thu_vien(duong).into(), duong_dan: chuoi(duong) },
         ];
     }
+    // Phone: "This PC › phone › storage › ...". / Điện thoại: "Máy này › điện thoại › bộ nhớ › ...".
+    if vi_tri_ao::la_thiet_bi(duong) {
+        return rut_manh(manh_thiet_bi(duong), toi_da);
+    }
     // Network path (`\\computer\share\...`): "Network › computer › share › ..." like File Explorer.
     // Đường dẫn mạng (`\\máy\chia_sẻ\...`): "Mạng › máy › chia sẻ › ..." như File Explorer.
     let s = duong.to_string_lossy();
@@ -153,6 +162,17 @@ fn manh_dia_chi(duong: &Path, toi_da: usize) -> Vec<ManhDiaChi> {
     }
     tat_ca.reverse();
     rut_manh(tat_ca, toi_da)
+}
+
+/// Address segments of a folder on a device, This PC first.
+/// Các mảnh địa chỉ của một thư mục trên thiết bị, Máy này đứng đầu.
+pub(crate) fn manh_thiet_bi(duong: &Path) -> Vec<ManhDiaChi> {
+    let phan = vi_tri_ao::manh_thiet_bi(duong).unwrap_or_default();
+    let mut tat_ca = vec![ManhDiaChi { ten: ViTriAo::MayNay.ten().into(), duong_dan: chuoi(&ViTriAo::MayNay.duong()) }];
+    for i in 0..phan.len() {
+        tat_ca.push(ManhDiaChi { ten: phan[i].as_str().into(), duong_dan: format!("{}\\{}", vi_tri_ao::THIET_BI, phan[..=i].join("\\")).into() });
+    }
+    tat_ca
 }
 
 /// Keeps the last `toi_da` segments, the first one becoming "…" (goes to the folder above).
@@ -259,7 +279,7 @@ fn so_ao(ao: Option<ViTriAo>) -> i32 {
 fn tieu_de_tab(tab: &loi::tab::Tab) -> String {
     let ngan = &tab.ngan[0];
     if crate::tuy_chon::bat(crate::tuy_chon::TuyChon::DuongDanDayDu) && ngan.vi_tri_ao().is_none() && !loi::vi_tri_ao::la_thu_vien(ngan.duong_dan()) {
-        return ngan.duong_dan().to_string_lossy().into_owned();
+        return vi_tri_ao::chu_thiet_bi(ngan.duong_dan()).unwrap_or_else(|| ngan.duong_dan().to_string_lossy().into_owned());
     }
     tab.tieu_de()
 }
@@ -290,7 +310,8 @@ fn ngan_gd(ngan: &Ngan, so_cot: usize) -> NganGD {
         cau_trong: SharedString::new(),
         tim_tm: ngan.dang_o_tim(),
         ao: so_ao(ngan.vi_tri_ao()),
-        may_chu: loi::vi_tri_ao::la_may_chu(ngan.duong_dan()) || loi::vi_tri_ao::la_thu_vien(ngan.duong_dan()),
+        may_chu: loi::vi_tri_ao::la_may_chu(ngan.duong_dan()) || loi::vi_tri_ao::la_thu_vien(ngan.duong_dan()) || loi::vi_tri_ao::la_goc_thiet_bi(ngan.duong_dan()),
+        thiet_bi: crate::thiet_bi::la(ngan.duong_dan()),
         noi: ngan.noi().into(),
         cuon_ve: ngan.cuon_ve().unwrap_or(-1.0),
         so_khoi_dau: (0..ngan.so_hien()).filter(|&i| ngan.muc_hien(i).and_then(|m| m.phu.as_ref()).is_some_and(|p| p.khoi == trang_ao::KHOI_DAU)).count() as i32,
@@ -341,6 +362,7 @@ fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
         .chain(he_thong::loi_tat_cuoi(crate::cai_dat::hien_thu_vien()).into_iter().filter(|l| hien_mang || l.bieu_tuong != he_thong::BieuTuongLoiTat::Mang))
         .chain(nhanh)
         .chain(he_thong::o_dia(doc_nhan))
+        .chain(crate::thiet_bi::loi_tat())
         .map(|l| {
             let (da_dung, mo_ta) = match l.bieu_tuong {
                 he_thong::BieuTuongLoiTat::ODia => dung_luong::cua_o(&l.duong_dan).unwrap_or((-1.0, String::new())),
@@ -438,8 +460,11 @@ impl BoDieuKhien {
         bo.dat_loi_tat(dung_loi_tat(&[], cho_mo_tep));
         gd.set_loi_tat(ModelRc::from(bo.loi_tat_gd.clone()));
         bo.lam_moi_ghim();
-        if cho_mo_tep {
+        if cho_mo_tep || crate::thiet_bi::che_do_thu() {
             theo_doi_o_dia();
+            // A phone already plugged in shows without waiting for the timer.
+            // Điện thoại cắm sẵn hiện ra ngay, không phải chờ nhịp hẹn giờ.
+            crate::thiet_bi::nhip(&bo);
         }
 
         bo.chay(yeu_cau);
@@ -519,6 +544,25 @@ impl BoDieuKhien {
                     ma_ngan: yeu_cau.ma_ngan,
                     the_he: yeu_cau.the_he,
                     ket_qua: crate::thu_vien::noi_dung(&yeu_cau.duong_dan, rieng_tu),
+                    ms: bat_dau.elapsed().as_secs_f64() * 1000.0,
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(bo) = BO.with(|o| o.borrow().clone()) {
+                        bo.nhan(ket_qua);
+                    }
+                });
+            });
+            return;
+        }
+        // A phone or camera: read through the shell (giao_dien/src/thiet_bi.rs).
+        // Điện thoại hay máy ảnh: đọc qua shell (giao_dien/src/thiet_bi.rs).
+        if crate::thiet_bi::la(&yeu_cau.duong_dan) {
+            std::thread::spawn(move || {
+                let bat_dau = std::time::Instant::now();
+                let ket_qua = KetQuaLietKe {
+                    ma_ngan: yeu_cau.ma_ngan,
+                    the_he: yeu_cau.the_he,
+                    ket_qua: crate::thiet_bi::liet_ke(&yeu_cau.duong_dan, yeu_cau.sap_xep),
                     ms: bat_dau.elapsed().as_secs_f64() * 1000.0,
                 };
                 let _ = slint::invoke_from_event_loop(move || {
@@ -861,11 +905,17 @@ impl BoDieuKhien {
     /// Reloads the panes showing Home (current tab).
     /// Tải lại các ngăn đang ở Trang chủ (tab đang hiện).
     pub fn tai_lai_trang_ao(&self) {
+        self.tai_lai_noi(|d| vi_tri_ao::cua(d) == Some(ViTriAo::TrangChu));
+    }
+
+    /// Reloads the panes whose location matches `dung` (current tab).
+    /// Tải lại các ngăn đang ở nơi mà `dung` nhận (tab đang hiện).
+    pub fn tai_lai_noi(&self, dung: impl Fn(&Path) -> bool) {
         for so in 0..2 {
             let yc = self.sua(|t| {
                 let tab = t.tab_hien_mut();
                 let ngan = &mut tab.ngan[so];
-                (ngan.vi_tri_ao() == Some(ViTriAo::TrangChu)).then(|| ngan.tai_lai())
+                (ngan.da_yeu_cau() && dung(ngan.duong_dan())).then(|| ngan.tai_lai())
             });
             if let Some(yc) = yc {
                 self.chay(yc);
@@ -963,6 +1013,7 @@ impl BoDieuKhien {
 
         dat_neu_khac(&self.tab_gd, trang_thai.cac_tab().iter().map(|t| TabGD { tieu_de: tieu_de_tab(t).into(), ao: so_ao(t.ngan_hd().vi_tri_ao()) }).collect());
         gd.set_tab_hien(trang_thai.vi_tri_tab() as i32);
+        gd.set_so_tab_trung(trang_thai.tab_trung().len() as i32);
 
         let tab = trang_thai.tab_hien();
         gd.set_chia_doi(tab.chia_doi);
@@ -1032,7 +1083,7 @@ impl BoDieuKhien {
         // Ô địa chỉ và ô tìm là nơi người dùng gõ: chỉ ghi khi lõi thật sự đổi.
         let dia_chi = match ngan.vi_tri_ao() {
             Some(vt) => vt.ten().to_string(),
-            None => ngan.duong_dan().to_string_lossy().into_owned(),
+            None => vi_tri_ao::chu_thiet_bi(ngan.duong_dan()).unwrap_or_else(|| ngan.duong_dan().to_string_lossy().into_owned()),
         };
         crate::cay_thu_muc::theo_thu_muc(ngan.duong_dan());
         if *self.dia_chi_cu.borrow() != dia_chi {
@@ -1137,6 +1188,22 @@ impl BoDieuKhien {
             Some(d) => self.mo_tab_moi(&d),
             None => self.bao(loi::ngon_ngu::tr("No closed tab to reopen.", "Không còn tab đã đóng nào để mở lại.")),
         }
+    }
+
+    /// Closes the tabs open at the same address as another one; Ctrl+Shift+T brings them back.
+    /// Đóng các tab mở trùng địa chỉ với tab khác; Ctrl+Shift+T mở lại được.
+    pub fn don_tab_trung(&self) {
+        let dong = self.sua(|t| t.don_tab_trung());
+        if dong.is_empty() {
+            return self.bao(loi::ngon_ngu::tr("No tabs share the same address.", "Không có tab nào trùng địa chỉ."));
+        }
+        let so = dong.len();
+        for d in dong {
+            self.nho_tab_da_dong(d);
+        }
+        self.dat_lai_hang();
+        self.dong_bo();
+        self.bao(&loi::trf!("Closed {so} duplicate tab(s). Ctrl+Shift+T reopens them.", "Đã đóng {so} tab trùng. Bấm Ctrl+Shift+T để mở lại."));
     }
 
     fn tab_cai_dat(&self) -> Option<usize> {
@@ -1309,6 +1376,7 @@ impl BoDieuKhien {
     pub fn xu_ly_mo(&self, hanh_dong: HanhDongMo) {
         match hanh_dong {
             HanhDongMo::VaoThuMuc(yeu_cau) => self.chay(yeu_cau),
+            HanhDongMo::MoTep(tep) if crate::thiet_bi::la(&tep) => crate::thiet_bi::mo_tep(self, tep),
             HanhDongMo::MoTep(tep) if self.cho_mo_tep => {
                 // Ask Windows to open it on a separate thread so the UI does not stutter.
                 // Nhờ Windows mở ở luồng riêng để giao diện không khựng.

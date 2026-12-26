@@ -230,6 +230,17 @@ pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<Die
         let co_thong_tin = std::mem::size_of::<SHFILEINFOW>() as u32;
         let ok = if la_ao {
             use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree};
+            // A phone's path is the app's own: its id list was kept when it was listed.
+            // Đường dẫn của điện thoại là của riêng ứng dụng: danh sách định danh đã giữ lúc liệt kê.
+            if let Some(d) = duong_that.filter(|d| crate::thiet_bi::la(d)) {
+                let id = crate::thiet_bi::pidl(d)?;
+                let ok = SHGetFileInfoW(id.as_ptr() as *const u16, 0, &mut thong_tin, co_thong_tin, co | windows_sys::Win32::UI::Shell::SHGFI_PIDL);
+                if !thong_tin.hIcon.is_null() {
+                    DestroyIcon(thong_tin.hIcon);
+                    thong_tin.hIcon = std::ptr::null_mut();
+                }
+                ok
+            } else {
             let id = ILCreateFromPathW(windows::core::PCWSTR(ten_rong.as_ptr()));
             if id.is_null() {
                 return None;
@@ -237,6 +248,7 @@ pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<Die
             let ok = SHGetFileInfoW(id as *const u16, 0, &mut thong_tin, co_thong_tin, co | windows_sys::Win32::UI::Shell::SHGFI_PIDL);
             ILFree(Some(id));
             ok
+            }
         } else {
             SHGetFileInfoW(ten_rong.as_ptr(), thuoc_tinh, &mut thong_tin, co_thong_tin, co)
         };

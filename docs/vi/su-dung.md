@@ -13,6 +13,8 @@
 - **Khung Xem trước**: các trang Word, Excel, PowerPoint, PDF; tệp chữ và mã nguồn; bên trong tệp zip và thư mục.
 - **Kéo thả OLE** sang và từ ứng dụng khác, kéo bằng chuột phải, rê lên tab để chuyển tab.
 - **Chép nhanh nhiều tệp nhỏ**: trên ổ SSD, thư mục nhiều tệp được chép và xoá nhiều tệp cùng lúc; ổ quay và ổ chưa rõ loại vẫn chép lần lượt.
+- **Cửa sổ chép, chuyển, xoá tách rời**: việc lớn chạy trong cửa sổ riêng, đóng ứng dụng vẫn chạy tiếp.
+- **Điện thoại, máy tính bảng, máy ảnh** cắm USB hiện ở Máy này, chép và chuyển hai chiều.
 - **Hoàn tác / làm lại có nhật ký trên đĩa**: xoá, chuyển, chép, đổi tên, thư mục mới, nén / giải nén ZIP; mở lại ứng dụng vẫn hoàn tác được.
 - **Hộp trùng tên** như File Explorer (thay / bỏ qua / chọn từng tệp).
 - **Khung Agent**: khung dạng cửa sổ dòng lệnh nối với CLI `claude` hoặc `agy` thật, ba mức quyền.
@@ -47,6 +49,12 @@ Chữ thường không cần dấu: `ban ve` vẫn tìm ra `Bản vẽ`.
 
 **Trùng tên khi dán, thả, chuyển sang ngăn kia**: hỏi như File Explorer: "Thay các tệp ở đích", "Bỏ qua các tệp này" hoặc "Để tôi chọn từng tệp" (bảng hai cột; đánh dấu cả hai thì bản mang tới thêm " (2)"). Thư mục cùng tên thì gộp. Thay vẫn hoàn tác được vì bản ở đích vào Thùng rác trước; ổ không có Thùng rác (USB, ổ mạng) thì chỉ bỏ qua hoặc giữ cả hai. Tạo mới trùng tên thì tự thêm " (2)".
 
+**Cửa sổ chép, chuyển, xoá**: việc lớn mở một cửa sổ riêng có tốc độ kèm đồ thị, dung lượng, số tệp, thời gian đã chạy và còn lại, danh sách từng tệp; việc xong ngay thì không bật cửa sổ. Có *Tạm dừng* và *Huỷ*; bấm × khi còn việc thì cửa sổ chỉ thu nhỏ. Đóng AI File Manager thì việc vẫn chạy tới khi xong, mở lại vẫn hoàn tác được. Tệp bị lỗi thì chọn Thử lại, Bỏ qua, Bỏ qua mọi lỗi hoặc Dừng. Việc cùng ổ xếp hàng, khác ổ chạy song song. Chép với điện thoại dùng cửa sổ của Windows.
+
+**Xoá ở ổ không có Thùng rác** (USB, thẻ nhớ, ổ mạng): Delete hỏi xoá vĩnh viễn ngay, như File Explorer.
+
+**Điện thoại, máy ảnh**: cắm cáp, mở khoá và chọn "Truyền tệp" trên thông báo USB; thiết bị hiện ở Máy này. Duyệt, chép và chuyển hai chiều, đổi tên, tạo thư mục, xoá như thư mục thường. Xoá trên thiết bị là xoá hẳn nên luôn hỏi trước; không có Hoàn tác và hình thu nhỏ; mở tệp là mở bản sao chỉ đọc trên máy; ô tìm chỉ lọc trong thư mục đang mở.
+
 **Nén / giải nén ZIP**: chọn mục, "…" › Nén thành tệp ZIP (tạo .zip cạnh các mục và vào đổi tên ngay). Chọn tệp .zip, "…" › Giải nén tất cả (mỗi tệp giải vào thư mục mới cùng tên, cạnh nó). Cả hai hoàn tác được.
 
 **Cài đặt**: nút bánh răng ở góc phải thanh lệnh mở trang Cài đặt trong một tab; bấm lần nữa khi đang xem trang đó thì đóng tab và quay về tab trước.
@@ -57,7 +65,7 @@ Chữ thường không cần dấu: `ban ve` vẫn tìm ra `Bản vẽ`.
 
 **Kiểu xem, Hiện, Nhóm theo**: nút Xem có Chi tiết, Chi tiết gọn, Biểu tượng lớn / vừa / nhỏ, Danh sách, Ô; Ctrl+Shift+1…8 như File Explorer; Ctrl + lăn chuột đổi cỡ. Xem › Hiện: ô đánh dấu, đuôi tên tệp, mục ẩn, khung bên phải. Sắp xếp › Thêm…: chọn trong mọi thuộc tính Windows (tác giả, album, kiểu máy ảnh…) để sắp xếp, nhóm và làm cột. Sắp xếp › Nhóm theo: không, tên, ngày sửa, loại, kích thước, ngày tạo; bấm tiêu đề nhóm để thu gọn / mở. Kiểu Chi tiết: chuột phải hàng tiêu đề để chọn cột, đổi thứ tự; kéo mép tiêu đề để đổi bề rộng; Ctrl + dấu cộng (bàn phím số) giãn vừa nội dung. Bố cục, sắp xếp, nhóm được nhớ theo từng thư mục.
 
-**Tab và mở lại phiên**: Ctrl+T tab mới, Ctrl+W đóng tab, Ctrl+Tab / Ctrl+Shift+Tab chuyển vòng, Ctrl+1…8 tới tab thứ mấy, Ctrl+9 tab cuối, Ctrl+Shift+T mở lại tab vừa đóng; kéo tab để đổi chỗ. Bấm chuột giữa vào thư mục (ở mọi kiểu xem, ngăn trái, ô địa chỉ) hoặc chọn thư mục rồi bấm Ctrl+Enter thì mở trong tab nền; chuột giữa vào tab thì đóng. Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại; đổi ở Cài đặt › Chung › Khi mở lại. Tab Cài đặt luôn một ngăn, không chia đôi.
+**Tab và mở lại phiên**: Ctrl+T tab mới, Ctrl+W đóng tab, Ctrl+Tab / Ctrl+Shift+Tab chuyển vòng, Ctrl+1…8 tới tab thứ mấy, Ctrl+9 tab cuối, Ctrl+Shift+T mở lại tab vừa đóng; kéo tab để đổi chỗ. Nút hình chổi cạnh nút + (hoặc chuột phải vào tab › *Dọn tab trùng địa chỉ*) đóng các tab mở cùng một địa chỉ, giữ lại một. Bấm chuột giữa vào thư mục (ở mọi kiểu xem, ngăn trái, ô địa chỉ) hoặc chọn thư mục rồi bấm Ctrl+Enter thì mở trong tab nền; chuột giữa vào tab thì đóng. Đóng cửa sổ rồi mở lại: các tab, tab đang xem và chia đôi được mở lại; đổi ở Cài đặt › Chung › Khi mở lại. Tab Cài đặt luôn một ngăn, không chia đôi.
 
 **Ô địa chỉ**: mũi tên sau mỗi mảnh mở danh sách thư mục con; mũi tên đầu mở Trang chủ, thư mục quen, Máy này, ổ đĩa; mảnh "…" mở các mảnh bị ẩn. Bấm chỗ trống, Alt+D, Ctrl+L hoặc F4 để gõ, có gợi ý (↑ ↓ chọn, Tab nhận để gõ tiếp, Enter đi, Esc thôi). Nhận đường dẫn thường hoặc tương đối, `\\máy\thư_mục`, `%BIẾN%` (ví dụ `%TEMP%`), `shell:tên` (ví dụ `shell:Downloads`), đường dẫn tệp (mở thư mục chứa và chọn tệp), và lệnh `cmd`, `powershell`, `wt` (mở ở thư mục đang xem).
 
@@ -95,5 +103,4 @@ Bấm F1 (hoặc Cài đặt › Nâng cao › Phím tắt) để xem đủ mọ
 
 ## Chưa có ở bản này
 
-- Ổ mạng, USB không có Thùng rác: Delete bị chặn, phải dùng Shift+Delete.
 - Lệnh tệp chưa dùng được ngay trên danh sách kết quả tìm "Cả máy" (mở thư mục chứa tệp trước).

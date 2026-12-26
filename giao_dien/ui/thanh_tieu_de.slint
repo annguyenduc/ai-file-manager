@@ -27,6 +27,10 @@ component TheTab inherits Rectangle {
     in property <int> vi_tri;
     in property <int> so_tab;
     in property <length> rong_cua_so;
+    // Narrowest this tab may get; smaller when many tabs are open.
+    // Bề rộng nhỏ nhất của tab; nhỏ đi khi mở nhiều tab.
+    in property <length> rong_it_nhat: Token.rong_tab_min;
+    property <bool> hep: root.width < Token.rong_tab_hep;
     callback chon();
     callback dong();
     // Right mouse release: the tab's context menu (New tab, Duplicate, Close, Close tabs to the right, Close other tabs).
@@ -42,9 +46,9 @@ component TheTab inherits Rectangle {
     animate con { duration: DH.keo_tab >= 0 ? Token.thoi_gian_gat : 0ms; easing: ease-out; }
     property <float> ty_le_rong: DH.chup_tab < 0 ? con : DH.chup_tab == vi_tri ? 1 : 0;
     opacity: DH.chup_tab >= 0 ? ty_le_rong : dang_keo ? 0.6 * con : 1;
-    clip: ty_le_rong < 1;
+    clip: ty_le_rong < 1 || hep;
     height: Token.cao_nut;
-    min-width: Token.rong_tab_min * ty_le_rong;
+    min-width: rong_it_nhat * ty_le_rong;
     max-width: Token.rong_tab_toi_da * ty_le_rong;
     preferred-width: Token.rong_tab_toi_da * ty_le_rong;
     horizontal-stretch: 0;
@@ -169,15 +173,16 @@ component TheTab inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: Token.k3 + Token.khe;
-        padding-right: Token.k1;
-        spacing: Token.k2;
+        padding-left: root.hep ? 0px : Token.k3 + Token.khe;
+        padding-right: root.hep ? 0px : Token.k1;
+        spacing: root.hep ? 0px : Token.k2;
         BieuTuong {
+            horizontal-stretch: root.hep ? 1 : 0;
             ky_hieu: root.ao == 1 ? KyHieu.nha : root.ao == 2 ? KyHieu.may_nay : root.ao == 3 ? KyHieu.cai_dat : root.ao == 4 ? KyHieu.xoa : root.ao == 6 ? KyHieu.mang : root.ao == 7 ? KyHieu.thu_vien : KyHieu.thu_muc;
             color: root.dang_hien ? Token.nhan : Token.chu;
         }
 
-        Text {
+        if !root.hep: Text {
             horizontal-stretch: 1;
             text: root.tieu_de;
             font-size: Token.co_nut;
@@ -189,7 +194,9 @@ component TheTab inherits Rectangle {
 
         // Tab close button: always takes up space so the tab name does not jump on hover.
         // Nút đóng tab: luôn chiếm chỗ để tên tab không nhảy khi rê chuột.
-        Rectangle {
+        // Icon-only tab: no button, so a click never closes it by mistake.
+        // Tab chỉ còn biểu tượng: bỏ nút, để bấm vào không đóng nhầm.
+        if !root.hep: Rectangle {
             width: Token.cao_nho;
             Rectangle {
                 width: Token.cao_nho;
@@ -228,6 +235,9 @@ component TheTab inherits Rectangle {
 
 export component ThanhTieuDe inherits Rectangle {
     height: Token.cao_tieu_de;
+    // Tabs share what the buttons leave, so the row never runs past the window.
+    // Các tab chia nhau phần còn lại sau các nút, để hàng tab không tràn khỏi cửa sổ.
+    property <length> rong_tab_it_nhat: clamp((root.width - Token.k2 - 3 * Token.rong_nut_cua_so - Token.rong_khoang_keo_min - 2 * Token.cao_nut - (GD.tab.length + 4) * Token.k1) / max(GD.tab.length, 1), Token.rong_tab_cuc_hep, Token.rong_tab_min);
     // Bottom layer: the window drag area. Dragging only starts once the mouse has moved
     // away from the press point, so double-clicks still reach Slint.
     // Lớp dưới cùng: vùng kéo cửa sổ. Chỉ bắt đầu kéo khi chuột đã nhích
@@ -263,7 +273,13 @@ export component ThanhTieuDe inherits Rectangle {
         background: Token.ro;
     }
 
+    // Placed by hand: tab widths follow the window, so they must not feed back into its size.
+    // Đặt chỗ bằng tay: bề rộng tab tính theo cửa sổ, nên không được tính ngược vào cỡ cửa sổ.
     HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
         padding-left: Token.k2;
         spacing: Token.k1;
         for the[i] in GD.tab: VerticalLayout {
@@ -281,6 +297,7 @@ export component ThanhTieuDe inherits Rectangle {
                 vi_tri: i;
                 so_tab: GD.tab.length;
                 rong_cua_so: root.width;
+                rong_it_nhat: root.rong_tab_it_nhat;
                 dang_hien: i == GD.tab_hien;
                 chon => {
                     GD.chon_tab(i);
@@ -312,6 +329,28 @@ export component ThanhTieuDe inherits Rectangle {
                     goi_y: @tr("Open new tab (Ctrl+T)");
                     bam => {
                         GD.them_tab();
+                    }
+                }
+            }
+        }
+
+        // Tidy tabs: closes the ones open at the same address; dimmed when there is none.
+        // Dọn tab: đóng các tab mở trùng địa chỉ; không có tab trùng thì mờ.
+        if GD.tab.length > 1: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Token.cao_nut;
+                height: Token.cao_nut;
+                border-radius: self.height / 2;
+                background: Token.nen_tab;
+                border-width: Token.net;
+                border-color: Token.vien_dam;
+                NutBieuTuong {
+                    ky_hieu: KyHieu.don_tab;
+                    mo: GD.so_tab_trung == 0;
+                    goi_y: GD.so_tab_trung == 0 ? @tr("Close duplicate tabs (there are none)") : @tr("Close duplicate tabs ({})", GD.so_tab_trung);
+                    bam => {
+                        GD.don_tab_trung();
                     }
                 }
             }

@@ -50,7 +50,7 @@ fn khoa(duong: &Path, muc: &MucTep) -> String {
 /// Ảnh đại diện của thư mục `muc` (trong `thu_muc`): từ bộ đệm, hoặc tìm ở luồng nền (danh sách
 /// vẽ lại khi tìm xong).
 pub fn cua(thu_muc: &Path, muc: &MucTep) -> Option<Anh> {
-    if !muc.la_thu_muc {
+    if !muc.la_thu_muc || crate::thiet_bi::la(thu_muc) {
         return None;
     }
     let duong = thu_muc.join(&muc.ten);

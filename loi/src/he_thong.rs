@@ -93,6 +93,9 @@ pub enum BieuTuongLoiTat {
     /// The OneDrive folder.
     /// Thư mục OneDrive.
     OneDrive = 12,
+    /// Phone, tablet or camera plugged in (no drive letter).
+    /// Điện thoại, máy tính bảng, máy ảnh đang cắm (không có chữ ổ).
+    ThietBi = 13,
     /// Network.
     /// Mạng.
     Mang = 14,

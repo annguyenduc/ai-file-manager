@@ -122,10 +122,10 @@ export component ThanhTrangThai inherits HorizontalLayout {
         NutNho {
             ky_hieu: KyHieu.thong_tin;
             chu: @tr("Details");
-            goi_y: @tr("Items, size, speed, time remaining");
+            goi_y: GD.viec_o_cua_so_rieng ? @tr("Open the job window: speed, time, every file. The job goes on even if you close this app") : @tr("Items, size, speed, time remaining");
             bat: GD.hien_chi_tiet_viec;
             bam => {
-                GD.hien_chi_tiet_viec = !GD.hien_chi_tiet_viec;
+                GD.xem_viec();
             }
         }
     }

@@ -33,6 +33,7 @@ mod dai_dien;
 mod chup;
 mod che_do;
 mod cua_so_khung;
+mod cua_so_viec;
 mod dam_may;
 mod dia_chi;
 mod dieu_huong;
@@ -70,12 +71,14 @@ mod ti_le;
 mod quet;
 mod tieu_diem;
 mod the_bay;
+mod thiet_bi;
 mod tim_ca_may;
 mod tim_thu_muc;
 mod trang_ao;
 mod theo_doi;
 mod tu_do;
 mod tuy_chon;
+mod viec_ngoai;
 mod xem_gd;
 mod xem_nhanh;
 
@@ -100,6 +103,15 @@ fn main() -> ExitCode {
                 println!("{cau}");
                 ExitCode::SUCCESS
             }
+            Err(cau) => {
+                eprintln!("{cau}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if tham_so.cua_so_viec {
+        return match cua_so_viec::chay(tham_so) {
+            Ok(()) => ExitCode::SUCCESS,
             Err(cau) => {
                 eprintln!("{cau}");
                 ExitCode::FAILURE
@@ -233,7 +245,7 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     // Thư mục mở đầu: theo tham số (tệp thì thư mục chứa nó; Trang chủ, Máy này giữ
     // nguyên), không có thì theo cài đặt "Mở ứng dụng tại".
     let thu_muc = match &tham_so.thu_muc {
-        Some(duong) if loi::vi_tri_ao::cua(duong).is_some() => duong.clone(),
+        Some(duong) if loi::vi_tri_ao::cua(duong).is_some() || thiet_bi::la(duong) => duong.clone(),
         Some(duong) => {
             let duong = tuyet_doi(duong);
             if duong.is_file() && !loi::vi_tri_ao::la_thu_vien(&duong) {
@@ -307,7 +319,7 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     if tham_so.chia_doi {
         gd.invoke_bat_tat_chia_doi();
         if let Some(phai) = &tham_so.thu_muc_phai {
-            let phai = std::path::absolute(phai).unwrap_or_else(|_| phai.clone());
+            let phai = tuyet_doi(phai);
             gd.invoke_kich_hoat_ngan(1);
             gd.invoke_mo_loi_tat(phai.to_string_lossy().as_ref().into());
             gd.invoke_kich_hoat_ngan(0);
@@ -356,13 +368,16 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     agent_gd::dong();
     tim_ca_may::dong();
     hinh_xem::dong();
+    // A disk write still running in this process is finished first: ending now would leave it half done.
+    // Việc ghi đĩa còn chạy trong tiến trình này thì làm nốt: kết thúc ngay sẽ để lại việc dở dang.
+    quy_tac_gd::cho_ghi_xong();
     ket_qua
 }
 
 /// Absolute path; virtual locations (`::{CLSID}`: Home, This PC) kept as is.
 /// Đường dẫn tuyệt đối; vị trí ảo (`::{CLSID}`: Trang chủ, Máy này) giữ nguyên.
 fn tuyet_doi(d: &std::path::Path) -> std::path::PathBuf {
-    if loi::vi_tri_ao::cua(d).is_some() {
+    if loi::vi_tri_ao::cua(d).is_some() || thiet_bi::la(d) {
         return d.to_path_buf();
     }
     std::path::absolute(d).unwrap_or_else(|_| d.to_path_buf())

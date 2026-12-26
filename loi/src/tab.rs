@@ -234,6 +234,32 @@ impl TrangThai {
         so
     }
 
+    /// Tabs showing the same address as another one, i.e. those [`Self::don_tab_trung`] would close.
+    /// The current tab is always kept, otherwise the leftmost. Split tabs match only when both panes
+    /// do; a tab showing search results never matches.
+    /// Các tab trùng địa chỉ với tab khác, tức những tab mà [`Self::don_tab_trung`] sẽ đóng. Luôn giữ
+    /// tab đang xem, không thì giữ tab ngoài cùng bên trái. Tab chia đôi chỉ tính là trùng khi cả hai
+    /// ngăn đều giống; tab đang hiện kết quả tìm thì không bao giờ tính.
+    pub fn tab_trung(&self) -> Vec<usize> {
+        let khoa = |t: &Tab| {
+            let hien = &t.ngan[..if t.chia_doi { 2 } else { 1 }];
+            (!hien.iter().any(Ngan::dang_o_tim)).then(|| hien.iter().map(|n| khoa_thu_muc(n.duong_dan())).collect::<Vec<_>>())
+        };
+        let mut da_co: std::collections::HashSet<_> = khoa(self.tab_hien()).into_iter().collect();
+        (0..self.tab.len()).filter(|&i| i != self.hien && khoa(&self.tab[i]).is_some_and(|k| !da_co.insert(k))).collect()
+    }
+
+    /// Close the duplicate tabs; returns the folders of the closed ones, left to right.
+    /// Đóng các tab trùng; trả thư mục của các tab đã đóng, từ trái sang.
+    pub fn don_tab_trung(&mut self) -> Vec<PathBuf> {
+        let trung = self.tab_trung();
+        let duong = trung.iter().map(|&i| self.tab[i].ngan_hd().duong_dan().to_path_buf()).collect();
+        for i in trung.into_iter().rev() {
+            self.dong_tab(i);
+        }
+        duong
+    }
+
     /// Duplicate tab `vi_tri`: the new tab sits right after it, same directory, same back /
     /// forward history, same split; switch to it. Returns the listing requests.
     /// Nhân đôi tab `vi_tri`: tab mới ngay bên phải, cùng thư mục, cùng lịch sử
@@ -831,6 +857,30 @@ mod kiem_thu {
         assert_eq!(tt.dong_tab_khac(2), 3);
         assert_eq!(ten_tab(&tt), ["c"]);
         assert_eq!(tt.vi_tri_tab(), 0);
+    }
+
+    #[test]
+    fn don_tab_trung_giu_tab_dang_xem() {
+        let mut tt = bon_tab();
+        assert!(tt.tab_trung().is_empty() && tt.don_tab_trung().is_empty());
+        // a b c d + B\ (other case, trailing slash), a, a | z split. / Thêm B\ (khác hoa thường), a, a | z chia đôi.
+        tt.them_tab(p(r"x:\B\"));
+        tt.them_tab(p(r"X:\a"));
+        tt.them_tab(p(r"X:\a"));
+        tt.tab_hien_mut().chia_doi = true;
+        tt.tab_hien_mut().ngan[1].di_toi(p(r"X:\z"));
+        // Viewing the second "a": it stays, the first one goes. / Đang xem "a" thứ hai: giữ nó, đóng "a" đầu.
+        tt.chon_tab(5);
+        assert_eq!(tt.tab_trung(), [0, 4]);
+        assert_eq!(tt.don_tab_trung(), [p(r"X:\a"), p(r"x:\B\")]);
+        assert_eq!(ten_tab(&tt), ["b", "c", "d", "a", "a"]);
+        assert_eq!(tt.vi_tri_tab(), 3);
+        assert!(!tt.tab_hien().chia_doi && tt.tab_trung().is_empty());
+        // The same split twice is a duplicate. / Hai tab chia đôi giống hệt là trùng.
+        tt.nhan_doi_tab(4);
+        assert_eq!(tt.tab_trung(), [4]);
+        assert_eq!(tt.don_tab_trung().len(), 1);
+        assert_eq!((tt.so_tab(), tt.vi_tri_tab()), (5, 4));
     }
 
     #[test]

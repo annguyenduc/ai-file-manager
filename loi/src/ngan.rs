@@ -285,6 +285,9 @@ impl Ngan {
         if vi_tri_ao::la_thu_vien(self.duong_dan()) {
             return ViTriAo::ThuVien.ten().to_string();
         }
+        if vi_tri_ao::la_goc_thiet_bi(self.duong_dan()) {
+            return ViTriAo::MayNay.ten().to_string();
+        }
         let Some(cha) = self.duong_dan().parent() else { return String::new() };
         match cha.file_name() {
             Some(ten) => ten.to_string_lossy().into_owned(),
@@ -304,7 +307,7 @@ impl Ngan {
         if vi_tri_ao::la_thu_vien(self.duong_dan()) {
             return vec![ViTriAo::ThuVien.ten().to_string(), vi_tri_ao::ten_thu_vien(self.duong_dan())];
         }
-        let tat_ca: Vec<String> = self
+        let tat_ca: Vec<String> = if let Some(m) = vi_tri_ao::manh_thiet_bi(self.duong_dan()) { m } else { self
             .duong_dan()
             .components()
             .filter_map(|m| match m {
@@ -312,7 +315,7 @@ impl Ngan {
                 std::path::Component::Normal(ten) => Some(ten.to_string_lossy().into_owned()),
                 _ => None,
             })
-            .collect();
+            .collect() };
         if tat_ca.len() <= toi_da {
             return tat_ca;
         }
@@ -590,7 +593,12 @@ impl Ngan {
         // folder either.
         // Một máy trong mạng (các thư mục chia sẻ của nó) và một thư viện (các thư mục của nó gộp
         // lại) cũng không phải thư mục.
-        self.tim.is_none() && self.vi_tri_ao().is_none() && !vi_tri_ao::la_may_chu(self.duong_dan()) && !vi_tri_ao::la_thu_vien(self.duong_dan())
+        // The top of a phone only holds its storages. / Cấp đầu của điện thoại chỉ chứa các bộ nhớ.
+        self.tim.is_none()
+            && self.vi_tri_ao().is_none()
+            && !vi_tri_ao::la_may_chu(self.duong_dan())
+            && !vi_tri_ao::la_thu_vien(self.duong_dan())
+            && !vi_tri_ao::la_goc_thiet_bi(self.duong_dan())
     }
 
     // ----- Navigation (each function returns the listing request to run) -----
@@ -741,6 +749,9 @@ impl Ngan {
         if let Some(ao) = vi_tri_ao::nhan_dien(van_ban) {
             return Some(self.di_toi(ao.duong()));
         }
+        if let Some(d) = vi_tri_ao::doc_chu_thiet_bi(van_ban) {
+            return Some(self.di_toi(d));
+        }
         let duong = chuan_hoa_duong_dan(van_ban)?;
         // Relative path ("con\chau") resolved from the open directory (not available on virtual pages).
         // Đường dẫn tương đối ("con\chau") tính từ thư mục đang mở (trang ảo thì không có).
@@ -790,6 +801,14 @@ impl Ngan {
             let o = self.duong_dan().to_string_lossy().to_uppercase();
             let yeu_cau = self.di_toi(ViTriAo::MayNay.duong());
             self.cho_chon = Some(o);
+            return Some(yeu_cau);
+        }
+        // A phone goes up to This PC, itself selected (items there are selected by their path).
+        // Điện thoại lên Máy này, chọn sẵn chính nó (mục ở đó chọn theo đường dẫn).
+        if vi_tri_ao::la_goc_thiet_bi(self.duong_dan()) {
+            let khoa = self.duong_dan().to_string_lossy().into_owned();
+            let yeu_cau = self.di_toi(ViTriAo::MayNay.duong());
+            self.cho_chon = Some(khoa);
             return Some(yeu_cau);
         }
         // Network: a shared folder's root goes up to its computer, a computer to Network (like Explorer).
@@ -876,7 +895,9 @@ impl Ngan {
     /// Xoá hết chữ: về lại danh sách của thư mục (trả yêu cầu liệt kê lại).
     /// Ở Trang chủ, Máy này: chỉ lọc danh sách đang hiện.
     pub fn dat_tim(&mut self, van_ban: &str) -> Option<YeuCauLietKe> {
-        if self.vi_tri_ao().is_some() {
+        // On a phone too: walking its subfolders over the cable would take minutes.
+        // Trên điện thoại cũng vậy: duyệt hết thư mục con qua dây cáp mất nhiều phút.
+        if self.vi_tri_ao().is_some() || vi_tri_ao::la_thiet_bi(self.duong_dan()) {
             self.dat_loc(van_ban);
             return None;
         }

@@ -100,6 +100,12 @@ impl TenPhien {
         format!(r"Local\{}-{}", self.goc, Self::nguoi_dung())
     }
 
+    /// Mutex held by the separate job window (src/viec_ngoai.rs).
+    /// Mutex do cửa sổ việc tách rời giữ (src/viec_ngoai.rs).
+    pub fn mutex_viec(&self) -> String {
+        format!(r"Local\{}-viec-{}", self.goc, Self::nguoi_dung())
+    }
+
     fn pipe(&self) -> String {
         let mut phien = 0u32;
         // SAFETY: pointer to a local variable.
@@ -354,8 +360,17 @@ pub fn nghe(ten: &TenPhien) {
             // SAFETY: h là pipe vừa tạo.
             let noi = unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) } != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
             if noi {
-                if let Some(yc) = doc_yeu_cau(h) {
-                    let mut da_ghi = 0u32;
+                let yc = doc_yeu_cau(h);
+                let mut da_ghi = 0u32;
+                if yc.is_some() && crate::quy_tac_gd::dang_thoat() {
+                    // Window already closed, only finishing a disk write: the sender opens its own.
+                    // Cửa sổ đã đóng, chỉ còn làm nốt việc ghi đĩa: bên gửi tự mở cửa sổ mới.
+                    // SAFETY: constant buffer; h is still open. / SAFETY: bộ đệm hằng; h còn mở.
+                    unsafe {
+                        WriteFile(h, b"ban".as_ptr(), 3, &mut da_ghi, std::ptr::null_mut());
+                        FlushFileBuffers(h);
+                    }
+                } else if let Some(yc) = yc {
                     // SAFETY: constant buffer; h is still open.
                     // SAFETY: bộ đệm hằng; h còn mở.
                     unsafe {
@@ -389,6 +404,11 @@ thread_local! {
     /// Timer measuring the time until the new tab finishes listing.
     /// Bộ hẹn giờ đo thời gian tới khi tab mới liệt kê xong.
     static HEN_DO: RefCell<Option<Rc<Timer>>> = const { RefCell::new(None) };
+}
+
+/// This run's shared info. / Thông tin chung của lần chạy này.
+pub fn cau_hinh() -> CauHinh {
+    CAU_HINH.with(|c| c.borrow().clone())
 }
 
 pub fn dat_cau_hinh(ch: CauHinh) {

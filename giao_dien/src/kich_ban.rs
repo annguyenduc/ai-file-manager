@@ -225,6 +225,13 @@ fn buoc_cho(ui: &CuaSo, ten: &str, so: i32) -> Option<Option<Duration>> {
             println!("[agent] dat={dat} cho_ms={ms:.0} {}", crate::agent_gd::dong_in(ui));
             true
         }
+        // Wait for the jobs handed to the separate job window. / Chờ các việc đã giao cho cửa sổ việc tách rời.
+        "cho-ngoai" => {
+            let (ms, dat) = match cho_dat(so, !quy_tac_gd::dang_chay() && quy_tac_gd::so_viec_ngoai() == 0) { Some(v) => v, None => return Some(None) };
+            let (_, bao, _, _, so_hoan_tac) = quy_tac_gd::trang_thai_in();
+            println!("[viec_ngoai] dat={dat} bao=«{bao}» con_hoan_tac={so_hoan_tac} cho_ms={ms:.0}");
+            true
+        }
         "cho-viec" => {
             let (ms, dat) = match cho_dat(so, !quy_tac_gd::dang_chay()) { Some(v) => v, None => return Some(None) };
             let (dang, bao, kh, ms_viec, so_hoan_tac) = quy_tac_gd::trang_thai_in();
@@ -555,6 +562,7 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
     match ten {
         "tab-moi" => gd.invoke_them_tab(),
         "dong-tab" => gd.invoke_dong_tab_hien(),
+        "don-tab" => gd.invoke_don_tab_trung(),
         "tab" => gd.invoke_chon_tab(so),
         "lui" => gd.invoke_lui(),
         "toi" => gd.invoke_toi(),

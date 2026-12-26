@@ -1,0 +1,600 @@
+// The separate job window (src/cua_so_viec.rs): copy, move and delete run in their own process, so
+// closing the app does not stop them. One window for every job: job strip (only when there are
+// several), progress, speed, times, the file being worked on, a question when a file fails, and the
+// list of files. Same shapes and tokens as the app; the frame is Windows' own, so the taskbar,
+// minimize and close behave as everywhere else.
+// Cửa sổ việc tách rời (src/cua_so_viec.rs): chép, chuyển, xoá chạy trong tiến trình riêng, nên
+// đóng ứng dụng không làm dừng việc. Một cửa sổ cho mọi việc: dải việc (chỉ khi có nhiều việc), tiến
+// độ, tốc độ, thời gian, tệp đang làm, câu hỏi khi một tệp hỏng, và danh sách tệp. Cùng hình khối và
+// token với ứng dụng; khung cửa sổ là của Windows, nên thanh tác vụ, thu nhỏ, đóng như mọi nơi.
+
+import { ListView, Palette } from "std-widgets.slint";
+import { Token } from "token.slint";
+import { BieuTuong, KyHieu } from "bieu_tuong.slint";
+import { NenChon, NutBieuTuong, NutNho, NutVien } from "co_ban.slint";
+import { LopGoiY } from "goi_y.slint";
+
+// One job in the strip. / Một việc trong dải việc.
+export struct ViecGD {
+    // 0 copy, 1 move, 2 delete. / 0 chép, 1 chuyển, 2 xoá.
+    loai: int,
+    ten: string,
+    // "45%", "Waiting", "Done"... / "45%", "Đang chờ", "Đã xong"...
+    tinh_trang: string,
+    phan: float,
+    // 0 waiting, 1 running, 2 paused, 3 done, 4 needs attention.
+    // 0 đang chờ, 1 đang chạy, 2 tạm dừng, 3 xong, 4 cần để ý.
+    trang_thai: int,
+}
+
+// One file in the list. / Một tệp trong danh sách.
+export struct TepViecGD {
+    ten: string,
+    noi: string,
+    co: string,
+    // 0 waiting, 1 working, 2 done, 3 failed or skipped.
+    // 0 chờ, 1 đang làm, 2 xong, 3 hỏng hoặc bỏ qua.
+    trang_thai: int,
+    loi: string,
+}
+
+export global VG {
+    in property <string> tieu_de;
+    in property <[ViecGD]> viec;
+    in property <int> chon;
+    in property <int> loai;
+    in property <int> trang_thai;
+    in property <string> ten;
+    in property <string> tu;
+    in property <string> den;
+    // Negative: the total is not known yet. / Âm: chưa biết tổng.
+    in property <float> phan: -1;
+    in property <string> phan_tram;
+    in property <string> toc_do;
+    in property <string> toc_do_cao;
+    // Speed samples scaled to 0…1, oldest first. / Mẫu tốc độ quy về 0…1, cũ trước.
+    in property <[float]> do_thi;
+    in property <string> dung_luong;
+    in property <string> so_tep;
+    in property <string> da_chay;
+    in property <string> con_lai;
+    in property <string> tep_dang;
+    in property <string> tep_dang_chu;
+    in property <float> tep_dang_phan;
+    in property <string> hoi_tep;
+    in property <string> hoi_noi;
+    in property <string> hoi_loi;
+    in property <string> tong_ket;
+    in property <bool> tong_ket_loi;
+    in property <[TepViecGD]> tep;
+    in property <int> tep_hien;
+    in property <string> tep_them;
+    in property <int> so_loi;
+    in property <bool> chi_loi;
+    in property <bool> mo_rong: true;
+    in property <bool> giu_mo;
+    in property <bool> co_noi_den;
+    callback chon_viec(int);
+    callback tam_dung();
+    callback huy();
+    callback chay_luon();
+    // 0 retry, 1 skip, 2 skip all, 3 stop. / 0 thử lại, 1 bỏ qua, 2 bỏ qua tất cả, 3 dừng.
+    callback tra_loi(int);
+    callback doi_mo_rong();
+    callback doi_giu_mo();
+    callback doi_chi_loi();
+    callback mo_noi_den();
+    callback dong();
+    public pure function bieu_tuong(loai: int) -> string {
+        return loai == 0 ? KyHieu.chep : loai == 1 ? KyHieu.chuyen : KyHieu.xoa;
+    }
+    public pure function mau(trang_thai: int) -> color {
+        return trang_thai == 4 ? Token.nguy : trang_thai == 3 ? Token.tot : trang_thai == 2 ? Token.luu_y : trang_thai == 5 ? Token.chu_2 : Token.nhan;
+    }
+}
+
+component ThanhTienDo inherits Rectangle {
+    in property <float> phan;
+    in property <color> mau: Token.nhan;
+    border-radius: self.height / 2;
+    background: Token.mat_3;
+    clip: true;
+    accessible-role: progress-indicator;
+    accessible-value: Math.round(clamp(phan, 0, 1) * 100);
+    accessible-value-maximum: 100;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.phan, 0, 1);
+        border-radius: parent.border-radius;
+        background: root.mau;
+    }
+}
+
+component SoLieu inherits VerticalLayout {
+    in property <string> nhan;
+    in property <string> gia_tri;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    spacing: Token.khe;
+    Text {
+        text: root.nhan;
+        font-size: Token.co_nhan;
+        color: Token.chu_3;
+        overflow: elide;
+    }
+    Text {
+        text: root.gia_tri == "" ? "–" : root.gia_tri;
+        font-size: Token.co_than;
+        font-weight: Token.dam;
+        color: Token.chu;
+        overflow: elide;
+    }
+}
+
+component DongDuong inherits HorizontalLayout {
+    in property <string> nhan;
+    in property <string> duong;
+    spacing: Token.k2;
+    Text {
+        width: 32px * Token.ti_le_rong;
+        text: root.nhan;
+        font-size: Token.co_nut;
+        color: Token.chu_3;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.duong;
+        font-size: Token.co_nut;
+        color: Token.chu_2;
+        overflow: elide;
+    }
+}
+
+component HangViec inherits Rectangle {
+    in property <ViecGD> v;
+    in property <bool> chon;
+    callback bam();
+    height: Token.cao_nut;
+    border-radius: self.height / 2;
+    background: vung.has-hover && !chon ? Token.ro : Token.trong;
+    accessible-role: button;
+    accessible-label: v.ten + ", " + v.tinh_trang;
+    if chon: NenChon { bo: root.height / 2; }
+    vung := TouchArea {
+        clicked => { root.bam(); }
+    }
+    HorizontalLayout {
+        padding-left: Token.k3;
+        padding-right: Token.k3;
+        spacing: Token.k2;
+        BieuTuong {
+            ky_hieu: VG.bieu_tuong(root.v.loai);
+            color: Token.chu_2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.v.ten;
+            font-size: Token.co_nut;
+            color: Token.chu;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            ThanhTienDo {
+                width: 72px;
+                height: Token.thanh_dung_luong_o;
+                phan: root.v.phan;
+                mau: VG.mau(root.v.trang_thai);
+            }
+        }
+        Text {
+            width: 84px * Token.ti_le_rong;
+            text: root.v.tinh_trang;
+            font-size: Token.co_nhan;
+            color: root.v.trang_thai >= 2 ? VG.mau(root.v.trang_thai) : Token.chu_2;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component HangTepViec inherits Rectangle {
+    in property <TepViecGD> t;
+    height: Token.cao_hang_gon;
+    border-radius: self.height / 2;
+    background: t.trang_thai == 1 ? Token.nhan_nhat : Token.trong;
+    HorizontalLayout {
+        padding-left: Token.k2;
+        padding-right: Token.k3;
+        spacing: Token.k2;
+        BieuTuong {
+            width: Token.co_bt;
+            ky_hieu: root.t.trang_thai == 2 ? KyHieu.dau_chon : root.t.trang_thai == 3 ? KyHieu.canh_bao : root.t.trang_thai == 1 ? KyHieu.tiep_tuc : "";
+            font-size: Token.co_bt_nho;
+            color: root.t.trang_thai == 2 ? Token.tot : root.t.trang_thai == 3 ? Token.nguy : Token.nhan;
+        }
+        Text {
+            horizontal-stretch: 2;
+            preferred-width: 0px;
+            text: root.t.ten;
+            font-size: Token.co_nut;
+            color: root.t.trang_thai == 0 ? Token.chu_3 : Token.chu;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: root.t.loi == "" ? 1 : 3;
+            preferred-width: 0px;
+            text: root.t.loi == "" ? root.t.noi : root.t.loi;
+            font-size: Token.co_nhan;
+            color: root.t.loi == "" ? Token.chu_3 : Token.nguy;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 72px * Token.ti_le_rong;
+            text: root.t.co;
+            font-size: Token.co_nhan;
+            color: Token.chu_3;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component CuaSoViec inherits Window {
+    title: VG.tieu_de;
+    icon: @image-url("../res/bieu_tuong_64.png");
+    min-width: 520px;
+    preferred-width: 640px;
+    min-height: than.min-height;
+    default-font-family: Token.phong_chu;
+    default-font-size: Token.co_than;
+    background: Token.nen;
+    // Natural height without the list, read by Rust to size the window.
+    // Chiều cao tự nhiên khi không có danh sách, Rust đọc để đặt cỡ cửa sổ.
+    out property <length> cao_gon: than.min-height;
+    property <bool> toi: Token.toi;
+    changed toi => {
+        Palette.color-scheme = self.toi ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        Palette.color-scheme = self.toi ? ColorScheme.dark : ColorScheme.light;
+    }
+    property <bool> xong: VG.trang_thai == 3 || VG.trang_thai == 5 || (VG.trang_thai == 4 && VG.hoi_tep == "");
+
+    than := VerticalLayout {
+        padding: Token.k4;
+        spacing: Token.k3;
+
+        if VG.viec.length > 1: Rectangle {
+            height: min(VG.viec.length, 4) * (Token.cao_nut + Token.khe) + 2 * Token.k1;
+            border-radius: Token.bo_tam;
+            background: Token.mat;
+            border-width: Token.net;
+            border-color: Token.vien;
+            ListView {
+                x: Token.k1;
+                y: Token.k1;
+                width: parent.width - 2 * Token.k1;
+                height: parent.height - 2 * Token.k1;
+                for v[i] in VG.viec: Rectangle {
+                    height: Token.cao_nut + Token.khe;
+                    HangViec {
+                        y: 0;
+                        v: v;
+                        chon: i == VG.chon;
+                        bam => { VG.chon_viec(i); }
+                    }
+                }
+            }
+        }
+
+        // The chosen job. / Việc đang chọn.
+        Rectangle {
+            vertical-stretch: 0;
+            border-radius: Token.bo_tam;
+            background: Token.mat;
+            border-width: Token.net;
+            border-color: Token.vien;
+            VerticalLayout {
+                padding: Token.k4;
+                spacing: Token.k3;
+                HorizontalLayout {
+                    spacing: Token.k3;
+                    VerticalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: Token.cao_o;
+                            height: Token.cao_o;
+                            border-radius: self.height / 2;
+                            background: Token.nhan_nhat;
+                            BieuTuong {
+                                ky_hieu: VG.bieu_tuong(VG.loai);
+                                color: Token.nhan;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Token.khe;
+                        Text {
+                            text: VG.ten;
+                            font-size: Token.co_khoi;
+                            font-weight: Token.dam;
+                            color: Token.chu;
+                            overflow: elide;
+                        }
+                        if VG.tu != "": DongDuong {
+                            nhan: @tr("From");
+                            duong: VG.tu;
+                        }
+                        if VG.den != "": DongDuong {
+                            nhan: @tr("To");
+                            duong: VG.den;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        Text {
+                            text: VG.phan_tram;
+                            font-family: Token.phong_tieu_de;
+                            font-size: 1.5 * Token.co_lon;
+                            font-weight: Token.dam;
+                            color: VG.mau(VG.trang_thai);
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+                ThanhTienDo {
+                    height: 8px;
+                    phan: VG.phan;
+                    mau: VG.mau(VG.trang_thai);
+                }
+                if VG.tong_ket != "": Text {
+                    text: VG.tong_ket;
+                    font-size: Token.co_nut;
+                    color: VG.tong_ket_loi ? Token.nguy : Token.chu;
+                    wrap: word-wrap;
+                }
+
+                // Speed over time: one bar per sample. / Tốc độ theo thời gian: mỗi mẫu một cột.
+                if VG.do_thi.length > 0: Rectangle {
+                    height: 64px;
+                    border-radius: Token.bo_goi_y;
+                    background: Token.mat_2;
+                    clip: true;
+                    accessible-role: image;
+                    accessible-label: @tr("Speed") + " " + VG.toc_do;
+                    for p[i] in VG.do_thi: Rectangle {
+                        property <length> rong: parent.width / 80;
+                        x: i * rong;
+                        y: parent.height - self.height;
+                        width: rong - 1px;
+                        height: p <= 0 ? 0px : max(2px, p * (parent.height - 24px));
+                        background: Token.nhan.with-alpha(0.55);
+                    }
+                    Text {
+                        x: Token.k2;
+                        y: Token.k1;
+                        text: VG.toc_do;
+                        font-size: Token.co_nut;
+                        font-weight: Token.dam;
+                        color: Token.chu;
+                    }
+                    Text {
+                        x: parent.width - self.width - Token.k2;
+                        y: Token.k1;
+                        text: VG.toc_do_cao;
+                        font-size: Token.co_nhan;
+                        color: Token.chu_3;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Token.k3;
+                    if VG.dung_luong != "": SoLieu {
+                        nhan: @tr("Data");
+                        gia_tri: VG.dung_luong;
+                    }
+                    SoLieu {
+                        nhan: @tr("Files");
+                        gia_tri: VG.so_tep;
+                    }
+                    SoLieu {
+                        nhan: @tr("Elapsed");
+                        gia_tri: VG.da_chay;
+                    }
+                    SoLieu {
+                        nhan: @tr("Time left");
+                        gia_tri: VG.con_lai;
+                    }
+                }
+                if !root.xong && VG.tep_dang != "": VerticalLayout {
+                    spacing: Token.k1;
+                    HorizontalLayout {
+                        spacing: Token.k2;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: VG.tep_dang;
+                            font-size: Token.co_nut;
+                            color: Token.chu;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: VG.tep_dang_chu;
+                            font-size: Token.co_nhan;
+                            color: Token.chu_3;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if VG.tep_dang_phan >= 0: ThanhTienDo {
+                        height: 4px;
+                        phan: VG.tep_dang_phan;
+                    }
+                }
+            }
+        }
+
+        // A file failed: the job waits for the answer. / Một tệp hỏng: việc đứng chờ trả lời.
+        if VG.hoi_tep != "": Rectangle {
+            vertical-stretch: 0;
+            border-radius: Token.bo_the;
+            background: Token.nguy_nhat;
+            border-width: Token.net;
+            border-color: Token.nguy;
+            VerticalLayout {
+                padding: Token.k3;
+                spacing: Token.k2;
+                Text {
+                    text: VG.hoi_tep;
+                    font-size: Token.co_nut;
+                    font-weight: Token.dam;
+                    color: Token.chu;
+                    overflow: elide;
+                }
+                if VG.hoi_noi != "": Text {
+                    text: VG.hoi_noi;
+                    font-size: Token.co_nhan;
+                    color: Token.chu_2;
+                    overflow: elide;
+                }
+                Text {
+                    text: VG.hoi_loi;
+                    font-size: Token.co_nut;
+                    color: Token.chu;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Token.k2;
+                    alignment: start;
+                    NutVien {
+                        kieu: 0;
+                        chu: @tr("Try again");
+                        bam => { VG.tra_loi(0); }
+                    }
+                    NutVien {
+                        chu: @tr("Skip");
+                        bam => { VG.tra_loi(1); }
+                    }
+                    NutVien {
+                        chu: @tr("Skip all errors");
+                        bam => { VG.tra_loi(2); }
+                    }
+                    NutVien {
+                        kieu: 2;
+                        chu: @tr("Stop");
+                        bam => { VG.tra_loi(3); }
+                    }
+                }
+            }
+        }
+
+        if VG.mo_rong: Rectangle {
+            vertical-stretch: 1;
+            min-height: 120px;
+            preferred-height: 220px;
+            border-radius: Token.bo_tam;
+            background: Token.mat;
+            border-width: Token.net;
+            border-color: Token.vien;
+            clip: true;
+            VerticalLayout {
+                padding: Token.k2;
+                spacing: Token.k1;
+                ds := ListView {
+                    vertical-stretch: 1;
+                    // Follows the file being worked on; stops once the user scrolls away from it, and
+                    // follows again when it is back in view.
+                    // Bám theo tệp đang làm; người dùng cuộn đi chỗ khác thì thôi, cuộn lại chỗ nó thì
+                    // bám tiếp.
+                    property <length> da_dat;
+                    property <int> hien: VG.tep_hien;
+                    property <length> hang: Token.cao_hang_gon;
+                    changed hien => {
+                        if (hien >= 0 && (abs((self.content-y - da_dat) / 1px) < 2
+                            || (hien * hang + self.content-y >= 0px && hien * hang + self.content-y < self.visible-height))) {
+                            da_dat = -clamp((hien - 2) * hang, 0px, max(0px, VG.tep.length * hang - self.visible-height));
+                            self.content-y = da_dat;
+                        }
+                    }
+                    for t in VG.tep: HangTepViec { t: t; }
+                }
+                if VG.tep_them != "": Text {
+                    text: VG.tep_them;
+                    font-size: Token.co_nhan;
+                    color: Token.chu_3;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: Token.cao_nut;
+            spacing: Token.k1;
+            VerticalLayout {
+                alignment: center;
+                NutNho {
+                    ky_hieu: VG.mo_rong ? KyHieu.len_nho : KyHieu.xuong_nho;
+                    chu: VG.mo_rong ? @tr("Hide files") : @tr("Show files");
+                    bam => { VG.doi_mo_rong(); }
+                }
+            }
+            if VG.so_loi > 0 && VG.mo_rong: VerticalLayout {
+                alignment: center;
+                NutNho {
+                    ky_hieu: KyHieu.canh_bao;
+                    chu: @tr("Errors: {}", VG.so_loi);
+                    goi_y: @tr("Show only the files that failed or were skipped");
+                    bat: VG.chi_loi;
+                    bam => { VG.doi_chi_loi(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                NutNho {
+                    ky_hieu: VG.giu_mo ? KyHieu.o_da_chon : KyHieu.o_chon;
+                    chu: @tr("Keep open when done");
+                    goi_y: @tr("Off: the window closes by itself a few seconds after everything is done without errors");
+                    bam => { VG.doi_giu_mo(); }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            HorizontalLayout {
+                spacing: Token.k2;
+                if !root.xong && VG.trang_thai == 0: NutVien {
+                    chu: @tr("Start now");
+                    goi_y: @tr("This job waits because another one is using the same drive");
+                    bam => { VG.chay_luon(); }
+                }
+                if !root.xong && VG.trang_thai != 0 && VG.hoi_tep == "": NutVien {
+                    ky_hieu: VG.trang_thai == 2 ? KyHieu.tiep_tuc : KyHieu.tam_dung;
+                    chu: VG.trang_thai == 2 ? @tr("Resume") : @tr("Pause");
+                    bam => { VG.tam_dung(); }
+                }
+                if !root.xong: NutVien {
+                    kieu: 2;
+                    ky_hieu: KyHieu.huy;
+                    chu: @tr("Cancel");
+                    bam => { VG.huy(); }
+                }
+                if root.xong && VG.co_noi_den: NutVien {
+                    ky_hieu: KyHieu.mo_vi_tri;
+                    chu: @tr("Open folder");
+                    bam => { VG.mo_noi_den(); }
+                }
+                if root.xong: NutVien {
+                    kieu: 0;
+                    chu: @tr("Close");
+                    bam => { VG.dong(); }
+                }
+            }
+        }
+    }
+
+    LopGoiY {
+        width: 100%;
+        height: 100%;
+    }
+}

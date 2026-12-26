@@ -524,6 +524,8 @@ fn may_nay(rieng_tu: bool) -> Vec<MucTep> {
         }
         ra.push(m);
     }
+    // Phones and cameras, after the drives. / Điện thoại, máy ảnh, đứng sau các ổ đĩa.
+    ra.extend(crate::thiet_bi::loi_tat().into_iter().map(|t| muc_ao(t.ten, true, t.duong_dan, String::new(), KHOI_DAU, BieuTuongLoiTat::ThietBi)));
     // The UI lays the first block out before the second (stable: drive letters keep their order).
     // Giao diện xếp khối đầu trước khối sau (ổn định: các chữ ổ giữ nguyên thứ tự).
     ra.sort_by_key(|m| m.phu.as_ref().map_or(KHOI_DAU, |p| p.khoi));
