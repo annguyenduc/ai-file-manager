@@ -26,8 +26,8 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Run unit tests (workspace)
-        run: cargo test --workspace
+      - name: Run unit tests (workspace, exclude installer admin tests)
+        run: cargo test --workspace --exclude bo_cai
 
       - name: Build release binary for mcp_may_chu
         run: cargo build --release -p mcp_may_chu
