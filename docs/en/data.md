@@ -20,10 +20,11 @@ Off by default. Turn it on in the installer, or in the app: Settings › General
 
 When it is on:
 
-- Double-clicking a folder or drive (on the desktop, in File Explorer) and other apps' "open folder" requests open in AI File Manager, as a new tab if it is already running.
+- Double-clicking a folder or drive (on the desktop, in File Explorer) and other apps' "open folder" requests open in AI File Manager. If it is already running, it goes to the tab that already shows the folder, or adds a new tab.
 - Win+E is set too, but Windows 11 build 26200 and later ignores this setting for Win+E, so Win+E may still open File Explorer.
-- Not changed: a browser's "Show in folder" and apps that call `explorer.exe` directly; virtual folders (Recycle Bin, Control Panel) still open in File Explorer.
-- You can still open File Explorer: in File Explorer right-click a folder › *Open in new window*, or Win+R, type `explorer C:\`, Enter.
+- Apps that call `explorer.exe` directly ("Show in folder", "Open with File Explorer"): while AI File Manager is running, it notices the File Explorer window just opened, opens that folder here with the file selected, and closes the other window (File Explorer may flash for a moment). It only listens to Windows' window events; nothing is injected into other programs. Has its own switch in Settings › General.
+- Not changed: File Explorer windows you open yourself (Win+E, the taskbar); virtual folders (Recycle Bin, Control Panel); apps that call `explorer.exe` directly while AI File Manager is not running.
+- You can still open File Explorer: in File Explorer right-click a folder › *Open in new window*, or click the File Explorer icon on the taskbar.
 
 Only `HKCU\Software\Classes` (Directory, Drive and the Win+E key) is written. Previous values are backed up first (`HKCU\Software\QuanLyTep`, value `MoThuMucSaoLuu`) and restored exactly when you turn the option off or uninstall. If the app cannot start when you double-click a folder, it opens that folder in File Explorer instead.
 

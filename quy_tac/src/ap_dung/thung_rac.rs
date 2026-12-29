@@ -72,6 +72,12 @@ const BAO_XOA_HAN_EN: &str = "Windows was going to delete permanently instead of
 const BAO_XOA_HAN: &str = "Windows định xoá hẳn thay vì đưa vào Thùng rác (tệp quá lớn, đường dẫn quá dài, \
      hoặc ổ không có Thùng rác); đã chặn, tệp còn nguyên";
 
+/// Câu báo lỗi của một bước có phải "Windows định xoá hẳn nên đã chặn" không (tệp còn nguyên):
+/// giao diện dựa vào đó để hỏi xoá vĩnh viễn, như File Explorer.
+pub fn la_bi_chan(thong_bao: &str) -> bool {
+    thong_bao == BAO_XOA_HAN || thong_bao == BAO_XOA_HAN_EN
+}
+
 /// Quyết định trong PreDeleteItem: chỉ cho xoá khi Windows sẽ đưa vào Thùng rác.
 /// `dwflags` là cờ TRANSFER_SOURCE_FLAGS Windows truyền vào PreDeleteItem.
 pub fn cho_phep_xoa(dwflags: u32) -> bool {

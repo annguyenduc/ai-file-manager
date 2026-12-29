@@ -18,6 +18,11 @@ use std::path::{Path, PathBuf};
 /// Số kết quả tìm tối đa giữ để hiện (tổng số khớp vẫn được đếm đủ).
 pub const GIOI_HAN_KET_QUA: usize = 5_000;
 
+/// Search results kept whole for Back / Forward: this many searches per pane; older ones keep only
+/// their text and are searched again.
+/// Số lần tìm giữ nguyên kết quả cho Lùi / Tới ở mỗi ngăn; lần cũ hơn chỉ giữ câu tìm rồi tìm lại.
+const GIU_LAN_TIM: usize = 6;
+
 /// What to do when the user opens (double-click, Enter) a row.
 /// Việc cần làm khi người dùng mở (nháy đúp, Enter) một hàng.
 #[derive(Debug)]
@@ -58,6 +63,34 @@ struct TimNgan {
     /// Tìm lại (sau một lệnh tệp): đợt đầu thay hẳn danh sách thay vì nối thêm,
     /// để danh sách không chớp trống.
     thay_lo_dau: bool,
+    /// Come back to before it had finished: the search runs again and only adds what is missing, so
+    /// the results already on screen stay in place.
+    /// Trở lại khi lần tìm chưa xong: tìm lại và chỉ thêm mục còn thiếu, để các kết quả đang hiện
+    /// đứng yên.
+    bu: bool,
+}
+
+/// What a place in the history looked like when the user left it, for Back / Forward.
+/// Một nơi trong lịch sử trông thế nào lúc người dùng rời đi, cho Lùi / Tới.
+#[derive(Debug, Default)]
+struct GhiNho {
+    cuon: Option<f32>,
+    /// Key of the focused entry, if it was selected.
+    /// Khoá của mục đang trỏ, nếu nó được chọn.
+    chon: Option<String>,
+    tim: Option<Box<TimNho>>,
+}
+
+/// The search results left behind, with the view they were shown in.
+/// Kết quả tìm lúc rời đi, kèm kiểu xem đang dùng.
+#[derive(Debug)]
+struct TimNho {
+    loc: String,
+    muc: Vec<MucTep>,
+    tim: TimNgan,
+    vung_chon: HashSet<String>,
+    xem: XemThuMuc,
+    nhom_dong: HashSet<String>,
 }
 
 /// A displayed group (when "Group by" is on): name, entry count (after filtering), whether
@@ -145,6 +178,25 @@ pub struct Ngan {
     /// Windows property values needed for sorting / grouping are still being read.
     /// Còn đang đọc giá trị thuộc tính Windows cần cho sắp xếp / nhóm.
     dang_nap: bool,
+    /// Goes up every time the displayed list is rebuilt (listing arrived, refresh, filter, sort):
+    /// tells "same folder, same count" apart from "nothing changed".
+    /// Tăng mỗi lần danh sách đang hiện được dựng lại (kết quả liệt kê về, làm mới, lọc, sắp xếp):
+    /// phân biệt "cùng thư mục, cùng số mục" với "không có gì đổi".
+    lan_dung: u64,
+    /// Places left behind, by position in `lich_su`.
+    /// Các nơi đã rời, theo vị trí trong `lich_su`.
+    nho: HashMap<usize, GhiNho>,
+    /// Scroll position, as the (fractional) index of the item at the top of the view, so it still
+    /// points at the same items after the window is resized. `None`: not reported yet.
+    /// Vị trí cuộn, tính bằng chỉ số (có phần lẻ) của mục ở mép trên, nên đổi cỡ cửa sổ thì vẫn trỏ
+    /// đúng các mục đó. `None`: giao diện chưa báo.
+    cuon: Option<f32>,
+    /// Goes up with every navigation: tells the UI to place the scroll again.
+    /// Tăng mỗi lần điều hướng: báo giao diện đặt lại vị trí cuộn.
+    luot: u64,
+    /// An entry was asked to be shown: scroll to it rather than to `cuon`.
+    /// Có mục được nhờ hiện: cuộn tới nó thay vì tới `cuon`.
+    hien_chon: bool,
 }
 
 impl Ngan {
@@ -175,6 +227,11 @@ impl Ngan {
             cac_nhom: Vec::new(),
             sap_xep_yc: SapXep::default(),
             dang_nap: false,
+            lan_dung: 0,
+            nho: HashMap::new(),
+            cuon: None,
+            luot: 0,
+            hien_chon: false,
         }
     }
 
@@ -228,6 +285,9 @@ impl Ngan {
         if vi_tri_ao::la_thu_vien(self.duong_dan()) {
             return ViTriAo::ThuVien.ten().to_string();
         }
+        if vi_tri_ao::la_goc_thiet_bi(self.duong_dan()) {
+            return ViTriAo::MayNay.ten().to_string();
+        }
         let Some(cha) = self.duong_dan().parent() else { return String::new() };
         match cha.file_name() {
             Some(ten) => ten.to_string_lossy().into_owned(),
@@ -247,7 +307,7 @@ impl Ngan {
         if vi_tri_ao::la_thu_vien(self.duong_dan()) {
             return vec![ViTriAo::ThuVien.ten().to_string(), vi_tri_ao::ten_thu_vien(self.duong_dan())];
         }
-        let tat_ca: Vec<String> = self
+        let tat_ca: Vec<String> = if let Some(m) = vi_tri_ao::manh_thiet_bi(self.duong_dan()) { m } else { self
             .duong_dan()
             .components()
             .filter_map(|m| match m {
@@ -255,7 +315,7 @@ impl Ngan {
                 std::path::Component::Normal(ten) => Some(ten.to_string_lossy().into_owned()),
                 _ => None,
             })
-            .collect();
+            .collect() };
         if tat_ca.len() <= toi_da {
             return tat_ca;
         }
@@ -291,6 +351,29 @@ impl Ngan {
     }
     pub fn da_yeu_cau(&self) -> bool {
         self.da_yeu_cau
+    }
+    /// How many times the displayed list was rebuilt (see the field).
+    /// Số lần danh sách đang hiện được dựng lại (xem trường cùng tên).
+    pub fn lan_dung(&self) -> u64 {
+        self.lan_dung
+    }
+    /// Identifies this visit of this pane; the UI places the scroll whenever it changes.
+    /// Định danh lần ghé này của ngăn này; đổi thì giao diện đặt lại vị trí cuộn.
+    pub fn noi(&self) -> String {
+        format!("{}|{}|{}", self.ma, self.luot, self.duong_dan().to_string_lossy())
+    }
+    /// Where to scroll to (see the field); `None`: the top, or the selected entry.
+    /// Cần cuộn tới đâu (xem trường cùng tên); `None`: đầu danh sách, hoặc mục đang chọn.
+    pub fn cuon_ve(&self) -> Option<f32> {
+        self.cuon.filter(|_| !self.hien_chon)
+    }
+    /// The UI reports the scroll position of visit `noi` (a late report of another visit is ignored).
+    /// Giao diện báo vị trí cuộn của lần ghé `noi` (báo muộn của lần ghé khác thì bỏ).
+    pub fn dat_cuon(&mut self, noi: &str, cuon: f32) {
+        if self.noi() == noi {
+            self.cuon = Some(cuon.max(0.0));
+            self.hien_chon = false;
+        }
     }
     /// Listing plus sorting time of the latest run, in milliseconds.
     /// Thời gian liệt kê cộng sắp xếp của lần gần nhất, mili giây.
@@ -510,7 +593,12 @@ impl Ngan {
         // folder either.
         // Một máy trong mạng (các thư mục chia sẻ của nó) và một thư viện (các thư mục của nó gộp
         // lại) cũng không phải thư mục.
-        self.tim.is_none() && self.vi_tri_ao().is_none() && !vi_tri_ao::la_may_chu(self.duong_dan()) && !vi_tri_ao::la_thu_vien(self.duong_dan())
+        // The top of a phone only holds its storages. / Cấp đầu của điện thoại chỉ chứa các bộ nhớ.
+        self.tim.is_none()
+            && self.vi_tri_ao().is_none()
+            && !vi_tri_ao::la_may_chu(self.duong_dan())
+            && !vi_tri_ao::la_thu_vien(self.duong_dan())
+            && !vi_tri_ao::la_goc_thiet_bi(self.duong_dan())
     }
 
     // ----- Navigation (each function returns the listing request to run) -----
@@ -526,6 +614,7 @@ impl Ngan {
             Some(t) => {
                 t.dang_tim = true;
                 t.thay_lo_dau = true;
+                t.bu = false;
                 t.so_cap_dau = 0;
                 t.tong_nguon = 0;
                 Some(YeuCauTim { truy_van: self.loc.trim().to_string(), bo_cap_dau: false, hien_an: self.hien_muc_an })
@@ -563,11 +652,84 @@ impl Ngan {
         self.neo = None;
         self.vung_chon.clear();
         self.cho_chon = None;
+        self.cuon = None;
+        self.hien_chon = false;
+        self.luot += 1;
         self.tai_lai()
     }
 
+    /// Remembers the place being left: search, scroll position, selection.
+    /// Ghi nhớ nơi sắp rời: câu tìm cùng kết quả, vị trí cuộn, mục chọn.
+    fn ghi_nho(&mut self) {
+        let chon = self.chon.filter(|h| self.dang_chon(*h)).and_then(|_| self.ten_tro());
+        // The rows stay on screen until the next listing arrives, so `muc` is copied, not taken.
+        // Các hàng còn hiện tới khi có danh sách mới, nên `muc` được chép chứ không lấy đi.
+        let tim = self.tim.take().map(|tim| {
+            Box::new(TimNho {
+                loc: self.loc.clone(),
+                muc: self.muc.clone(),
+                tim,
+                vung_chon: self.vung_chon.clone(),
+                xem: self.xem(),
+                nhom_dong: self.nhom_dong.clone(),
+            })
+        });
+        let day = self.lich_su.vi_tri();
+        self.nho.insert(day, GhiNho { cuon: self.cuon, chon, tim });
+        // Too many results held: the search farthest from here keeps only its text.
+        // Giữ quá nhiều kết quả: lần tìm xa chỗ này nhất chỉ còn giữ câu tìm.
+        let du = |n: &GhiNho| n.tim.as_ref().is_some_and(|t| !t.muc.is_empty() || !t.tim.muc_goc.is_empty());
+        if self.nho.values().filter(|n| du(n)).count() > GIU_LAN_TIM {
+            let xa = self.nho.iter().filter(|(_, n)| du(n)).map(|(v, _)| *v).max_by_key(|v| v.abs_diff(day));
+            if let Some(t) = xa.and_then(|v| self.nho.get_mut(&v)).and_then(|n| n.tim.as_mut()) {
+                t.muc = Vec::new();
+                t.tim.muc_goc = Vec::new();
+                t.tim.co_goc = false;
+                t.tim.dang_tim = true;
+            }
+        }
+    }
+
+    /// Arrived somewhere through Back / Forward: puts back what `ghi_nho` kept. `None`: the search
+    /// results are complete, nothing needs to run.
+    /// Vừa tới một nơi bằng Lùi / Tới: đặt lại những gì `ghi_nho` đã giữ. `None`: kết quả tìm đã đủ,
+    /// không cần chạy gì.
+    fn tro_lai(&mut self) -> Option<YeuCauLietKe> {
+        let nho = self.nho.remove(&self.lich_su.vi_tri()).unwrap_or_default();
+        let yeu_cau = self.doi_thu_muc();
+        self.cuon = nho.cuon;
+        let Some(t) = nho.tim else {
+            self.cho_chon = nho.chon;
+            return Some(yeu_cau);
+        };
+        self.dang_tai = false;
+        self.loi = None;
+        self.loc = t.loc;
+        self.muc = t.muc;
+        self.vung_chon = t.vung_chon;
+        self.nhom_dong = t.nhom_dong;
+        (self.kieu, self.sap_xep, self.nhom) = (t.xem.kieu, t.xem.sap_xep, t.xem.nhom);
+        let do_dang = t.tim.dang_tim;
+        self.tim = Some(t.tim);
+        self.dung_lai_hien(nho.chon);
+        if !do_dang {
+            return None;
+        }
+        let yeu_cau = self.tai_lai();
+        if let Some(t) = &mut self.tim {
+            t.thay_lo_dau = false;
+            t.bu = true;
+        }
+        Some(yeu_cau)
+    }
+
     pub fn di_toi(&mut self, thu_muc: PathBuf) -> YeuCauLietKe {
+        self.ghi_nho();
+        let cu = self.lich_su.vi_tri();
         self.lich_su.ghe(thu_muc);
+        // The "forward" branch is gone, and what was remembered of it.
+        // Nhánh "tới" đã bỏ, phần ghi nhớ của nó cũng vậy.
+        self.nho.retain(|v, _| *v <= cu);
         self.doi_thu_muc()
     }
 
@@ -587,6 +749,9 @@ impl Ngan {
         if let Some(ao) = vi_tri_ao::nhan_dien(van_ban) {
             return Some(self.di_toi(ao.duong()));
         }
+        if let Some(d) = vi_tri_ao::doc_chu_thiet_bi(van_ban) {
+            return Some(self.di_toi(d));
+        }
         let duong = chuan_hoa_duong_dan(van_ban)?;
         // Relative path ("con\chau") resolved from the open directory (not available on virtual pages).
         // Đường dẫn tương đối ("con\chau") tính từ thư mục đang mở (trang ảo thì không có).
@@ -600,14 +765,28 @@ impl Ngan {
         Some(self.di_toi(rut_gon_cham(&duong)))
     }
 
+    /// Back. The place looks as it was left: search results, scroll position, selected entry.
+    /// `None`: nowhere to go back to, or finished search results were put back (nothing to run).
+    /// Lùi. Nơi đó hiện lại như lúc rời: kết quả tìm, vị trí cuộn, mục chọn.
+    /// `None`: không còn chỗ để lùi, hoặc đã đặt lại kết quả của lần tìm đã xong (không cần chạy gì).
     pub fn lui(&mut self) -> Option<YeuCauLietKe> {
-        self.lich_su.lui()?;
-        Some(self.doi_thu_muc())
+        if !self.co_the_lui() {
+            return None;
+        }
+        self.ghi_nho();
+        self.lich_su.lui();
+        self.tro_lai()
     }
 
+    /// Forward, same as [`Self::lui`].
+    /// Tới, như [`Self::lui`].
     pub fn toi(&mut self) -> Option<YeuCauLietKe> {
-        self.lich_su.toi()?;
-        Some(self.doi_thu_muc())
+        if !self.co_the_toi() {
+            return None;
+        }
+        self.ghi_nho();
+        self.lich_su.toi();
+        self.tro_lai()
     }
 
     /// Go up to the parent directory; after loading, the directory just left is selected. A drive
@@ -622,6 +801,14 @@ impl Ngan {
             let o = self.duong_dan().to_string_lossy().to_uppercase();
             let yeu_cau = self.di_toi(ViTriAo::MayNay.duong());
             self.cho_chon = Some(o);
+            return Some(yeu_cau);
+        }
+        // A phone goes up to This PC, itself selected (items there are selected by their path).
+        // Điện thoại lên Máy này, chọn sẵn chính nó (mục ở đó chọn theo đường dẫn).
+        if vi_tri_ao::la_goc_thiet_bi(self.duong_dan()) {
+            let khoa = self.duong_dan().to_string_lossy().into_owned();
+            let yeu_cau = self.di_toi(ViTriAo::MayNay.duong());
+            self.cho_chon = Some(khoa);
             return Some(yeu_cau);
         }
         // Network: a shared folder's root goes up to its computer, a computer to Network (like Explorer).
@@ -708,7 +895,9 @@ impl Ngan {
     /// Xoá hết chữ: về lại danh sách của thư mục (trả yêu cầu liệt kê lại).
     /// Ở Trang chủ, Máy này: chỉ lọc danh sách đang hiện.
     pub fn dat_tim(&mut self, van_ban: &str) -> Option<YeuCauLietKe> {
-        if self.vi_tri_ao().is_some() {
+        // On a phone too: walking its subfolders over the cable would take minutes.
+        // Trên điện thoại cũng vậy: duyệt hết thư mục con qua dây cáp mất nhiều phút.
+        if self.vi_tri_ao().is_some() || vi_tri_ao::la_thiet_bi(self.duong_dan()) {
             self.dat_loc(van_ban);
             return None;
         }
@@ -744,7 +933,7 @@ impl Ngan {
         self.the_he += 1;
         self.dang_tai = false;
         self.loi = None;
-        self.tim = Some(TimNgan { muc_goc, co_goc: co_ds, dang_tim: true, so_cap_dau, tong_nguon: 0, nguon: "", thay_lo_dau: false });
+        self.tim = Some(TimNgan { muc_goc, co_goc: co_ds, dang_tim: true, so_cap_dau, tong_nguon: 0, nguon: "", thay_lo_dau: false, bu: false });
         self.dung_lai_hien(ten_tro);
         Some(YeuCauLietKe {
             ma_ngan: self.ma,
@@ -774,8 +963,14 @@ impl Ngan {
         if lo.xong {
             tim.dang_tim = false;
         }
+        let bu = tim.bu;
+        let mut them = lo.muc;
+        if bu {
+            let co: HashSet<PathBuf> = self.muc.iter().map(|m| self.duong_muc(m)).collect();
+            them.retain(|m| !co.contains(&self.duong_muc(m)));
+        }
         let con_cho = GIOI_HAN_KET_QUA.saturating_sub(self.muc.len());
-        self.muc.extend(lo.muc.into_iter().take(con_cho));
+        self.muc.extend(them.into_iter().take(con_cho));
         sap_xep(&mut self.muc, self.sap_xep);
         self.dung_lai_hien(ten_tro);
         true
@@ -797,6 +992,7 @@ impl Ngan {
     /// khỏi vùng chọn các mục không còn hiện (để lệnh tệp không bao giờ đụng
     /// mục người dùng không thấy). Neo theo hàng trỏ.
     fn dung_lai_hien(&mut self, ten_tro: Option<String>) {
+        self.lan_dung += 1;
         let mut tv = crate::truy_van::TruyVan::phan_tich(self.loc.trim());
         // Names or contents: the entries of a search were already matched by the source (by name, or
         // by reading the file), so a file is not dropped here for its name; folders still match by name.
@@ -1034,6 +1230,7 @@ impl Ngan {
     /// Chọn mục có khoá `ten` khi lần liệt kê kế tiếp về (sau khi tạo, đổi tên, dán...).
     pub fn chon_khi_tai_xong(&mut self, ten: String) {
         self.cho_chon = Some(ten);
+        self.hien_chon = true;
     }
 
     /// Selection key of the entry meant by `c`, a key, a full path or a plain name. Pages that gather
@@ -1655,6 +1852,101 @@ mod kiem_thu {
         assert!(!ngan.dang_o_tim());
         assert!(ngan.nhan(ket_qua(&yc, &[("w.txt", false), ("x.txt", false)])));
         assert_eq!(ngan.muc_chon().unwrap().ten, "x.txt");
+    }
+
+    #[test]
+    fn lui_ve_dung_ket_qua_tim_va_cho_cuon() {
+        let mut ngan = ngan_mau();
+        let yc = ngan.dat_tim("bao cao").unwrap();
+        assert!(ngan.nhan_lo(lo(&yc, &[(r"X:\goc\a\Báo cáo cũ", true), (r"X:\goc\b\bao cao.txt", false)], 2, true)));
+        ngan.dat_kieu_xem(xem::kieu::LON);
+        let noi = ngan.noi();
+        ngan.dat_cuon(&noi, 12.5);
+        let truoc: Vec<String> = (0..ngan.so_hien()).map(|i| ngan.muc_hien(i).unwrap().khoa_chon().into_owned()).collect();
+        let h = ngan.hang_cua(r"X:\goc\a\Báo cáo cũ").unwrap();
+        ngan.dat_chon(Some(h));
+        let HanhDongMo::VaoThuMuc(yc) = ngan.mo(h) else { panic!("kết quả là thư mục thì phải vào") };
+        // The folder opened is a fresh visit: top of the list, no search text.
+        // Thư mục vừa vào là lần ghé mới: đầu danh sách, không còn câu tìm.
+        assert!(ngan.cuon_ve().is_none() && ngan.loc().is_empty() && !ngan.dang_o_tim());
+        ngan.dat_cuon(&noi, 99.0);
+        assert!(ngan.cuon_ve().is_none(), "báo muộn của nơi cũ bị bỏ");
+        assert!(ngan.nhan(ket_qua(&yc, &[("trong.txt", false)])));
+        ngan.dat_kieu_xem(xem::kieu::CHI_TIET);
+        // Back: same text, same results in the same order, same view, scroll and selection; nothing to run.
+        // Lùi: cùng câu tìm, cùng kết quả đúng thứ tự, cùng kiểu xem, chỗ cuộn, mục chọn; không chạy gì.
+        assert!(ngan.lui().is_none());
+        assert!(ngan.dang_o_tim() && !ngan.dang_tim() && !ngan.dang_tai());
+        assert_eq!((ngan.loc(), ngan.kieu_xem(), ngan.cuon_ve()), ("bao cao", xem::kieu::LON, Some(12.5)));
+        let sau: Vec<String> = (0..ngan.so_hien()).map(|i| ngan.muc_hien(i).unwrap().khoa_chon().into_owned()).collect();
+        assert_eq!(truoc, sau);
+        assert_eq!(ngan.muc_chon().unwrap().ten, "Báo cáo cũ");
+        // A listing still on its way from the folder just left is dropped.
+        // Kết quả liệt kê còn đang về của thư mục vừa rời bị bỏ.
+        assert!(!ngan.nhan(ket_qua(&yc, &[("muon.txt", false)])));
+        // Forward to the folder, back again, then clear the box: the folder's own list.
+        // Tới thư mục, lùi lần nữa, rồi xoá ô tìm: danh sách của chính thư mục.
+        assert!(ngan.toi().is_some() && ngan.lui().is_none());
+        assert!(ngan.dat_tim("").is_some());
+        assert_eq!(ngan.so_hien(), 4);
+    }
+
+    #[test]
+    fn lui_khi_tim_chua_xong_thi_tim_tiep_khong_trung() {
+        let mut ngan = ngan_mau();
+        let yc = ngan.dat_tim("bao cao").unwrap();
+        assert!(ngan.nhan_lo(lo(&yc, &[(r"X:\goc\a\Báo cáo cũ", true)], 1, false)));
+        assert_eq!(ngan.so_hien(), 3);
+        ngan.mo(ngan.hang_cua(r"X:\goc\a\Báo cáo cũ").unwrap());
+        let yc = ngan.lui().expect("chưa tìm xong thì tìm tiếp");
+        assert!(yc.tim.is_some() && ngan.dang_tim());
+        assert_eq!(ngan.so_hien(), 3, "kết quả đã có vẫn hiện");
+        // The source returns everything again: only the new entry is added.
+        // Nguồn tìm trả lại từ đầu: chỉ thêm mục mới.
+        let ds = [(r"X:\goc\Báo cáo tiến độ.docx", false), (r"X:\goc\bao_cao_T10.docx", false), (r"X:\goc\a\Báo cáo cũ", true), (r"X:\goc\b\bao cao.txt", false)];
+        assert!(ngan.nhan_lo(lo(&yc, &ds, 4, true)));
+        assert_eq!((ngan.so_hien(), ngan.tong_ket_qua()), (4, 4));
+    }
+
+    #[test]
+    fn lui_nho_cuon_thu_muc_thuong_va_bo_nhanh_toi() {
+        let mut ngan = ngan_mau();
+        ngan.dat_cuon(&ngan.noi(), 40.0);
+        ngan.dat_chon(Some(0));
+        ngan.mo(0);
+        ngan.dat_cuon(&ngan.noi(), 7.0);
+        let yc = ngan.lui().unwrap();
+        assert_eq!(ngan.cuon_ve(), Some(40.0));
+        assert!(ngan.nhan(ket_qua(&yc, &[("Hợp đồng", true), ("z.txt", false)])));
+        assert_eq!(ngan.muc_chon().unwrap().ten, "Hợp đồng", "chọn sẵn thư mục vừa mở");
+        ngan.toi();
+        assert_eq!(ngan.cuon_ve(), Some(7.0));
+        // Another program asks for a file here: it is shown, wherever the list was scrolled.
+        // Chương trình khác nhờ hiện một tệp ở đây: hiện tệp đó, dù danh sách đang cuộn ở đâu.
+        ngan.chon_khi_tai_xong("z.txt".into());
+        assert_eq!(ngan.cuon_ve(), None);
+        // A new visit after going back drops the forward branch and what it remembered.
+        // Lùi rồi ghé nơi mới thì bỏ nhánh "tới" cùng phần ghi nhớ của nó.
+        ngan.lui();
+        ngan.di_toi(PathBuf::from(r"X:\khac"));
+        assert_eq!(ngan.cuon_ve(), None);
+        assert_eq!(ngan.nho.len(), 1);
+    }
+
+    #[test]
+    fn nhieu_lan_tim_thi_lan_xa_nhat_tim_lai() {
+        let mut ngan = ngan_mau();
+        for i in 0..GIU_LAN_TIM + 1 {
+            let yc = ngan.dat_tim("x").unwrap();
+            assert!(ngan.nhan_lo(lo(&yc, &[(r"X:\s\x.txt", false)], 1, true)));
+            ngan.di_toi(PathBuf::from(format!(r"X:\d{i}")));
+        }
+        for _ in 0..GIU_LAN_TIM {
+            assert!(ngan.lui().is_none());
+            assert_eq!(ngan.so_hien(), 1);
+        }
+        let yc = ngan.lui().expect("lần xa nhất chỉ còn câu tìm");
+        assert_eq!(yc.tim.unwrap().truy_van, "x");
     }
 
     #[test]

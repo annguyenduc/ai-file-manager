@@ -432,7 +432,7 @@ export component HangDieuHuong inherits HorizontalLayout {
                 tim := ONhap {
                     horizontal-stretch: 1;
                     chu <=> GD.loc;
-                    goi_y: GD.tim_ca_may ? @tr("Search by name on the whole PC") : (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao : GD.ngan_trai.ao) != 0 ? @tr("Filter by name") : @tr("Search this folder and its subfolders");
+                    goi_y: GD.tim_ca_may ? @tr("Search by name on the whole PC") : (GD.ngan_hoat_dong == 1 ? GD.ngan_phai.ao != 0 || GD.ngan_phai.thiet_bi : GD.ngan_trai.ao != 0 || GD.ngan_trai.thiet_bi) ? @tr("Filter by name") : @tr("Search this folder and its subfolders");
                     sua(van_ban) => {
                         GD.dat_loc(van_ban);
                     }

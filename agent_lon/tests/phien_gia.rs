@@ -206,12 +206,12 @@ fn muc_quyen_dung_theo_co() {
             NoiChay::Antigravity => assert_eq!(so_tu_choi(&ds), 1),
         }
         drop(p);
-        // Cho sửa tệp: tạo được, lệnh vẫn bị từ chối.
+        // Cho sửa tệp: tạo được.
         let (p, nhan) = mo(&cau_hinh(noi, MucQuyen::SuaTep, &t.0));
         p.gui("tạo tệp mới").unwrap();
         assert_eq!(so_tu_choi(&cho_xong(&nhan)), 0);
         assert!(t.0.join("gia_moi.txt").exists());
-        // Lệnh: Claude hỏi (bấm Cho phép thì chạy), agy từ chối.
+        // Lệnh: Claude hỏi (bấm Cho phép thì chạy), agy tự chạy trong vùng cách ly.
         p.gui("xoá a.txt").unwrap();
         if noi == NoiChay::ClaudeCode {
             let (sk, _) = cho_xin_phep(&nhan);
@@ -220,7 +220,7 @@ fn muc_quyen_dung_theo_co() {
             assert_eq!(so_tu_choi(&ds), 0);
             assert!(ds.iter().any(|b| matches!(b, BaoPhien::SuKien(SuKien::KetQuaCongCu { noi_dung, loi: false, .. }) if noi_dung.contains("đã chạy rm a.txt"))), "{ds:?}");
         } else {
-            assert_eq!(so_tu_choi(&cho_xong(&nhan)), 1);
+            assert_eq!(so_tu_choi(&cho_xong(&nhan)), 0);
         }
         drop(p);
         // Toàn quyền: không bị từ chối.

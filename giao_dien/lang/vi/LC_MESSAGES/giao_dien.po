@@ -172,8 +172,8 @@ msgstr "Cho sửa tệp"
 msgid "The agent can only read and search. Full access must be turned on in the Agent panel and is confirmed every time."
 msgstr "Agent chỉ đọc và tìm. Toàn quyền phải bật trong khung Agent, mỗi lần đều hỏi lại."
 
-msgid "The agent can edit files in the working folder but can't run commands. Full access must be turned on in the Agent panel."
-msgstr "Agent được sửa tệp trong thư mục làm việc, không chạy lệnh. Toàn quyền phải bật trong khung Agent."
+msgid "The agent can edit files, and run safe commands inside the working folder. Full access must be turned on in the Agent panel."
+msgstr "Agent được sửa tệp, và chạy lệnh an toàn trong thư mục làm việc. Toàn quyền phải bật trong khung Agent."
 
 msgid "Start session at launch"
 msgstr "Mở phiên khi khởi động"
@@ -803,6 +803,12 @@ msgstr "Vừa nội dung mọi cột"
 msgid "Close tab {}"
 msgstr "Đóng tab {}"
 
+msgid "Close duplicate tabs (there are none)"
+msgstr "Dọn tab trùng địa chỉ (hiện không có)"
+
+msgid "Close duplicate tabs ({})"
+msgstr "Dọn tab trùng địa chỉ ({})"
+
 msgid "Open new tab (Ctrl+T)"
 msgstr "Mở tab mới (Ctrl+T)"
 
@@ -863,8 +869,11 @@ msgstr "Cây thư mục"
 msgid "Pinned"
 msgstr "Đã ghim"
 
-msgid "Personal folders"
-msgstr "Thư mục cá nhân"
+msgid "Personal"
+msgstr "Cá nhân"
+
+msgid "Cloud"
+msgstr "Đám mây"
 
 msgid "General"
 msgstr "Chung"
@@ -1073,8 +1082,8 @@ msgstr "Đính kèm các mục đang chọn vào câu lệnh"
 msgid "What should be done with the attached items?"
 msgstr "Bạn muốn làm gì với các mục đính kèm?"
 
-msgid "Edit files without asking, outside the working folder too; no commands."
-msgstr "Sửa tệp không hỏi, cả ngoài thư mục làm việc; không chạy lệnh."
+msgid "Edit files anywhere without asking; delete, rename and run commands only inside the working folder."
+msgstr "Sửa tệp ở mọi nơi, không hỏi. Xoá, đổi tên, chạy lệnh thì chỉ trong thư mục làm việc."
 
 msgid "Edit files; asks before risky actions."
 msgstr "Sửa tệp; hỏi trước việc rủi ro."
@@ -1495,3 +1504,63 @@ msgstr "Sửa được · chọn Sửa hoặc Thô"
 
 msgid "Esc close · ↑ ↓ other file"
 msgstr "Esc đóng · ↑ ↓ tệp khác"
+
+msgid "From"
+msgstr "Từ"
+
+msgid "To"
+msgstr "Tới"
+
+msgid "Speed"
+msgstr "Tốc độ"
+
+msgid "Data"
+msgstr "Dung lượng"
+
+msgid "Files"
+msgstr "Số tệp"
+
+msgid "Elapsed"
+msgstr "Đã chạy"
+
+msgid "Time left"
+msgstr "Còn lại"
+
+msgid "Try again"
+msgstr "Thử lại"
+
+msgid "Skip"
+msgstr "Bỏ qua"
+
+msgid "Skip all errors"
+msgstr "Bỏ qua mọi lỗi"
+
+msgid "Hide files"
+msgstr "Ẩn danh sách tệp"
+
+msgid "Show files"
+msgstr "Hiện danh sách tệp"
+
+msgid "Errors: {}"
+msgstr "Lỗi: {}"
+
+msgid "Show only the files that failed or were skipped"
+msgstr "Chỉ hiện các tệp hỏng hoặc đã bỏ qua"
+
+msgid "Keep open when done"
+msgstr "Giữ cửa sổ khi xong"
+
+msgid "Off: the window closes by itself a few seconds after everything is done without errors"
+msgstr "Tắt: mọi việc xong mà không có lỗi thì vài giây sau cửa sổ tự đóng"
+
+msgid "Start now"
+msgstr "Chạy luôn"
+
+msgid "This job waits because another one is using the same drive"
+msgstr "Việc này chờ vì có việc khác đang dùng cùng ổ đĩa"
+
+msgid "Open folder"
+msgstr "Mở thư mục"
+
+msgid "Open the job window: speed, time, every file. The job goes on even if you close this app"
+msgstr "Mở cửa sổ việc: tốc độ, thời gian, từng tệp. Đóng ứng dụng thì việc vẫn chạy tiếp"

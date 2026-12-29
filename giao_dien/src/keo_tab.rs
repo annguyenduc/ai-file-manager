@@ -23,6 +23,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
@@ -31,7 +32,7 @@ use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, IsWindowEnabled, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetClientRect, GetCursorPos, GetDesktopWindow, GetPropW, GetSystemMetrics, GetWindowLongPtrW, GetWindowPlacement,
+    AllowSetForegroundWindow, EnumWindows, GetAncestor, GetClientRect, GetCursorPos, GetDesktopWindow, GetPropW, GetSystemMetrics, GetWindowLongPtrW, GetWindowPlacement,
     GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, KillTimer, PostMessageW, RegisterWindowMessageW,
     RemovePropW, SendMessageTimeoutW, SetForegroundWindow, SetPropW, SetTimer, ShowWindow, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, SMTO_ABORTIFHUNG,
     SM_SWAPBUTTON, SW_HIDE, WINDOWPLACEMENT, WM_COPYDATA, WS_EX_TRANSPARENT,
@@ -47,6 +48,10 @@ const CO_THE: f32 = 0.4;
 /// Dấu của `WM_COPYDATA` mình gửi, và dòng đầu của chữ gửi kèm.
 const MA_GUI: usize = 0x514c_5442;
 const DAU: &str = "QLT-TAB 1";
+/// Same for "do you show this folder? then go to it" (folders opened from outside, src/mot_cua_so.rs).
+/// Tương tự cho "có đang mở thư mục này không? có thì tới đó" (thư mục mở từ ngoài, src/mot_cua_so.rs).
+const MA_NHO: usize = 0x514c_544d;
+const DAU_NHO: &str = "QLT-MO 1";
 const TOI_DA_BYTE: usize = 1 << 20;
 /// The gap closes when the source stops reporting for this long.
 /// Khe tự khép khi bên kéo ngừng báo quá ngần này.
@@ -149,6 +154,65 @@ fn co_dau(hwnd: HWND) -> bool {
     // SAFETY: reading a property of any window handle is harmless.
     // SAFETY: đọc thuộc tính của tay nắm cửa sổ bất kỳ là vô hại.
     ten_dau().is_some_and(|ten| !unsafe { GetPropW(hwnd, ten.as_ptr()) }.is_null())
+}
+
+/// Is `h` a window of this app (any process of the same session)?
+/// `h` có phải cửa sổ của ứng dụng này không (tiến trình nào cùng phiên cũng tính)?
+pub fn cung_phien(h: isize) -> bool {
+    co_dau(h as HWND)
+}
+
+unsafe extern "system" fn gom_cua_so(h: HWND, l: LPARAM) -> i32 {
+    let ds = &mut *(l as *mut Vec<(HWND, u32)>);
+    let mut pid = 0;
+    if co_dau(h) && GetWindowThreadProcessId(h, &mut pid) != 0 && pid != std::process::id() {
+        ds.push((h, pid));
+    }
+    1
+}
+
+/// Asks the app's other windows whether one of them shows `thu_muc`; that one goes to its tab,
+/// selects `chon` and comes forward if `dua_len`. `false`: none does.
+/// Hỏi các cửa sổ khác của ứng dụng xem có cửa sổ nào đang mở `thu_muc`; cửa sổ đó tới đúng tab,
+/// chọn `chon` và lên trước nếu `dua_len`. `false`: không có.
+pub fn nho_cua_so_khac(thu_muc: &Path, chon: Option<&str>, dua_len: bool) -> bool {
+    if ten_dau().is_none() {
+        return false;
+    }
+    let mut ds: Vec<(HWND, u32)> = Vec::new();
+    // SAFETY: `ds` outlives the synchronous enumeration.
+    // SAFETY: `ds` sống lâu hơn lần duyệt (chạy ngay tại chỗ).
+    unsafe { EnumWindows(Some(gom_cua_so), &mut ds as *mut Vec<(HWND, u32)> as LPARAM) };
+    let chu = ma_hoa_nho(thu_muc, chon, dua_len);
+    let goi = COPYDATASTRUCT { dwData: MA_NHO, cbData: chu.len() as u32, lpData: chu.as_ptr() as _ };
+    ds.into_iter().any(|(h, pid)| {
+        let mut tra = 0usize;
+        // SAFETY: Windows copies the text during the call; `chu` outlives it.
+        // SAFETY: Windows chép chữ trong lúc gọi; `chu` sống lâu hơn lời gọi.
+        unsafe {
+            if dua_len {
+                AllowSetForegroundWindow(pid);
+            }
+            SendMessageTimeoutW(h, WM_COPYDATA, 0, &goi as *const COPYDATASTRUCT as LPARAM, SMTO_ABORTIFHUNG, 1000, &mut tra) != 0 && tra == 1
+        }
+    })
+}
+
+/// The text of that question: bring forward, entry to select, folder.
+/// Chữ của câu hỏi đó: có đưa lên trước, mục cần chọn, thư mục.
+fn ma_hoa_nho(thu_muc: &Path, chon: Option<&str>, dua_len: bool) -> String {
+    format!("{DAU_NHO}\n{}\n{}\n{}", u8::from(dua_len), chon.unwrap_or_default(), thu_muc.to_string_lossy())
+}
+
+fn giai_ma_nho(chu: &str) -> Option<(bool, Option<String>, PathBuf)> {
+    let mut p = chu.splitn(4, '\n');
+    if p.next()? != DAU_NHO {
+        return None;
+    }
+    let dua_len = p.next()? == "1";
+    let chon = Some(p.next()?.to_string()).filter(|c| !c.is_empty());
+    let thu_muc = p.next().filter(|d| !d.is_empty())?;
+    Some((dua_len, chon, PathBuf::from(thu_muc)))
 }
 
 fn vi_tri_chuot() -> (i32, i32) {
@@ -358,6 +422,12 @@ pub unsafe fn thong_diep(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
     match msg {
         WM_COPYDATA => {
             let goi = (lparam as *const COPYDATASTRUCT).as_ref()?;
+            if goi.dwData == MA_NHO && !goi.lpData.is_null() && goi.cbData as usize <= TOI_DA_BYTE {
+                let byte = std::slice::from_raw_parts(goi.lpData as *const u8, goi.cbData as usize);
+                let Some((dua_len, chon, thu_muc)) = std::str::from_utf8(byte).ok().and_then(giai_ma_nho) else { return Some(0) };
+                let co = bo_hien_tai().is_some_and(|b| b.trang_thai.try_borrow().is_ok_and(|t| t.tim_tab_dang_mo(&thu_muc).is_some()));
+                return Some((co && cua_so_khung::dat_sau(move |_| mot_cua_so::nhan_tu_cua_so_khac(&thu_muc, chon, dua_len))) as isize);
+            }
             if goi.dwData != MA_GUI {
                 return None;
             }
@@ -674,7 +744,7 @@ fn bao_khong_nhap(bo: &BoDieuKhien) {
 /// Cửa sổ này (một tab) được thả lên dải tab của cửa sổ khác: trao tab rồi đóng.
 fn nhap_ca_cua_so(ui: &CuaSo, hwnd: HWND, dich: HWND, diem: (i32, i32)) {
     let Some(bo) = bo_hien_tai() else { return bao_re(None, diem) };
-    if crate::quy_tac_gd::dang_chay() || crate::agent_gd::ban() {
+    if crate::quy_tac_gd::dang_chay() || crate::quy_tac_gd::so_viec_ngoai() > 0 || crate::agent_gd::ban() {
         bao_re(None, diem);
         return bo.bao(loi::ngon_ngu::tr(
             "This window is still working. Wait for it to finish, then drag it again.",
@@ -792,7 +862,15 @@ pub fn thu_the(tep: &str) {
 #[cfg(test)]
 mod kiem_thu {
     use super::*;
-    use std::path::PathBuf;
+
+    #[test]
+    fn hoi_cua_so_khac_di_ve() {
+        let d = PathBuf::from(r"X:\Dự án\Bản vẽ");
+        assert_eq!(giai_ma_nho(&ma_hoa_nho(&d, Some("mặt bằng.dwg"), true)), Some((true, Some("mặt bằng.dwg".into()), d.clone())));
+        assert_eq!(giai_ma_nho(&ma_hoa_nho(&d, None, false)), Some((false, None, d)));
+        assert_eq!(giai_ma_nho("QLT-MO 1\n1\n\n"), None);
+        assert_eq!(giai_ma_nho("khac\n1\n\nX:\\a"), None);
+    }
 
     #[test]
     fn goi_diem_giu_so_am() {

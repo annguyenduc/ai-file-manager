@@ -837,7 +837,7 @@ fn sang_gd(k: &Khoi) -> KhoiGD {
         // agy's own write tool refused on a brain file.
         // Công cụ ghi của agy bị từ chối ở một tệp của bộ não.
         nao: k.kieu == KieuKhoi::TuChoi
-            && k.ten_goc == "write_file"
+            && agent_lon::noi_chay::muc_can(&k.ten_goc) == MucQuyen::SuaTep
             && k.tom_tat.split(['\\', '/']).any(|p| agent_lon::du_an::TEN_NAO.iter().any(|t| t.eq_ignore_ascii_case(p))),
     }
 }

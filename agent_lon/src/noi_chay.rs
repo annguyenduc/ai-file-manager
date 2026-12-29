@@ -74,7 +74,7 @@ pub enum MucQuyen {
     /// Chỉ đọc, tìm (mặc định).
     #[default]
     ChiDoc,
-    /// Cho sửa tệp trong thư mục làm việc, không chạy lệnh.
+    /// Cho sửa tệp; lệnh thì CLI tự xét (chế độ `auto`): việc an toàn chạy luôn, việc rủi ro hỏi hoặc chặn.
     SuaTep,
     /// Mọi công cụ, kể cả chạy lệnh. Bật mỗi lần phải xác nhận.
     ToanQuyen,
@@ -137,7 +137,7 @@ impl MucQuyen {
                 "Ghi chú của trình quản lý tệp: phiên ở mức Chỉ đọc. Không chạy lệnh shell, không ghi tệp (sẽ bị từ chối); đọc tệp bằng công cụ đọc tệp. Cần hơn thì người dùng gõ /quyen sua-tep hoặc /quyen toan-quyen."
             }
             (MucQuyen::SuaTep, NoiChay::Antigravity) => {
-                "Ghi chú của trình quản lý tệp: phiên ở mức Cho sửa tệp. Được đọc và ghi tệp trong thư mục làm việc; không chạy lệnh shell (sẽ bị từ chối). Cần chạy lệnh thì người dùng gõ /quyen toan-quyen."
+                "Ghi chú của trình quản lý tệp: phiên ở mức Cho sửa tệp. Được đọc, ghi tệp và chạy lệnh trong thư mục làm việc (xoá, đổi tên, chuyển tệp, sửa shortcut .lnk…). Lệnh chạy trong vùng cách ly: đụng tới chỗ ngoài thư mục làm việc hay registry thì bị chặn (\"Access is denied\"). Sửa nội dung tệp ở ngoài thì dùng công cụ sửa tệp. Bị chặn thì dừng, nói rõ việc nào cần, để người dùng gõ /quyen toan-quyen."
             }
             (MucQuyen::ToanQuyen, NoiChay::Antigravity) => "Ghi chú của trình quản lý tệp: phiên ở mức Toàn quyền. Vẫn hỏi lại bằng lời trước việc khó đảo ngược.",
         }
@@ -369,7 +369,7 @@ impl CauHinh {
             // không giao diện thì xin phép = bị từ chối. Thêm deny cho chắc, và đè agentMode /
             // toolPermission của settings.json người dùng (có thể là always-proceed).
             (NoiChay::Antigravity, MucQuyen::ChiDoc) => v(&["--sandbox", "--settings", SETTINGS_AGY_CHI_DOC]),
-            (NoiChay::Antigravity, MucQuyen::SuaTep) => v(&["--mode", "accept-edits", "--sandbox", "--settings", SETTINGS_AGY_SUA_TEP]),
+            (NoiChay::Antigravity, MucQuyen::SuaTep) => v(&["--mode", "auto", "--sandbox", "--settings", SETTINGS_AGY_SUA_TEP]),
             (NoiChay::Antigravity, MucQuyen::ToanQuyen) => v(&["--dangerously-skip-permissions"]),
         }
     }
@@ -383,6 +383,13 @@ impl CauHinh {
     /// Code hỏi trước mọi lần ghi vào bộ não, kể cả với `--dangerously-skip-permissions` và qua lệnh
     /// shell có tên thư mục đó; agy từ chối `write_file` ở đó (luật phải là đường dẫn thư mục trần, dấu "/"),
     /// nhưng không luật nào lọc được lệnh shell của nó theo thư mục.
+    ///
+    /// 2026-12-27, agy 1.6.4: a `command(regex:…)` deny rule does match on the command's text, multi-line
+    /// too, so at the Edit files level commands naming the brain folder are refused (reading it still
+    /// works with the file tools). It filters by text, not by what the command really touches.
+    /// 2026-12-27, agy 1.6.4: luật cấm `command(regex:…)` xét được chữ của lệnh, cả lệnh nhiều dòng, nên
+    /// ở mức Cho sửa tệp lệnh có tên thư mục bộ não bị từ chối (đọc thì vẫn được bằng công cụ đọc tệp).
+    /// Luật này xét theo chữ, không theo thứ lệnh thật sự đụng tới.
     pub fn cai_dat_phien(&self) -> Option<String> {
         use serde_json::json;
         let xuoi = |p: &Path| p.to_string_lossy().replace('\\', "/");
@@ -412,6 +419,11 @@ impl CauHinh {
                 };
                 if let (Some(n), false, Some(cam)) = (&self.nao, self.cho_ghi_nao, v["permissions"]["deny"].as_array_mut()) {
                     cam.push(json!(format!("write_file({})", xuoi(n))));
+                    if self.quyen == MucQuyen::SuaTep {
+                        let ten = n.file_name().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
+                        let ten: String = ten.chars().flat_map(|c| (!c.is_alphanumeric() && c != '_').then_some('\\').into_iter().chain([c])).collect();
+                        cam.push(json!(format!("command(regex:(?is).*{ten}.*)")));
+                    }
                 }
                 let trong = self.quyen == MucQuyen::ToanQuyen && v["permissions"]["deny"].as_array().is_none_or(Vec::is_empty);
                 (!trong).then(|| v.to_string())
@@ -550,8 +562,11 @@ impl CauHinh {
 
 /// Cài đặt riêng cho phiên agy mức Chỉ đọc (không lưu xuống đĩa).
 pub const SETTINGS_AGY_CHI_DOC: &str = r#"{"agentMode":"","toolPermission":"request-review","permissions":{"deny":["command(*)","write_file(*)"]}}"#;
-/// Mức Cho sửa tệp: ghi tệp tự được (accept-edits), lệnh vẫn cấm.
-pub const SETTINGS_AGY_SUA_TEP: &str = r#"{"agentMode":"accept-edits","toolPermission":"request-review","permissions":{"deny":["command(*)"]}}"#;
+/// Mức Cho sửa tệp = chế độ `auto` của agy, như Claude Code (người dùng chốt 2026-12-27): xoá, đổi tên, sửa
+/// .lnk đều phải chạy lệnh, nên cấm hết lệnh thì mức này không sửa được những việc đó. Lệnh chạy trong
+/// vùng cách ly, không ghi được ngoài thư mục làm việc. `auto` hỏi (tức là bị từ chối khi không có giao diện)
+/// trước khi ghi tệp ngoài thư mục làm việc, nên cho sẵn `write_file(*)` để giữ như trước.
+pub const SETTINGS_AGY_SUA_TEP: &str = r#"{"agentMode":"auto","toolPermission":"request-review","permissions":{"allow":["read_file(*)","write_file(*)"],"deny":[]}}"#;
 
 /// Công cụ có thể làm đổi tệp trên đĩa (để làm mới danh sách sau lượt).
 pub fn co_the_doi_tep(ten_cong_cu: &str) -> bool {
@@ -560,7 +575,7 @@ pub fn co_the_doi_tep(ten_cong_cu: &str) -> bool {
         // Claude Code
         "Bash" | "Edit" | "MultiEdit" | "Write" | "NotebookEdit"
         // Antigravity
-        | "run_command" | "write_to_file" | "replace_file_content" | "multi_replace_file_content" | "sed_file" | "notebook_edit" | "send_command_input"
+        | "run_command" | "write_file" | "edit_file" | "write_to_file" | "replace_file_content" | "multi_replace_file_content" | "sed_file" | "notebook_edit" | "send_command_input"
     )
 }
 
@@ -568,7 +583,7 @@ pub fn co_the_doi_tep(ten_cong_cu: &str) -> bool {
 pub fn muc_can(ten_cong_cu: &str) -> MucQuyen {
     match ten_cong_cu {
         "Read" | "Glob" | "Grep" | "LS" | "read_file" | "view_file" | "list_dir" | "grep_search" | "find_by_name" => MucQuyen::ChiDoc,
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" | "write_to_file" | "replace_file_content" | "multi_replace_file_content" | "sed_file" | "notebook_edit" => {
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" | "write_file" | "edit_file" | "write_to_file" | "replace_file_content" | "multi_replace_file_content" | "sed_file" | "notebook_edit" => {
             MucQuyen::SuaTep
         }
         _ => MucQuyen::ToanQuyen,
@@ -788,7 +803,8 @@ mod kiem_thu {
         assert_eq!(v(&sau(&a, "--settings").unwrap()), v(SETTINGS_AGY_CHI_DOC));
         assert!(co(&a, "--sandbox") && !co(&a, "--append-system-prompt"));
         let a = cau_hinh(NoiChay::Antigravity, MucQuyen::SuaTep).doi_so();
-        assert_eq!(sau(&a, "--mode").as_deref(), Some("accept-edits"));
+        assert_eq!(sau(&a, "--mode").as_deref(), Some("auto"));
+        assert!(co(&a, "--sandbox"));
         assert_eq!(v(&sau(&a, "--settings").unwrap()), v(SETTINGS_AGY_SUA_TEP));
         let mut ch = cau_hinh(NoiChay::Antigravity, MucQuyen::ToanQuyen);
         ch.tiep_tuc = Some("c0nv".into());
@@ -810,12 +826,15 @@ mod kiem_thu {
         ch.cho_ghi_nao = true;
         assert!(!co(&ch.doi_so(), "--settings"));
         ch.quyen = MucQuyen::SuaTep;
-        assert_eq!(st(&ch)["permissions"]["deny"], serde_json::json!(["command(*)"]));
+        assert_eq!(st(&ch)["permissions"]["deny"], serde_json::json!([]));
+        ch.cho_ghi_nao = false;
+        assert_eq!(st(&ch)["permissions"]["deny"], serde_json::json!(["write_file(D:/A b/.agents)", r"command(regex:(?is).*\.agents.*)"]));
+        assert_eq!(st(&ch)["permissions"]["allow"], serde_json::json!(["read_file(*)", "write_file(*)"]));
         // Cài đặt là JSON hợp lệ, đúng luật cấm.
         for s in [SETTINGS_AGY_CHI_DOC, SETTINGS_AGY_SUA_TEP] {
             let v: serde_json::Value = serde_json::from_str(s).unwrap();
             assert_eq!(v["toolPermission"], "request-review");
-            assert!(v["permissions"]["deny"].as_array().unwrap().iter().any(|x| x == "command(*)"));
+            assert_eq!(v["permissions"]["deny"].as_array().unwrap().iter().any(|x| x == "command(*)"), s == SETTINGS_AGY_CHI_DOC);
         }
     }
 
@@ -827,7 +846,10 @@ mod kiem_thu {
         assert_eq!(MucQuyen::tu_khoa("bay"), None);
         assert_eq!(MucQuyen::tu_so(MucQuyen::SuaTep.so()), MucQuyen::SuaTep);
         assert_eq!(muc_can("Bash"), MucQuyen::ToanQuyen);
-        assert_eq!(muc_can("write_to_file"), MucQuyen::SuaTep);
+        for ten in ["write_to_file", "write_file", "edit_file"] {
+            assert_eq!(muc_can(ten), MucQuyen::SuaTep);
+            assert!(co_the_doi_tep(ten));
+        }
         assert_eq!(muc_can("Read"), MucQuyen::ChiDoc);
         assert!(co_the_doi_tep("Edit") && co_the_doi_tep("run_command") && !co_the_doi_tep("Read"));
         assert_eq!(NoiChay::ClaudeCode.mo_hinh_muc(0), None);

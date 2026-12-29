@@ -219,7 +219,7 @@ pub fn mo(bo: &BoDieuKhien, yc: &YeuCau) {
 fn de_tai(bo: &BoDieuKhien, yc: &YeuCau) -> Option<DeTai> {
     let hwnd = bo.ui().and_then(|ui| che_do::hwnd(&ui)).unwrap_or(0);
     let (cac, nen, doi_ten) = match &yc.kieu {
-        KieuMenu::Muc(m) if m.cac.is_empty() || m.cac.iter().any(|(d, _)| crate::thung_rac::la_muc_rac(d) || d.to_string_lossy().starts_with("tim:")) => return None,
+        KieuMenu::Muc(m) if m.cac.is_empty() || m.cac.iter().any(|(d, _)| crate::thung_rac::la_muc_rac(d) || crate::thiet_bi::la(d) || d.to_string_lossy().starts_with("tim:")) => return None,
         KieuMenu::Muc(m) => (m.duong(), None, m.noi != NoiBam::DieuHuong),
         KieuMenu::Nen { thu_muc: Some(d), .. } => (Vec::new(), Some(d.clone()), false),
         _ => return None,
@@ -442,6 +442,30 @@ fn dung_muc(bo: &BoDieuKhien, m: &MucMenu, dang: &DangMo) -> (Vec<MucMenuGD>, Ve
         ];
         return (Vec::new(), than);
     }
+    // On a phone: the app's own commands only (Windows' menu there offers little more).
+    // Trên điện thoại: chỉ lệnh của ứng dụng (bảng chọn của Windows ở đó cũng không có gì hơn).
+    if m.cac.iter().any(|(d, _)| crate::thiet_bi::la(d)) {
+        let sua_duoc = m.noi == NoiBam::DanhSach && m.la_vung_chon && m.cac.iter().all(|(d, _)| loi::vi_tri_ao::manh_thiet_bi(d).is_some_and(|x| x.len() > 2));
+        let mut dau = Vec::new();
+        if sua_duoc {
+            dau.push(muc(tr("Cut", "Cắt"), kh::CAT, "Ctrl+X", "tep:cat"));
+            dau.push(muc(tr("Copy", "Chép"), kh::CHEP, "Ctrl+C", "tep:chep"));
+            if m.cac.len() == 1 {
+                dau.push(muc(tr("Rename", "Đổi tên"), kh::DOI_TEN, "F2", "tep:doi_ten"));
+            }
+        }
+        dau.push(muc(tr("Copy path", "Sao chép đường dẫn"), kh::LIEN_KET, "Ctrl+Shift+C", format!("app:{}", LenhApp::SaoChepDuongDan as u32)));
+        if sua_duoc {
+            dau.push(muc(tr("Delete", "Xoá"), kh::XOA, "Del", "tep:xoa"));
+        }
+        let mut than = vec![muc(tr("Open", "Mở"), kh::MO, "Enter", "dt:open")];
+        for l in menu_phai::cac_lenh_app(&dang.yc.kieu) {
+            if l != LenhApp::SaoChepDuongDan && !l.la_thu_tu() {
+                than.push(muc(&menu_phai::bo_dau_tat(l.nhan()), l.ky_hieu(), "", format!("app:{}", l as u32)));
+            }
+        }
+        return (dau, than);
+    }
     let ao = m.cac.iter().any(|(d, _)| menu_phai::la_ao(d));
     let mot = m.cac.len() == 1;
     let thu_muc = m.tat_ca_thu_muc();
@@ -568,6 +592,11 @@ fn dung_nen(bo: &BoDieuKhien, so_ngan: usize, thu_muc: Option<&Path>, dang: &Dan
         them_nhom(&mut than, cua(|n| n != Nhom::Windows));
         them_nhom(&mut than, cua(|n| n == Nhom::Windows));
         them_nhom(&mut than, vec![muc(tr("Properties", "Thuộc tính"), kh::THONG_TIN, "Alt+Enter", "verb:properties")]);
+    }
+    if bo.trang_thai.borrow().tab_hien().ngan.get(so_ngan.min(1)).is_some_and(|n| crate::thiet_bi::chua_duoc(n.duong_dan())) {
+        than.push(vach());
+        than.push(muc(tr("Paste", "Dán"), kh::DAN, "Ctrl+V", "tep:dan"));
+        than.push(muc(tr("New folder", "Thư mục mới"), kh::MOI, "", "moi:0"));
     }
     if thung_rac {
         than.push(vach());
@@ -708,6 +737,11 @@ fn chay(bo: &BoDieuKhien, lenh: &str) {
         "w" => chay_shell(bo, &dang, so(gia_tri).max(0) as u32),
         "dt" => {
             let dt = menu_phai::dinh_tuyen_theo(gia_tri, kieu);
+            if let KieuMenu::Muc(m) = kieu {
+                if dt == DinhTuyen::Shell && m.cac.iter().any(|(d, _)| crate::thiet_bi::la(d)) {
+                    return m.cac.iter().filter(|(_, tm)| !tm).take(10).for_each(|(d, _)| crate::thiet_bi::mo_tep(bo, d.clone()));
+                }
+            }
             if dt == DinhTuyen::Shell {
                 if gia_tri == "open" {
                     goi_windows(bo, kieu, None);

@@ -1,8 +1,9 @@
 // Left pane (default 220 wide, resizable, collapsible to icons), two modes.
-// Quick access (the default): shortcuts that open a place in one click, nothing expands: Home,
-// OneDrive, This PC (and Libraries, Network when shown); "Pinned" (folders pinned to Quick access);
-// "Personal folders" (Desktop, Downloads, Documents, Pictures, Music, Videos, and the Recycle Bin).
-// The rows of a cluster are reordered by dragging or with "Move up" / "Move down" of the
+// Quick access (the default): shortcuts that open a place in one click, no folder expands: Home,
+// Desktop, This PC (and Libraries, Network when shown); then clusters that open and close: "Pinned"
+// (folders pinned to Quick access, when there are any), "Personal" (Downloads, Documents, Pictures,
+// Music, Videos, and the Recycle Bin), "Cloud" (OneDrive, and the pinned drives and folders of a
+// cloud service such as Google Drive). The rows of a cluster are reordered by dragging or with "Move up" / "Move down" of the
 // right-click menu. Below them two sections that open and close: "Performance" (processor, memory,
 // disks, network, graphics cards at a glance) and "System tools" (what right-clicking the Start
 // button or the desktop offers).
@@ -11,9 +12,10 @@
 // Collapsed to icons the pane has no room for the tree or the sections: in either mode it shows
 // the places as icons, drives included, reordered by dragging.
 // Ngăn trái (mặc định rộng 220, kéo được, thu về biểu tượng được), hai chế độ.
-// Truy cập nhanh (mặc định): các lối tắt bấm một lần là tới, không mở xổ gì: Trang chủ, OneDrive,
-// Máy này (và Thư viện, Mạng khi bật); "Đã ghim" (thư mục ghim ở Truy cập nhanh); "Thư mục cá nhân"
-// (Màn hình nền, Tải về, Tài liệu, Ảnh, Nhạc, Video, và Thùng rác). Hàng trong một cụm đổi thứ tự
+// Truy cập nhanh (mặc định): các lối tắt bấm một lần là tới, không mở xổ thư mục: Trang chủ, Màn
+// hình nền, Máy này (và Thư viện, Mạng khi bật); rồi các cụm mở ra đóng lại được: "Đã ghim" (thư mục
+// ghim ở Truy cập nhanh, khi có), "Cá nhân" (Tải về, Tài liệu, Ảnh, Nhạc, Video, và Thùng rác), "Đám
+// mây" (OneDrive, và các ổ, thư mục đã ghim của dịch vụ đám mây như Google Drive). Hàng trong một cụm đổi thứ tự
 // bằng cách kéo hoặc "Đưa lên" / "Đưa xuống" ở bảng chọn chuột phải. Bên dưới là hai khối mở ra
 // đóng lại được: "Hiệu năng" (bộ xử lý, bộ nhớ, ổ đĩa, mạng, card đồ hoạ, nhìn là biết) và "Công cụ
 // hệ thống" (những thứ có khi bấm chuột phải vào nút Start hoặc màn hình nền).
@@ -441,8 +443,10 @@ component CayThuMuc inherits Rectangle {
     }
 }
 
-// Heading of a section below the folders (Quick access mode): click opens / closes the section.
-// Tiêu đề của một khối nằm dưới các thư mục (chế độ Truy cập nhanh): bấm để mở / đóng khối.
+// Heading of a cluster of shortcuts, or of a section below them (Quick access mode): click opens /
+// closes it.
+// Tiêu đề của một cụm lối tắt, hoặc của một khối nằm dưới chúng (chế độ Truy cập nhanh): bấm để mở /
+// đóng.
 component TieuDeKhoi inherits Rectangle {
     in property <string> ten;
     in property <bool> mo;
@@ -639,22 +643,6 @@ component KhoiHieuNang inherits VerticalLayout {
     }
 }
 
-// Label over a cluster of shortcuts in Quick access (not clickable, nothing to open).
-// Nhãn trên một cụm lối tắt ở Truy cập nhanh (không bấm được, không có gì để mở).
-component NhanCum inherits HorizontalLayout {
-    in property <string> chu;
-    padding-left: Token.k2;
-    padding-top: Token.k3;
-    padding-bottom: Token.k1;
-    Text {
-        text: root.chu;
-        font-size: Token.co_nhan;
-        font-weight: Token.dam;
-        color: Token.chu_3;
-        overflow: elide;
-    }
-}
-
 export component NganDieuHuong inherits Rectangle {
     // Folder of the active pane, to highlight the matching item.
     // Thư mục của ngăn đang hoạt động, để tô mục trùng.
@@ -700,11 +688,15 @@ export component NganDieuHuong inherits Rectangle {
     property <int> keo_hang: -1;
     property <length> keo_lech;
     property <length> buoc_hang: Token.cao_o + Token.khe;
-    // A row moves only inside its own cluster: pinned folders, or personal folders.
-    // Một hàng chỉ dời trong cụm của nó: thư mục ghim, hoặc thư mục cá nhân.
-    property <bool> keo_ghim: root.keo_hang >= 0 && root.keo_hang <= GD.loi_tat_ghim_cuoi;
-    property <int> keo_dau: root.keo_ghim ? GD.loi_tat_dau : GD.loi_tat_ghim_cuoi >= 0 ? GD.loi_tat_ghim_cuoi + 1 : GD.loi_tat_dau;
-    property <int> keo_cuoi: root.keo_ghim ? GD.loi_tat_ghim_cuoi : GD.loi_tat_cuoi;
+    // A row moves only inside its own cluster: pinned, personal or cloud.
+    // Một hàng chỉ dời trong cụm của nó: đã ghim, cá nhân hoặc đám mây.
+    property <int> keo_dau: root.keo_hang < 0 ? -1 : GD.loi_tat[root.keo_hang].cum_dau;
+    property <int> keo_cuoi: root.keo_hang < 0 ? -1 : GD.loi_tat[root.keo_hang].cum_cuoi;
+    // Whether the cluster of group `nhom` is open (a group without a heading always is).
+    // Cụm của nhóm `nhom` có đang mở không (nhóm không có tiêu đề thì luôn mở).
+    pure function cum_mo(nhom: int) -> bool {
+        return nhom == 1 ? GD.mo_ghim_ngan : nhom == 3 ? GD.mo_ca_nhan_ngan : nhom == 6 ? GD.mo_dam_may_ngan : true;
+    }
     property <int> keo_den: clamp(root.keo_hang + round(root.keo_lech / root.buoc_hang), root.keo_dau, root.keo_cuoi);
     if !root.che_do_cay: Flickable {
         // Wheel only: dragging a row reorders it.
@@ -722,14 +714,32 @@ export component NganDieuHuong inherits Rectangle {
             for loi_tat[i] in GD.loi_tat: VerticalLayout {
                 // Icon strip: a separator between the places, the folders and the drives.
                 // Dải biểu tượng: vạch ngăn giữa các nơi, các thư mục và các ổ đĩa.
-                if root.gon && i > 0 && ((loi_tat.nhom == 1 || loi_tat.nhom == 3) != (GD.loi_tat[i - 1].nhom == 1 || GD.loi_tat[i - 1].nhom == 3) || (loi_tat.nhom == 2) != (GD.loi_tat[i - 1].nhom == 2)): VachNgang { }
-                // Quick access with room for text: a label over each cluster; the drives are left to
-                // the Folder tree.
-                // Truy cập nhanh khi có chỗ cho chữ: nhãn trên mỗi cụm; ổ đĩa để cho Cây thư mục.
-                if !root.gon && (loi_tat.nhom == 1 || loi_tat.nhom == 3) && (i == 0 || GD.loi_tat[i - 1].nhom != loi_tat.nhom): NhanCum {
-                    chu: loi_tat.nhom == 1 ? @tr("Pinned") : @tr("Personal folders");
+                if root.gon && i > 0 && ((loi_tat.cum_dau >= 0) != (GD.loi_tat[i - 1].cum_dau >= 0) || (loi_tat.nhom == 2) != (GD.loi_tat[i - 1].nhom == 2)): VachNgang { }
+                // Quick access with room for text: a heading over each cluster, which opens and closes
+                // it; the drives are left to the Folder tree.
+                // Truy cập nhanh khi có chỗ cho chữ: tiêu đề trên mỗi cụm, bấm để mở và đóng cụm; ổ
+                // đĩa để cho Cây thư mục.
+                if !root.gon && i == loi_tat.cum_dau: VerticalLayout {
+                    spacing: Token.khe;
+                    padding-bottom: Token.khe;
+                    VachNgang { }
+
+                    TieuDeKhoi {
+                        ten: loi_tat.nhom == 1 ? @tr("Pinned") : loi_tat.nhom == 3 ? @tr("Personal") : @tr("Cloud");
+                        mo: root.cum_mo(loi_tat.nhom);
+                        bam => {
+                            if (loi_tat.nhom == 1) {
+                                GD.mo_ghim_ngan = !GD.mo_ghim_ngan;
+                            } else if (loi_tat.nhom == 3) {
+                                GD.mo_ca_nhan_ngan = !GD.mo_ca_nhan_ngan;
+                            } else {
+                                GD.mo_dam_may_ngan = !GD.mo_dam_may_ngan;
+                            }
+                            GD.luu_bo_cuc();
+                        }
+                    }
                 }
-                if root.gon || loi_tat.nhom != 2: Rectangle {
+                if root.gon || (loi_tat.nhom != 2 && root.cum_mo(loi_tat.nhom)): Rectangle {
                     height: root.buoc_hang;
                     MucDieuHuong {
                         // The dragged row follows the mouse, the rows it passes make room.
@@ -739,7 +749,7 @@ export component NganDieuHuong inherits Rectangle {
                         gon: root.gon;
                         muc: loi_tat;
                         dang_o: loi_tat.duong_dan == root.dang_o;
-                        keo_duoc: i >= GD.loi_tat_dau && i <= GD.loi_tat_cuoi;
+                        keo_duoc: loi_tat.cum_dau >= 0;
                         bam => {
                             GD.mo_loi_tat(loi_tat.duong_dan);
                         }

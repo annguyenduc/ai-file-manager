@@ -8,7 +8,7 @@
 
 Get the files from the [Releases page](https://github.com/gabeohp91/ai-file-manager/releases/latest). Choose one. (In Windows — Start menu, Installed apps, file properties — the app is listed under its Vietnamese name **Quản lý tệp**; the program files keep the short name `quanlytep`.)
 
-### a) Installer `AIFileManager-1.2.2-setup.exe` (recommended)
+### a) Installer `AIFileManager-1.6.0-setup.exe` (recommended)
 
 Double-click it. Windows asks for administrator permission (UAC) once. The wizard pages:
 
@@ -34,7 +34,7 @@ The installer puts in place `quanlytep.exe` (the app), `quanlytep_chimuc.exe` (f
 **Silent install** (from an administrator command prompt):
 
 ```
-AIFileManager-1.2.2-setup.exe /S
+AIFileManager-1.6.0-setup.exe /S
 ```
 
 Extra flags (flag names are Vietnamese):
@@ -57,7 +57,7 @@ Component flags left out mean: defaults for a new install, unchanged for repair 
 
 > **SmartScreen warning**: the files are not code-signed, so Windows may show "Windows protected your PC". Click *More info* → *Run anyway*. Browsers may also say the file "is not commonly downloaded". Only run files downloaded from this repository's Releases page.
 
-### b) Portable zip `AIFileManager-1.2.2-win64.zip`
+### b) Portable zip `AIFileManager-1.6.0-win64.zip`
 
 Extract it into its own folder (for example `D:\QuanLyTep`) and double-click `quanlytep.exe`. Nothing is written to the registry. The zip copy has no fast index and cannot take over opening folders.
 
@@ -67,7 +67,7 @@ Extract it into its own folder (for example `D:\QuanLyTep`) and double-click `qu
 - Open a folder: `quanlytep.exe --thu-muc "D:\Projects"`
 - Split view: `quanlytep.exe --thu-muc "D:\A" --chia-doi --thu-muc-phai "D:\B"`
 - All options: `quanlytep.exe --help`
-- Running `quanlytep.exe "D:\Projects"` while a window is open opens that folder as a new tab in the open window (like a browser). To get a separate window every time: Settings › General › Open new folders in › New window.
+- Running `quanlytep.exe "D:\Projects"` while a window is open goes to the tab that already shows that folder, or opens it as a new tab (like a browser). To get a separate window every time: Settings › General › Open new folders in › New window.
 
 ## Uninstall
 

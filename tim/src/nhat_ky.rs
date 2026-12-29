@@ -23,6 +23,9 @@ use crate::win::*;
 /// đổi liên kết cứng, đổi điểm reparse.
 pub const LY_DO_TEN: u32 = 0x0000_0100 | 0x0000_0200 | 0x0000_1000 | 0x0000_2000 | 0x0001_0000 | 0x0010_0000;
 
+/// Các lý do làm đổi nội dung tệp tại chỗ: ghi đè, mở rộng, cắt ngắn.
+pub const LY_DO_NOI_DUNG: u32 = 0x0000_0001 | 0x0000_0002 | 0x0000_0004;
+
 pub struct NhatKy {
     pub tay: Tay,
     pub ma: u64,
@@ -95,6 +98,8 @@ pub struct DocNhatKy {
     /// IDs of parent folders whose name set changed.
     /// Mã các thư mục cha có tập tên bị đổi.
     pub cha_doi: HashSet<u64>,
+    /// Mã các thư mục cha có tệp thay đổi tên hoặc nội dung (dùng cho đồng bộ FTS5).
+    pub cha_noi_dung: HashSet<u64>,
     pub so_ban_ghi: u64,
     /// Position to continue reading from next time.
     /// Vị trí đọc tiếp lần sau.
@@ -124,6 +129,9 @@ pub fn doc(nk: &NhatKy, tu: i64, dem: &mut [u8]) -> Result<DocNhatKy, u32> {
                 kq.so_ban_ghi += 1;
                 if ly_do & LY_DO_TEN != 0 {
                     kq.cha_doi.insert(cha);
+                    kq.cha_noi_dung.insert(cha);
+                } else if ly_do & LY_DO_NOI_DUNG != 0 {
+                    kq.cha_noi_dung.insert(cha);
                 }
             }
             b = &b[dai..];

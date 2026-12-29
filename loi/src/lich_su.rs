@@ -20,6 +20,12 @@ impl LichSu {
         &self.cac_muc[self.vi_tri]
     }
 
+    /// Position of the current directory in the sequence.
+    /// Vị trí của thư mục hiện tại trong dãy.
+    pub fn vi_tri(&self) -> usize {
+        self.vi_tri
+    }
+
     pub fn co_the_lui(&self) -> bool {
         self.vi_tri > 0
     }

@@ -136,6 +136,48 @@ pub enum NguonBieuTuong<'a> {
     Duong(&'a std::path::Path),
 }
 
+/// Index, in the system image list, of the icon Windows gives a known folder (Downloads, Documents…).
+/// Asked when Windows answers with the plain folder icon: a known folder moved to another drive has
+/// no icon of its own there once it lost its "customized" attribute (desktop.ini is then ignored).
+/// Chỉ số, trong danh sách hình của hệ thống, của biểu tượng Windows dành cho một thư mục quen (Tải
+/// về, Tài liệu…). Hỏi khi Windows trả về biểu tượng thư mục thường: thư mục quen dời sang ổ khác
+/// không còn biểu tượng riêng khi nó mất thuộc tính "tuỳ biến" (desktop.ini lúc ấy bị bỏ qua).
+fn hinh_thu_muc_quen(duong: &std::path::Path) -> Option<i32> {
+    use loi::he_thong::{khoa_loi_tat, thu_muc_quen_thuoc, BieuTuongLoiTat as B};
+    let khoa = khoa_loi_tat(duong);
+    // The icon numbers of FolderDescriptions in the registry.
+    // Số biểu tượng ở FolderDescriptions trong registry.
+    let so = match thu_muc_quen_thuoc().into_iter().find(|l| khoa_loi_tat(&l.duong_dan) == khoa)?.bieu_tuong {
+        B::ManHinhNen => -183,
+        B::TaiVe => -184,
+        B::TaiLieu => -112,
+        B::Anh => -113,
+        B::Nhac => -108,
+        B::Video => -189,
+        _ => return None,
+    };
+    let goc = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let tep = windows::core::HSTRING::from(format!(r"{goc}\System32\imageres.dll"));
+    // SAFETY: the path is a NUL-terminated string that outlives the call.
+    // SAFETY: đường dẫn là chuỗi kết thúc bằng 0, sống lâu hơn lời gọi.
+    let i = unsafe { windows::Win32::UI::Shell::Shell_GetCachedImageIndexW(&tep, so, 0) };
+    (i >= 0).then_some(i)
+}
+
+/// Index of the plain folder icon in the system image list.
+/// Chỉ số của biểu tượng thư mục thường trong danh sách hình của hệ thống.
+fn hinh_thu_muc_thuong() -> Option<i32> {
+    use windows_sys::Win32::UI::Shell::SHGFI_SYSICONINDEX;
+    let ten: Vec<u16> = "a\0".encode_utf16().collect();
+    // SAFETY: SHFILEINFOW is all numbers and arrays so zeroing is valid; the string is NUL-terminated.
+    // SAFETY: SHFILEINFOW toàn số và mảng nên để 0 là hợp lệ; chuỗi kết thúc bằng 0.
+    unsafe {
+        let mut tt: SHFILEINFOW = std::mem::zeroed();
+        let ok = SHGetFileInfoW(ten.as_ptr(), FILE_ATTRIBUTE_DIRECTORY, &mut tt, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES);
+        (ok != 0).then_some(tt.iIcon & 0x00FF_FFFF)
+    }
+}
+
 /// System image list icon (the same images File Explorer draws), with overlays for real items.
 /// `lon` = false: small list icon (SHIL_SMALL, already scaled to the system DPI);
 /// `lon` = true: taken from the 256 list (SHIL_JUMBO) and shrunk to `px_lon` pixels, or from
@@ -148,6 +190,10 @@ pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<Die
     use windows::Win32::UI::Controls::IImageList;
     use windows::Win32::UI::Shell::{SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_SMALL};
     use windows_sys::Win32::UI::Shell::{SHGFI_OVERLAYINDEX, SHGFI_SYSICONINDEX};
+    let duong_that = match &nguon {
+        NguonBieuTuong::Duong(d) => Some(*d),
+        _ => None,
+    };
     let (ten_rong, thuoc_tinh, co): (Vec<u16>, u32, u32) = match nguon {
         NguonBieuTuong::Duoi { duoi, la_thu_muc } => {
             let ten_gia = if la_thu_muc || duoi.is_empty() { "a".to_string() } else { format!("a.{duoi}") };
@@ -184,6 +230,17 @@ pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<Die
         let co_thong_tin = std::mem::size_of::<SHFILEINFOW>() as u32;
         let ok = if la_ao {
             use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree};
+            // A phone's path is the app's own: its id list was kept when it was listed.
+            // Đường dẫn của điện thoại là của riêng ứng dụng: danh sách định danh đã giữ lúc liệt kê.
+            if let Some(d) = duong_that.filter(|d| crate::thiet_bi::la(d)) {
+                let id = crate::thiet_bi::pidl(d)?;
+                let ok = SHGetFileInfoW(id.as_ptr() as *const u16, 0, &mut thong_tin, co_thong_tin, co | windows_sys::Win32::UI::Shell::SHGFI_PIDL);
+                if !thong_tin.hIcon.is_null() {
+                    DestroyIcon(thong_tin.hIcon);
+                    thong_tin.hIcon = std::ptr::null_mut();
+                }
+                ok
+            } else {
             let id = ILCreateFromPathW(windows::core::PCWSTR(ten_rong.as_ptr()));
             if id.is_null() {
                 return None;
@@ -191,6 +248,7 @@ pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<Die
             let ok = SHGetFileInfoW(id as *const u16, 0, &mut thong_tin, co_thong_tin, co | windows_sys::Win32::UI::Shell::SHGFI_PIDL);
             ILFree(Some(id));
             ok
+            }
         } else {
             SHGetFileInfoW(ten_rong.as_ptr(), thuoc_tinh, &mut thong_tin, co_thong_tin, co)
         };
@@ -204,7 +262,10 @@ pub fn lay_he_thong(nguon: NguonBieuTuong, lon: bool, px_lon: u32) -> Option<Die
     };
     // Low 24 bits: image index; high 8 bits: overlay index (SHGFI_OVERLAYINDEX), drawn with INDEXTOOVERLAYMASK.
     // 24 bit thấp: chỉ số hình; 8 bit cao: chỉ số lớp phủ (SHGFI_OVERLAYINDEX), vẽ bằng INDEXTOOVERLAYMASK.
-    let hinh = chi_so & 0x00FF_FFFF;
+    let mut hinh = chi_so & 0x00FF_FFFF;
+    if let Some(d) = duong_that.filter(|_| Some(hinh) == hinh_thu_muc_thuong()) {
+        hinh = hinh_thu_muc_quen(d).unwrap_or(hinh);
+    }
     let phu = ((chi_so as u32) >> 24) & 0xFF;
     const ILD_TRANSPARENT: u32 = 0x1;
     let ve = |danh_sach: u32| -> Option<DiemAnh> {

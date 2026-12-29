@@ -52,7 +52,7 @@
 
 use crate::dieu_khien::{bo_hien_tai, BoDieuKhien};
 use crate::quy_tac_gd::ten;
-use crate::{che_do, tim_ca_may, CuaSo, GD};
+use crate::{che_do, thiet_bi, tim_ca_may, CuaSo, GD};
 use quy_tac::kiem_tra::{khoa, nam_trong};
 use quy_tac::{thao_tac, Buoc, HanhDong, KeHoach, LoaiViec};
 use slint::{ComponentHandle, SharedString};
@@ -135,6 +135,17 @@ pub fn da_o_dich(cac_muc: &[PathBuf], dich: &Path) -> bool {
 /// Kiểu thả cuối cùng cho các mục vào thư mục `dich` (đã loại thả vào chính nó, chuyển tại chỗ).
 pub fn xet_tha(cac_muc: &[PathBuf], dich: &Path, ctrl: bool, shift: bool, alt: bool, cho_phep: u32) -> KieuTha {
     let Some(dau) = cac_muc.first() else { return KieuTha::KhongDuoc };
+    // To or from a phone: copy, or move with Shift; no shortcut to something without a path.
+    // Vào hoặc ra từ điện thoại: chép, giữ Shift thì chuyển; không có lối tắt tới thứ không có đường dẫn.
+    if thiet_bi::co_thiet_bi(cac_muc) || thiet_bi::la(dich) {
+        return match (alt || (ctrl && shift), shift) {
+            (true, _) => KieuTha::KhongDuoc,
+            _ if tha_vao_chinh_no(cac_muc, dich).is_some() => KieuTha::KhongDuoc,
+            (_, true) if cho_phep & CHO_CHUYEN != 0 && !da_o_dich(cac_muc, dich) => KieuTha::Chuyen,
+            (_, false) if cho_phep & CHO_CHEP != 0 && (ctrl || !da_o_dich(cac_muc, dich)) => KieuTha::Chep,
+            _ => KieuTha::KhongDuoc,
+        };
+    }
     let kieu = chon_kieu_tha(thao_tac::cung_o(dau, dich), ctrl, shift, alt, cho_phep);
     match kieu {
         KieuTha::Chep | KieuTha::Chuyen if tha_vao_chinh_no(cac_muc, dich).is_some() => KieuTha::KhongDuoc,
@@ -307,13 +318,13 @@ fn giai_vung(bo: &BoDieuKhien, v: &Vung) -> Option<DichTha> {
             match n.muc_hien(*hang) {
                 Some(m) if m.la_thu_muc => {
                     let p = n.duong_muc(m);
-                    p.is_dir().then_some(DichTha { thu_muc: p, ma: 0 })
+                    (p.is_dir() || thiet_bi::chua_duoc(&p)).then_some(DichTha { thu_muc: p, ma: 0 })
                 }
                 _ => cua_ngan(*ngan),
             }
         }
         Vung::Ngan(i) => cua_ngan(*i),
-        Vung::LoiTat(p) => p.is_dir().then(|| DichTha { thu_muc: p.clone(), ma: 0 }),
+        Vung::LoiTat(p) => (p.is_dir() || thiet_bi::chua_duoc(p)).then(|| DichTha { thu_muc: p.clone(), ma: 0 }),
         Vung::Tab(_) | Vung::Chat => None,
     }
 }
@@ -427,7 +438,12 @@ mod ole {
     /// File list (CF_HDROP) of the data object.
     /// Danh sách tệp (CF_HDROP) của đối tượng dữ liệu.
     pub fn doc_tep(du_lieu: &IDataObject) -> Vec<PathBuf> {
-        doc(du_lieu, CF_HDROP.0, -1).map(|v| crate::bang_tam::doc_dropfiles(&v)).unwrap_or_default()
+        if let Some(v) = doc(du_lieu, CF_HDROP.0, -1) {
+            return crate::bang_tam::doc_dropfiles(&v);
+        }
+        // Dragged from a phone (here or in File Explorer): item id lists only.
+        // Kéo từ điện thoại (ở đây hay ở File Explorer): chỉ có danh sách định danh.
+        doc(du_lieu, dang_ky("Shell IDList Array"), -1).map(|v| thiet_bi::tu_khoi_dinh_danh(&v)).unwrap_or_default()
     }
 
     /// A DWORD number (IsShowingLayered...).
@@ -569,6 +585,9 @@ mod ole {
     /// Đối tượng dữ liệu của shell cho các mục (như Explorer khi kéo).
     pub fn tao_du_lieu(cac_muc: &[PathBuf]) -> Result<IDataObject, String> {
         use std::os::windows::ffi::OsStrExt;
+        if thiet_bi::co_thiet_bi(cac_muc) {
+            return thiet_bi::du_lieu(cac_muc);
+        }
         let mut pidl: Vec<*mut ITEMIDLIST> = Vec::new();
         for p in cac_muc {
             let w: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -599,8 +618,19 @@ mod ole {
     }
 }
 
+/// Writes a DWORD format ("Preferred DropEffect") into a data object.
+/// Ghi một định dạng DWORD ("Preferred DropEffect") vào đối tượng dữ liệu.
+pub(crate) fn ghi_so_du_lieu(du_lieu: &windows::Win32::System::Com::IDataObject, ten: &str, so: u32) {
+    ole::ghi(du_lieu, ole::dang_ky(ten), &so.to_le_bytes());
+}
+
 #[cfg(test)]
 use ole::{doc_tep, tao_du_lieu};
+
+#[cfg(test)]
+pub(crate) fn thu_doc_tep(du_lieu: &windows::Win32::System::Com::IDataObject) -> Vec<PathBuf> {
+    ole::doc_tep(du_lieu)
+}
 
 #[cfg(test)]
 /// Analyzes a real-file drop (as `Drop` does): files in the data and the drop kind from keys.
@@ -718,10 +748,10 @@ mod dich_ole {
                 let mut p = p.borrow_mut();
                 let Some(p) = p.as_mut() else { return DROPEFFECT_NONE };
                 let kieu = match &dich {
-                    None if vao_chat && !p.cac_muc.is_empty() && p.cho_phep & CHO_CHEP != 0 => KieuTha::DinhKem,
+                    None if vao_chat && !p.cac_muc.is_empty() && !thiet_bi::co_thiet_bi(&p.cac_muc) && p.cho_phep & CHO_CHEP != 0 => KieuTha::DinhKem,
                     None => KieuTha::KhongDuoc,
                     Some(d) if !p.cac_muc.is_empty() => xet_tha(&p.cac_muc, &d.thu_muc, phim & 8 != 0, phim & 4 != 0, phim & 0x20 != 0, p.cho_phep),
-                    Some(_) if !p.tep_ao.is_empty() && p.cho_phep & CHO_CHEP != 0 => KieuTha::Chep,
+                    Some(d) if !p.tep_ao.is_empty() && !thiet_bi::la(&d.thu_muc) && p.cho_phep & CHO_CHEP != 0 => KieuTha::Chep,
                     Some(_) => KieuTha::KhongDuoc,
                 };
                 p.dich = dich.clone();
@@ -912,10 +942,11 @@ fn menu_tha(hwnd: isize, cac_muc: &[PathBuf], dich: &Path, mac_dinh: KieuTha, ch
         TPM_RETURNCMD, TPM_RIGHTBUTTON,
     };
     let vao_chinh_no = tha_vao_chinh_no(cac_muc, dich).is_some();
+    let thiet_bi = thiet_bi::co_thiet_bi(cac_muc) || thiet_bi::la(dich);
     let muc = [
         (1u32, loi::ngon_ngu::tr("&Copy here", "Sao chép vào đây"), cho_phep & CHO_CHEP != 0 && !vao_chinh_no),
         (2, loi::ngon_ngu::tr("&Move here", "Di chuyển vào đây"), cho_phep & CHO_CHUYEN != 0 && !vao_chinh_no && !da_o_dich(cac_muc, dich)),
-        (3, loi::ngon_ngu::tr("Create &shortcuts here", "Tạo lối tắt ở đây"), true),
+        (3, loi::ngon_ngu::tr("Create &shortcuts here", "Tạo lối tắt ở đây"), !thiet_bi),
     ];
     // SAFETY: the menu is created and destroyed in this function; null-terminated strings live until AppendMenuW returns.
     // SAFETY: bảng chọn tạo và huỷ trong hàm; chuỗi kết thúc bằng 0 sống tới khi AppendMenuW xong.
@@ -1015,7 +1046,7 @@ fn bat_dau_keo(hwnd: isize, x: i32, y: i32, phai: bool, ngan: usize, hang: usize
     let cac_muc: Vec<PathBuf> = {
         let t = bo.trang_thai.borrow();
         let n = &t.tab_hien().ngan[ngan];
-        n.cac_hang_chon().iter().filter_map(|h| n.muc_hien(*h)).map(|m| n.duong_muc(m)).filter(|p| p.exists()).collect()
+        n.cac_hang_chon().iter().filter_map(|h| n.muc_hien(*h)).map(|m| n.duong_muc(m)).filter(|p| thiet_bi::la(p) || p.exists()).collect()
     };
     if cac_muc.is_empty() {
         return;

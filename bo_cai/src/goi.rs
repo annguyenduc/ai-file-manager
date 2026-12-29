@@ -1,6 +1,6 @@
 //! Gói tệp nối sau tệp chạy của bộ cài.
 //!
-//! `QuanLyTep-1.2.2-setup.exe` = `bo_cai.exe` (tệp PE bình thường, có biểu tượng,
+//! `QuanLyTep-1.3.0-setup.exe` = `bo_cai.exe` (tệp PE bình thường, có biểu tượng,
 //! tài nguyên phiên bản, manifest requireAdministrator) + gói nén + đuôi 40 byte:
 //!
 //! ```text

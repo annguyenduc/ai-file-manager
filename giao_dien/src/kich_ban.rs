@@ -225,6 +225,13 @@ fn buoc_cho(ui: &CuaSo, ten: &str, so: i32) -> Option<Option<Duration>> {
             println!("[agent] dat={dat} cho_ms={ms:.0} {}", crate::agent_gd::dong_in(ui));
             true
         }
+        // Wait for the jobs handed to the separate job window. / Chờ các việc đã giao cho cửa sổ việc tách rời.
+        "cho-ngoai" => {
+            let (ms, dat) = match cho_dat(so, !quy_tac_gd::dang_chay() && quy_tac_gd::so_viec_ngoai() == 0) { Some(v) => v, None => return Some(None) };
+            let (_, bao, _, _, so_hoan_tac) = quy_tac_gd::trang_thai_in();
+            println!("[viec_ngoai] dat={dat} bao=«{bao}» con_hoan_tac={so_hoan_tac} cho_ms={ms:.0}");
+            true
+        }
         "cho-viec" => {
             let (ms, dat) = match cho_dat(so, !quy_tac_gd::dang_chay()) { Some(v) => v, None => return Some(None) };
             let (dang, bao, kh, ms_viec, so_hoan_tac) = quy_tac_gd::trang_thai_in();
@@ -482,6 +489,13 @@ fn thuc_hien(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Option<Duration> {
         // thống (ở chế độ tự chạy chỉ in ra); "hieu-nang-gia" đặt các hàng Hiệu năng bịa cố định.
         "cong-cu" => gd.invoke_chay_cong_cu(so),
         "hieu-nang-gia" => crate::hieu_nang::dat_gia(),
+        // "cum-ngan:3" clicks the heading of a cluster of shortcuts (1 Pinned, 3 Personal, 6 Cloud).
+        // "cum-ngan:3" bấm tiêu đề của một cụm lối tắt (1 Đã ghim, 3 Cá nhân, 6 Đám mây).
+        "cum-ngan" => match so {
+            1 => gd.set_mo_ghim_ngan(!gd.get_mo_ghim_ngan()),
+            3 => gd.set_mo_ca_nhan_ngan(!gd.get_mo_ca_nhan_ngan()),
+            _ => gd.set_mo_dam_may_ngan(!gd.get_mo_dam_may_ngan()),
+        },
         // "cli-gui:0,text": sends a line to the running background command of a CLI card.
         // "cli-gui:0,chữ": gửi một dòng cho lệnh đang chạy ngầm của một thẻ CLI.
         "cli-gui" => {
@@ -548,6 +562,7 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
     match ten {
         "tab-moi" => gd.invoke_them_tab(),
         "dong-tab" => gd.invoke_dong_tab_hien(),
+        "don-tab" => gd.invoke_don_tab_trung(),
         "tab" => gd.invoke_chon_tab(so),
         "lui" => gd.invoke_lui(),
         "toi" => gd.invoke_toi(),
@@ -671,6 +686,12 @@ fn thuc_hien_cu(ui: &CuaSo, bo: &BoDieuKhien, buoc: &str) -> Duration {
             crate::quet::nha(bo);
             ui.window().dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(0.0, 0.0), button: slint::platform::PointerEventButton::Left });
         }
+        // Mouse wheel over a point: "x,y,delta" (logical pixels, negative scrolls down).
+        // Lăn chuột trên một điểm: "x,y,độ lăn" (điểm logic, âm là cuộn xuống).
+        "cuon" => match toa_do(gia_tri)[..] {
+            [x, y, dy] => ui.window().dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(x, y), delta_x: 0.0, delta_y: dy }),
+            _ => eprintln!("Toạ độ phải có dạng x,y,độ lăn"),
+        },
         "chup" => {
             if let Err(e) = crate::chup::chup(ui, std::path::Path::new(gia_tri), None) {
                 eprintln!("{e}");
@@ -938,6 +959,7 @@ fn in_trang_thai(ui: &CuaSo, bo: &BoDieuKhien, nhan: &str) {
     );
     let chon_nhieu: Vec<String> = ngan.cac_muc_chon().iter().map(|m| m.ten.clone()).collect();
     let xem = gd.get_xem();
+    println!("[{nhan}] cuon={:?} o_tim={} dang_tim={} loc_gd=«{}» hinh_nho={}", if tim_ca_may::dang_hien() { Some(tim_ca_may::ngan_gd().cuon_ve) } else { ngan.cuon_ve() }, ngan.dang_o_tim(), ngan.dang_tim(), gd.get_loc(), hinh_xem::so_hinh_nho());
     println!(
         "[{nhan}] chon_nhieu: so_chon={} gd_so_chon={} muc=«{}» xem_so_chon={} xem_tong=«{}» xem_gom=«{}»",
         ngan.so_chon(),

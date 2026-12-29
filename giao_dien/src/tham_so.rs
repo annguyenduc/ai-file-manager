@@ -100,6 +100,9 @@ pub struct ThamSo {
     /// Enables (`true`) / disables the "Open folders with File Manager" option, then exits without opening a window.
     /// Bật (`true`) / tắt tuỳ chọn "Mở thư mục bằng Quản lý tệp" rồi thoát, không mở cửa sổ.
     pub dat_mo_thu_muc: Option<bool>,
+    /// Runs the separate job window (copy, move, delete) instead of the app (src/cua_so_viec.rs).
+    /// Chạy cửa sổ việc tách rời (chép, chuyển, xoá) thay cho ứng dụng (src/cua_so_viec.rs).
+    pub cua_so_viec: bool,
 }
 
 impl ThamSo {
@@ -158,6 +161,7 @@ Trình quản lý tệp (bản chạy thử)
   --agent-muc <nhanh|ky>       mức của agent lớn cho lần chạy này
   --agent-chuong-trinh <tệp>   chương trình chạy thay claude / agy (agent giả để thử)
   --dat-mo-thu-muc <bat|tat>   bật / tắt «Mở thư mục bằng Quản lý tệp» (chỉ bản đã cài) rồi thoát
+  --cua-so-viec                chạy cửa sổ chép / chuyển / xoá tách rời (ứng dụng tự gọi)
   --tu-windows                 do Windows gọi khi mở thư mục; hỏng thì lùi về File Explorer";
 
 /// Normalizes a Windows path passed in (the `"exe" "%1"` command of Directory,
@@ -186,7 +190,8 @@ pub fn chuan_hoa_duong(goc: &str) -> Option<PathBuf> {
     };
     let s = s.trim_matches('"');
     if s.starts_with("::") || s.to_lowercase().starts_with("shell:") {
-        return loi::vi_tri_ao::nhan_dien(s).map(|vt| vt.duong());
+        // A folder on a phone ("Open in new window"). / Thư mục trên điện thoại ("Mở trong cửa sổ mới").
+        return loi::vi_tri_ao::nhan_dien(s).map(|vt| vt.duong()).or_else(|| Some(PathBuf::from(s)).filter(|d| loi::vi_tri_ao::la_thiet_bi(d)));
     }
     if s.is_empty() {
         return None;
@@ -237,6 +242,7 @@ pub fn doc(tham_so: impl Iterator<Item = String>) -> Result<ThamSo, String> {
             "--do-bo-nho" => ket_qua.do_bo_nho = true,
             "--do-cuon" => ket_qua.do_cuon = true,
             "--ngam" => ket_qua.ngam = true,
+            "--cua-so-viec" => ket_qua.cua_so_viec = true,
             "--du-lieu" => ket_qua.du_lieu = Some(PathBuf::from(gia_tri("--du-lieu")?)),
             "--kho" => ket_qua.kho = Some(PathBuf::from(gia_tri("--kho")?)),
             "--goc-tim" => ket_qua.goc_tim.push(PathBuf::from(gia_tri("--goc-tim")?)),

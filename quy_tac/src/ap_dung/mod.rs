@@ -7,21 +7,25 @@
 //!   rác thì báo lỗi, không xoá. Xoá vĩnh viễn chỉ có ở bước `XoaVinhVien` riêng (giao diện phải
 //!   hỏi lại trước), và không hoàn tác được.
 //! - Chép (tệp hoặc cả thư mục) bằng CopyFileExW không ghi đè, có tiến độ và huỷ được ([`TienDo`]).
+pub mod goi_viec;
 pub(crate) mod loi_tat;
 pub mod nen;
 pub mod nhat_ky;
 pub(crate) mod sta;
+pub mod theo_doi;
 pub mod thung_rac;
 pub(crate) mod win;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use crate::ke_hoach::{HanhDong, KeHoach};
 use crate::kiem_tra::{khoa, kiem_tra};
 pub use nhat_ky::{LoiBuoc, NhatKy, ViecDaLam};
+use theo_doi::{NguoiNghe, Pha, TraLoi};
 pub use thung_rac::BanTrongThung;
 
 /// Đường dẫn đầy đủ, đã gọn (bỏ "." và ".."), không đổi sang dạng `\\?\`.
@@ -43,6 +47,13 @@ pub struct TienDo {
     /// Số mục (tệp, hay bước không chép) đã xong và tổng số mục.
     pub muc_xong: AtomicU64,
     pub muc_tong: AtomicU64,
+    /// Số byte phải so lại trước khi xoá nguồn (chuyển tệp sang ổ khác) và đã so.
+    pub kiem_xong: AtomicU64,
+    pub kiem_tong: AtomicU64,
+    /// Người theo dõi từng tệp và trả lời khi có tệp hỏng (cửa sổ việc tách rời).
+    pub nghe: Option<Arc<dyn NguoiNghe>>,
+    /// Các tệp người dùng cho bỏ qua, kèm lý do hỏng.
+    pub bo_qua: Mutex<Vec<(PathBuf, String)>>,
 }
 
 impl TienDo {
@@ -58,6 +69,33 @@ impl TienDo {
         self.da_huy()
     }
 
+    /// Số tệp đã bỏ qua tới lúc này.
+    pub fn so_bo_qua(&self) -> usize {
+        self.bo_qua.lock().map(|b| b.len()).unwrap_or(0)
+    }
+    pub(crate) fn pha(&self, pha: Pha) {
+        if let Some(n) = &self.nghe {
+            n.pha(pha);
+        }
+    }
+    /// Hỏi khi `tep` hỏng. `None`: không có ai để hỏi (hoặc đã huỷ), dừng như cũ. Trả lời "Dừng"
+    /// là huỷ cả việc.
+    pub(crate) fn hoi(&self, tep: &Path, loi: &str) -> Option<TraLoi> {
+        if self.da_huy() {
+            return None;
+        }
+        let tl = self.nghe.as_ref()?.hoi_loi(tep, loi);
+        match tl {
+            TraLoi::Dung => self.huy.store(true, Ordering::Relaxed),
+            TraLoi::BoQua => {
+                if let Ok(mut b) = self.bo_qua.lock() {
+                    b.push((tep.to_path_buf(), loi.to_string()));
+                }
+            }
+            TraLoi::ThuLai => {}
+        }
+        Some(tl)
+    }
     pub(crate) fn them_muc(&self, n: u64) {
         self.muc_xong.fetch_add(n, Ordering::Relaxed);
     }
@@ -74,14 +112,19 @@ fn lam_mot_buoc(hd: &HanhDong, td: &TienDo) -> Result<ViecDaLam, String> {
             Ok(ViecDaLam::TaoTep { duong: duong.clone() })
         }
         HanhDong::XoaVinhVien { duong } => {
-            win::xoa_vinh_vien(duong).map_err(|e| e.to_string())?;
+            win::xoa_vinh_vien_td(duong, Some(td)).map_err(|e| e.to_string())?;
             Ok(ViecDaLam::XoaVinhVien { duong: duong.clone() })
         }
         HanhDong::DoiTen { tu, den } | HanhDong::Chuyen { tu, den } => {
             if khoa(tu) != khoa(den) && fs::symlink_metadata(den).is_ok() {
                 return Err(loi::trf!("\"{}\" already exists; not overwritten", "đã có \"{}\"; không ghi đè", den.display()));
             }
+            let bo_qua = td.so_bo_qua();
             win::doi_ten_khong_de_td(tu, den, td).map_err(|e| e.to_string())?;
+            if td.so_bo_qua() > bo_qua && fs::symlink_metadata(tu).is_ok() {
+                // Có tệp bị bỏ qua: nguồn còn nguyên, nên việc đã làm là chép chứ không phải chuyển.
+                return Ok(ViecDaLam::Chep { tu: tu.clone(), den: den.clone() });
+            }
             Ok(match hd {
                 HanhDong::DoiTen { .. } => ViecDaLam::DoiTen { tu: tu.clone(), den: den.clone() },
                 _ => ViecDaLam::Chuyen { tu: tu.clone(), den: den.clone() },
@@ -203,26 +246,83 @@ pub fn so_byte_phai_chep(ke_hoach: &KeHoach) -> u64 {
 /// (Số byte phải chép, số mục) của kế hoạch. Mỗi tệp được chép là một mục; bước không chép
 /// (đổi tên, Thùng rác...) là một mục.
 pub fn dem_viec(ke_hoach: &KeHoach) -> (u64, u64) {
+    let (byte, muc, _) = dem_viec_td(ke_hoach, &TienDo::default());
+    (byte, muc)
+}
+
+/// Hai đường dẫn có cùng một ổ không (không rõ thì coi như cùng ổ).
+pub fn cung_o(a: &Path, b: &Path) -> bool {
+    win::cung_o(a, b).unwrap_or(true)
+}
+
+/// Các ổ mà kế hoạch phải đọc ghi lâu (chép, chuyển sang ổ khác, xoá vĩnh viễn): hai việc cùng
+/// chạm một ổ thì nên làm lần lượt. Rỗng: việc xong trong chốc lát, không cần xếp hàng.
+pub fn cac_o(ke_hoach: &KeHoach) -> std::collections::BTreeSet<String> {
+    let mut ra = std::collections::BTreeSet::new();
+    for b in ke_hoach.buoc.iter().filter(|b| theo_tung_tep(&b.hanh_dong)) {
+        let (nguon, dich) = match &b.hanh_dong {
+            HanhDong::Chep { tu, den } => (Some(tu), Some(den)),
+            hd => (hd.nguon(), hd.dich()),
+        };
+        ra.extend(nguon.into_iter().chain(dich).filter_map(|p| win::goc_o(p).ok()).map(|g| win::khoa_goc_o(&g)));
+    }
+    ra
+}
+
+/// Bước này có làm tới từng tệp (chép, chuyển sang ổ khác, xoá vĩnh viễn) không; các bước khác
+/// (đổi tên, Thùng rác...) làm một lượt cả mục.
+fn theo_tung_tep(hd: &HanhDong) -> bool {
+    match hd {
+        HanhDong::Chep { .. } | HanhDong::XoaVinhVien { .. } => true,
+        HanhDong::Chuyen { tu, den } | HanhDong::DoiTen { tu, den } => !win::cung_o(tu, den).unwrap_or(true),
+        _ => false,
+    }
+}
+
+/// Như [`dem_viec`], kèm số byte phải so lại; báo danh sách tệp cho người nghe, dừng sớm khi huỷ.
+fn dem_viec_td(ke_hoach: &KeHoach, td: &TienDo) -> (u64, u64, u64) {
+    let mut ds = td.nghe.is_some().then(Vec::new);
+    let mut kiem = 0u64;
     let mut byte = 0u64;
     let mut muc = 0u64;
     for b in &ke_hoach.buoc {
+        if td.da_huy() {
+            break;
+        }
         let (b_, m_) = match &b.hanh_dong {
-            HanhDong::Chep { tu, .. } => win::dem_cay(tu),
-            HanhDong::Chuyen { tu, den } if !win::cung_o(tu, den).unwrap_or(true) => win::dem_cay(tu),
+            HanhDong::Chep { tu, .. } => win::dem_cay_ds(tu, &mut ds, td),
+            HanhDong::Chuyen { tu, .. } if theo_tung_tep(&b.hanh_dong) => {
+                let d = win::dem_cay_ds(tu, &mut ds, td);
+                if !tu.is_dir() {
+                    kiem += d.0;
+                }
+                d
+            }
+            HanhDong::XoaVinhVien { duong } => (0, win::dem_cay_ds(duong, &mut ds, td).1),
             HanhDong::NenZip { cac_muc, .. } => cac_muc.iter().map(|m| win::dem_cay(m)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)),
             HanhDong::GiaiNen { tu, .. } => nen::dem_trong_zip(tu).unwrap_or((0, 1)),
-            _ => (0, 1),
+            hd => {
+                if let (Some(ds), Some(p)) = (ds.as_mut(), hd.nguon()) {
+                    ds.push((p.clone(), fs::symlink_metadata(p).map(|m| if m.is_dir() { 0 } else { m.len() }).unwrap_or(0)));
+                }
+                (0, 1)
+            }
         };
         byte += b_;
         muc += m_.max(1);
     }
-    (byte, muc)
+    if let (Some(ds), Some(n)) = (ds, &td.nghe) {
+        n.danh_sach(ds);
+    }
+    (byte, muc, kiem)
 }
 
 /// Như [`ap_dung`], báo tiến độ chép vào `td` và dừng khi `td.huy` bật. Bị huỷ thì `da_huy` bật,
 /// `loi` ghi bước đang làm dở; các bước đã xong vẫn hoàn tác được.
 pub fn ap_dung_voi(ke_hoach: &KeHoach, td: &TienDo) -> NhatKy {
-    let (byte, muc) = dem_viec(ke_hoach);
+    td.pha(Pha::Dem);
+    let (byte, muc, kiem) = dem_viec_td(ke_hoach, td);
+    td.kiem_tong.store(kiem, Ordering::Relaxed);
     td.tong.store(byte, Ordering::Relaxed);
     td.muc_tong.store(muc, Ordering::Relaxed);
     let mut nk = NhatKy { so_buoc: ke_hoach.buoc.len(), ..Default::default() };
@@ -252,10 +352,59 @@ pub fn ap_dung_voi(ke_hoach: &KeHoach, td: &TienDo) -> NhatKy {
             nk.loi = Some(LoiBuoc { chi_so: i, hanh_dong: b.hanh_dong.clone(), thong_bao: loi::ngon_ngu::tr("canceled as requested", "đã huỷ theo yêu cầu").into() });
             break;
         }
-        let luc = SystemTime::now();
-        let muc_truoc = td.muc_xong.load(Ordering::Relaxed);
-        match lam_mot_buoc(&b.hanh_dong, td) {
-            Ok(v) => {
+        td.pha(Pha::Lam);
+        let mut luc = SystemTime::now();
+        let doc = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let (muc_truoc, xong_truoc, kiem_truoc) = (doc(&td.muc_xong), doc(&td.xong), doc(&td.kiem_xong));
+        // Bước làm một lượt cả mục (Thùng rác, đổi tên) thì báo ở đây; bước chép, xoá báo từng tệp.
+        let muc_bao = b.hanh_dong.nguon().filter(|_| td.nghe.is_some() && !theo_tung_tep(&b.hanh_dong));
+        let kq = loop {
+            if let (Some(n), Some(p)) = (&td.nghe, muc_bao) {
+                n.bat_dau(p, 0);
+            }
+            let kq = lam_mot_buoc(&b.hanh_dong, td);
+            if let (Some(n), Some(p)) = (&td.nghe, muc_bao) {
+                n.xong(p, kq.as_ref().err().map(String::as_str));
+            }
+            let Err(e) = &kq else { break kq.map(Some) };
+            // Bước hỏng đã dọn phần dở của nó: tiến độ trở về lúc trước bước.
+            td.muc_xong.store(muc_truoc, Ordering::Relaxed);
+            td.xong.store(xong_truoc, Ordering::Relaxed);
+            td.kiem_xong.store(kiem_truoc, Ordering::Relaxed);
+            // Không vào được Thùng rác: ứng dụng tự hỏi có xoá hẳn không, không hỏi ở đây.
+            if td.da_huy() || thung_rac::la_bi_chan(e) {
+                break kq.map(Some);
+            }
+            // Thư mục nguồn còn tệp vì vừa có tệp bị bỏ qua: giữ lại là đúng, không hỏi.
+            if matches!(b.hanh_dong, HanhDong::XoaThuMucRong { .. }) && td.so_bo_qua() > 0 {
+                break Ok(None);
+            }
+            let muc = match &b.hanh_dong {
+                HanhDong::Chep { tu, .. } => tu,
+                hd => hd.nguon().or(hd.dich()).expect("bước nào cũng có nguồn hoặc đích"),
+            };
+            match td.hoi(muc, e) {
+                Some(TraLoi::ThuLai) => luc = SystemTime::now(),
+                Some(TraLoi::BoQua) => {
+                    // Phần bỏ qua không còn phải chép: trừ khỏi tổng để thanh tiến độ vẫn tới cuối.
+                    if let HanhDong::Chep { tu, .. } | HanhDong::Chuyen { tu, .. } = &b.hanh_dong {
+                        if theo_tung_tep(&b.hanh_dong) {
+                            let (byte, muc) = win::dem_cay(tu);
+                            td.tong.fetch_sub(byte.min(doc(&td.tong)), Ordering::Relaxed);
+                            if !tu.is_dir() {
+                                td.kiem_tong.fetch_sub(byte.min(doc(&td.kiem_tong)), Ordering::Relaxed);
+                            }
+                            td.them_muc(muc.saturating_sub(1));
+                        }
+                    }
+                    break Ok(None);
+                }
+                Some(TraLoi::Dung) | None => break kq.map(Some),
+            }
+        };
+        match kq {
+            Ok(None) => td.them_muc(1),
+            Ok(Some(v)) => {
                 // Bước không chép tệp nào (đổi tên, Thùng rác...) tính là một mục.
                 if td.muc_xong.load(Ordering::Relaxed) == muc_truoc {
                     td.them_muc(1);

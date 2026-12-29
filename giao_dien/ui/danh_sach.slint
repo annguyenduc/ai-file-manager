@@ -218,7 +218,7 @@ export component NganDanhSach inherits Rectangle {
     property <int> so_cot_thay_ds: min(root.so_cot_ds - root.cot_dau_ds, ceil(khung_ds.width / Token.rong_cot_ds) + 1);
     property <int> hang_chon: ngan.chon;
     property <int> chon_dong: ngan.chon_dong;
-    property <string> duong_dan: ngan.duong_dan;
+    property <string> noi: ngan.noi;
     property <length> le_cot: Cot.le + Token.k3;
     // Column menu: where the header row was right-clicked.
     // Bảng chọn cột: chỗ bấm chuột phải trên hàng tiêu đề.
@@ -233,6 +233,7 @@ export component NganDanhSach inherits Rectangle {
     }
     init => {
         self.bao();
+        self.toi_noi();
     }
     changed so_cot => {
         self.bao();
@@ -292,12 +293,104 @@ export component NganDanhSach inherits Rectangle {
         }
     }
     changed hang_chon => {
-        if (GD.quet_ngan != root.so) {
+        if (GD.quet_ngan != root.so && root.dich_cuon < 0) {
             self.dam_bao_thay();
+            root.cho_cuon = true;
         }
     }
+    // The rows of another folder were just set: the list has no height for them until it is laid out
+    // once, and a position past the old height is dropped. Asked again right after that.
+    // Vừa nạp các hàng của thư mục khác: danh sách chưa có chiều cao cho chúng tới khi được xếp một
+    // lần, và vị trí vượt quá chiều cao cũ bị bỏ. Hỏi lại ngay sau đó.
+    property <bool> cho_cuon;
+    Timer {
+        interval: root.dich_cuon < 0 ? 40ms : 16ms;
+        running: root.cho_cuon;
+        triggered => {
+            // Meanwhile an item was asked to be shown: that one, not the remembered position.
+            // Trong lúc đó có mục được nhờ hiện: tới mục đó, không phải vị trí đã nhớ.
+            if (root.ngan.cuon_ve < 0) {
+                root.dich_cuon = -1;
+            }
+            if (root.dich_cuon < 0) {
+                root.cho_cuon = false;
+                if (GD.quet_ngan != root.so) {
+                    root.dam_bao_thay();
+                }
+                root.bao_cuon();
+            } else if (!root.ngan.dang_tai) {
+                root.dat_lai_cuon();
+            }
+        }
+    }
+
+    // ----- Scroll position kept for Back / Forward and tabs (NganGD.noi, cuon_ve) -----
+    // ----- Vị trí cuộn được giữ cho Lùi / Tới và các tab (NganGD.noi, cuon_ve) -----
+
+    // Length one item takes along the scroll direction.
+    // Độ dài một mục chiếm theo chiều cuộn.
+    property <length> dai_muc: root.ds ? Token.rong_cot_ds / root.so_hang_ds : root.kieu_hang ? root.cao_dong : root.cao_o / root.so_cot;
+    // Index of the item at the top of the view (with a fraction).
+    // Chỉ số của mục ở mép trên (có phần lẻ).
+    property <float> muc_dau: max(0, -(root.ds ? root.cuon_x : root.cuon_y) / root.dai_muc);
+    // Position still to be restored (-1: none), the visit last placed, tries done.
+    // Vị trí còn phải đặt lại (-1: không có), lần ghé đã đặt gần nhất, số lần đã thử.
+    property <float> dich_cuon: -1;
+    property <string> noi_da_dat;
+    property <int> lan_dat;
+    function bao_cuon() {
+        if (root.dich_cuon < 0 && root.la_ds && root.noi_da_dat == root.ngan.noi) {
+            GD.bao_cuon(root.so, root.ngan.noi, root.muc_dau);
+        }
+    }
+    changed muc_dau => {
+        self.bao_cuon();
+    }
+    function cuon_den(vi_tri: length) {
+        if (root.ds) {
+            khung_ds.content-x = -vi_tri;
+        } else if (root.co_nhom) {
+            khung_nhom.content-y = -vi_tri;
+        } else if (root.luoi) {
+            khung_luoi.content-y = -vi_tri;
+        } else {
+            khung.content-y = -vi_tri;
+        }
+    }
+    // How far the list can scroll as last laid out, and with the rows it has now (group headers have
+    // their own height, so a grouped list only knows the former).
+    // Danh sách cuộn được bao xa theo lần xếp gần nhất, và theo các hàng đang có (tiêu đề nhóm cao
+    // khác, nên danh sách có nhóm chỉ biết số thứ nhất).
+    property <length> cuon_da_xep: root.ds ? khung_ds.content-width - khung_ds.width
+        : root.co_nhom ? khung_nhom.content-height - khung_nhom.visible-height
+        : root.luoi ? khung_luoi.content-height - khung_luoi.visible-height : khung.content-height - khung.visible-height;
+    property <length> cuon_that: root.ds || root.co_nhom ? root.cuon_da_xep
+        : root.luoi ? root.so_hang_luoi * root.cao_o - khung_luoi.visible-height : root.hang.length * root.cao_dong - khung.visible-height;
+    // Until it is laid out with the new rows, the list drops a position past its old height: the
+    // position is set on every tick until that height is there and the position holds. A list now
+    // shorter than before ends at its bottom.
+    // Khi chưa được xếp với các hàng mới, danh sách bỏ vị trí vượt chiều cao cũ: mỗi nhịp đặt lại vị
+    // trí cho tới khi có đủ chiều cao và vị trí đứng yên. Danh sách nay ngắn hơn trước thì dừng ở cuối.
+    function dat_lai_cuon() {
+        let dich = root.co_nhom ? root.dich_cuon * root.dai_muc : clamp(root.dich_cuon * root.dai_muc, 0px, max(0px, root.cuon_that));
+        let hien = root.ds ? -root.cuon_x : -root.cuon_y;
+        if (root.lan_dat > 0 && abs(hien - dich) < 1px && root.cuon_da_xep >= dich - 1px) {
+            root.xong_cuon();
+        } else if (root.lan_dat >= 30) {
+            root.cuon_den(clamp(dich, 0px, max(0px, root.cuon_da_xep)));
+            root.xong_cuon();
+        } else {
+            root.lan_dat += 1;
+            root.cuon_den(dich);
+        }
+    }
+    function xong_cuon() {
+        root.dich_cuon = -1;
+        root.cho_cuon = false;
+        root.bao_cuon();
+    }
     changed chon_dong => {
-        if (GD.quet_ngan != root.so) {
+        if (GD.quet_ngan != root.so && root.dich_cuon < 0) {
             self.dam_bao_thay();
         }
     }
@@ -378,13 +471,27 @@ export component NganDanhSach inherits Rectangle {
             root.quet_buoc();
         }
     }
-    // Moving to another folder returns to the top of the list.
-    // Sang thư mục khác thì về đầu danh sách.
-    changed duong_dan => {
+    // Another folder, tab or search: the top of the list, or where it was scrolled when last left.
+    // Sang thư mục, tab hay lần tìm khác: đầu danh sách, hoặc chỗ đã cuộn tới lúc rời đi.
+    changed noi => {
+        self.toi_noi();
+    }
+    function toi_noi() {
         khung.content-y = 0;
         khung_luoi.content-y = 0;
         khung_nhom.content-y = 0;
         khung_ds.content-x = 0;
+        // Arriving with an item already selected (a tab come back to, a file another program asked to
+        // show): that item, not the top of the list.
+        // Tới nơi mà đã có mục đang chọn (trở lại một tab, tệp mà chương trình khác nhờ hiện): mục đó,
+        // không phải đầu danh sách.
+        root.noi_da_dat = root.ngan.noi;
+        root.lan_dat = 0;
+        root.dich_cuon = root.ngan.cuon_ve;
+        if (root.dich_cuon >= 0 && !root.ngan.dang_tai) {
+            root.dat_lai_cuon();
+        }
+        root.cho_cuon = true;
     }
     // Shift+F10 / Menu key (GD.menu_phim increments): the active pane opens the context
     // menu at the current row (if in view), or at the top corner of the list if there is none.

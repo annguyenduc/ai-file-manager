@@ -64,6 +64,10 @@ thread_local! {
 /// Kind of text from the extension: 1 txt, 2 Markdown, 3 CSV / TSV, 4 other text (read-only), 0 not text.
 /// Loại chữ theo đuôi: 1 txt, 2 Markdown, 3 CSV / TSV, 4 chữ khác (chỉ xem), 0 không phải chữ.
 fn loai_cua(duong: &Path) -> i32 {
+    // On a phone: nothing to read from the disk. / Trên điện thoại: không có gì để đọc từ đĩa.
+    if crate::thiet_bi::la(duong) {
+        return 0;
+    }
     let ten = duong.file_name().map(|t| t.to_string_lossy().to_lowercase()).unwrap_or_default();
     let duoi = ten.rsplit_once('.').map(|(_, d)| d).unwrap_or("");
     match duoi {

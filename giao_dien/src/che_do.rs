@@ -62,6 +62,23 @@ pub fn chon_nen(tham_so: &ThamSo) -> Result<(), String> {
     chon.select().map_err(|loi| format!("Không chọn được bộ vẽ: {loi}"))
 }
 
+/// Same for the separate job window: Windows' own frame, and never activated when it appears.
+/// Như vậy cho cửa sổ việc tách rời: khung của Windows, và hiện lên thì không kích hoạt.
+pub fn chon_nen_viec(tham_so: &ThamSo) -> Result<(), String> {
+    let ngam = tham_so.tu_dong();
+    TU_DONG.store(ngam, std::sync::atomic::Ordering::Relaxed);
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .with_winit_window_attributes_hook(move |t| {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            let t = t.with_active(false);
+            if ngam { t.with_position(winit::dpi::PhysicalPosition::new(-20000, -20000)).with_skip_taskbar(true) } else { t }
+        })
+        .select()
+        .map_err(|loi| format!("Không chọn được bộ vẽ: {loi}"))
+}
+
 static TU_DONG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// This run is in unattended mode (set in [`chon_nen`]).

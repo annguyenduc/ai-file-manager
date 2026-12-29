@@ -69,7 +69,7 @@ pub fn tro_giup(noi: Option<NoiChay>) -> String {
          **Permission levels** (the CLI's own permission mode, like typing flags in a terminal; Claude Code \
          asks \"Allow…?\" right in the panel, click Allow / Deny):\n\
          - Read-only: no file edits; Claude Code asks for anything else, Antigravity blocks it.\n\
-         - Edit files: Claude Code runs in auto mode (does safe work on its own, asks only for risky actions); Antigravity edits files on its own and blocks commands.\n\
+         - Edit files: Claude Code runs in auto mode (does safe work on its own, asks only for risky actions); Antigravity does the same with commands kept in a sandbox: they can't write outside the working folder.\n\
          - Full access: every tool, including running commands; must be confirmed each time it is turned on.\n",
         "Khung này là một cửa sổ dòng lệnh đã định dạng, nối thẳng với CLI thật. Enter gửi, Shift+Enter xuống dòng, ↑/↓ gọi lại câu cũ, Esc hoặc Ctrl+C dừng lượt đang chạy.\n\n\
          **Lệnh tại chỗ**\n\
@@ -85,7 +85,7 @@ pub fn tro_giup(noi: Option<NoiChay>) -> String {
          **Mức quyền** (là chế độ quyền của chính CLI, như gõ cờ trong terminal; Claude Code \
          hỏi \"Cho phép…?\" ngay trong khung, bấm Cho phép / Từ chối):\n\
          - Chỉ đọc: không sửa tệp; việc khác Claude Code sẽ hỏi, Antigravity thì chặn.\n\
-         - Cho sửa tệp: Claude Code chạy chế độ auto (tự làm việc an toàn, chỉ hỏi việc rủi ro); Antigravity tự sửa tệp, chặn lệnh.\n\
+         - Cho sửa tệp: Claude Code chạy chế độ auto (tự làm việc an toàn, chỉ hỏi việc rủi ro); Antigravity cũng vậy, lệnh chạy trong vùng cách ly nên không ghi được ra ngoài thư mục làm việc.\n\
          - Toàn quyền: mọi công cụ, kể cả chạy lệnh; mỗi lần bật phải xác nhận.\n",
     ));
     if let Some(noi) = noi {

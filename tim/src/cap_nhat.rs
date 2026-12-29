@@ -11,6 +11,7 @@
 //! đọc vẫn đúng tới lúc sửa dưới khoá ghi.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::RwLock;
 
 use crate::ap_dung::{ket_thuc, so_khop, NguCanh};
@@ -38,6 +39,8 @@ pub struct KqCapNhat {
     /// The tree changed (needs saving).
     /// Cây có đổi (cần lưu lại).
     pub co_doi: bool,
+    /// Đường dẫn các thư mục cha có tệp thay đổi nội dung hoặc tên (cập nhật tăng dần FTS5).
+    pub thu_muc_doi_noi_dung: Vec<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -74,6 +77,17 @@ pub fn cap_nhat(
     let doc = nhat_ky::doc(nk, usn, dem).map_err(|ma| LoiCapNhat::MatDau(format!("đọc nhật ký báo mã lỗi Windows {ma}")))?;
     kq.so_ban_ghi = doc.so_ban_ghi;
     if doc.cha_doi.is_empty() && thu_lai.is_empty() {
+        if !doc.cha_noi_dung.is_empty() {
+            let c = doc_khoa(cay);
+            let mut da_them = HashSet::new();
+            for &f in &doc.cha_noi_dung {
+                if let Some(x) = c.tim_frn(f) {
+                    if da_them.insert(x) {
+                        kq.thu_muc_doi_noi_dung.push(PathBuf::from(c.duong_cua_tm(x)));
+                    }
+                }
+            }
+        }
         if doc.ke != usn {
             ghi_khoa(cay).usn = doc.ke;
         }
@@ -136,6 +150,16 @@ pub fn cap_nhat(
     let mut c = ghi_khoa(cay);
     ket_thuc(&mut c, &mut nc);
     c.usn = doc.ke;
+    if !doc.cha_noi_dung.is_empty() {
+        let mut da_them = HashSet::new();
+        for &f in &doc.cha_noi_dung {
+            if let Some(x) = c.tim_frn(f) {
+                if da_them.insert(x) {
+                    kq.thu_muc_doi_noi_dung.push(PathBuf::from(c.duong_cua_tm(x)));
+                }
+            }
+        }
+    }
     drop(c);
     kq.so_them = nc.so_them;
     kq.so_bot = nc.so_bot;

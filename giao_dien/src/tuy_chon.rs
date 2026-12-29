@@ -68,9 +68,12 @@ pub enum TuyChon {
     /// Click a selected item's name again, slowly, to rename it (File Explorer does this).
     /// Bấm chậm lần nữa vào tên mục đang chọn để đổi tên (File Explorer có cách này).
     BamChamDoiTen,
+    /// Folders of programs that start File Explorer themselves open here too (src/bat_explorer.rs).
+    /// Thư mục của các chương trình tự gọi File Explorer cũng mở ở đây (src/bat_explorer.rs).
+    BatExplorer,
 }
 
-const SO: usize = TuyChon::BamChamDoiTen as usize + 1;
+const SO: usize = TuyChon::BatExplorer as usize + 1;
 
 struct MoTa {
     ma: TuyChon,
@@ -302,6 +305,18 @@ const BANG: [MoTa; SO] = [
             "Bấm thêm một lần vào tên của mục đang chọn, chậm hơn bấm đúp, thì ô đổi tên mở ra, như File Explorer.",
         ),
     },
+    MoTa {
+        ma: TuyChon::BatExplorer,
+        khoa: "bat_explorer",
+        mac_dinh: true,
+        nhom: nhom::CHUNG,
+        ky_hieu: "\u{E8A7}",
+        ten: ("Take over folders other apps open in File Explorer", "Nhận cả thư mục ứng dụng khác mở bằng File Explorer"),
+        chu: (
+            "For “Show in folder” and similar buttons that start File Explorer directly: the folder opens here with the same file selected, and that File Explorer window closes. Works while this app is running and “Open folders with AI File Manager” is on. File Explorer you open yourself (Win+E, taskbar) is left alone.",
+            "Cho các nút kiểu “Hiện trong thư mục” gọi thẳng File Explorer: thư mục mở ở đây, chọn đúng tệp đó, và cửa sổ File Explorer kia tự đóng. Có tác dụng khi ứng dụng này đang chạy và “Mở thư mục bằng Quản lý tệp” đang bật. File Explorer do bạn tự mở (Win+E, thanh tác vụ) thì để yên.",
+        ),
+    },
 ];
 
 static GIA_TRI: [AtomicBool; SO] = [const { AtomicBool::new(false) }; SO];
@@ -413,7 +428,7 @@ fn ap(ui: &CuaSo, t: TuyChon) {
         // Read where they are used.
         // Đọc ngay tại chỗ dùng.
         TuyChon::BamMotLan | TuyChon::ThanhTrangThai | TuyChon::GoiYMuc | TuyChon::CoTrongGoiY | TuyChon::GoVaoOTim => {}
-        TuyChon::NenLenCha | TuyChon::BamChamDoiTen => {}
+        TuyChon::NenLenCha | TuyChon::BamChamDoiTen | TuyChon::BatExplorer => {}
         TuyChon::TimKhongChiMuc | TuyChon::TimHeThong => {}
         // Tab titles; the panes' filters are synced at the start of `dong_bo` (src/xem_gd.rs).
         // Tên tab; bộ lọc của các ngăn được đồng bộ ở đầu `dong_bo` (src/xem_gd.rs).
@@ -494,6 +509,9 @@ mod kiem_thu {
             TuyChon::TimHeThong,
             // File Explorer renames on a second slow click. / File Explorer đổi tên khi bấm chậm lần hai.
             TuyChon::BamChamDoiTen,
+            // Not a File Explorer option: on because it completes "Open folders with AI File Manager".
+            // Không phải tuỳ chọn của File Explorer: bật vì nó làm trọn "Mở thư mục bằng Quản lý tệp".
+            TuyChon::BatExplorer,
         ];
         for m in &BANG {
             assert_eq!(m.mac_dinh, bat_san.contains(&m.ma), "{}", m.khoa);

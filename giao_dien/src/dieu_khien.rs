@@ -51,7 +51,12 @@ fn theo_doi_o_dia() {
                 truoc.set(nay);
                 if let Some(bo) = bo_hien_tai() {
                     bo.dung_lai_loi_tat();
+                    bo.tai_lai_noi(|d| vi_tri_ao::cua(d) == Some(ViTriAo::MayNay));
                 }
+            }
+            // Phones and cameras have no drive letter. / Điện thoại, máy ảnh không có chữ ổ.
+            if let Some(bo) = bo_hien_tai() {
+                crate::thiet_bi::nhip(&bo);
             }
         })
     });
@@ -125,6 +130,10 @@ fn manh_dia_chi(duong: &Path, toi_da: usize) -> Vec<ManhDiaChi> {
             ManhDiaChi { ten: vi_tri_ao::ten_thu_vien(duong).into(), duong_dan: chuoi(duong) },
         ];
     }
+    // Phone: "This PC › phone › storage › ...". / Điện thoại: "Máy này › điện thoại › bộ nhớ › ...".
+    if vi_tri_ao::la_thiet_bi(duong) {
+        return rut_manh(manh_thiet_bi(duong), toi_da);
+    }
     // Network path (`\\computer\share\...`): "Network › computer › share › ..." like File Explorer.
     // Đường dẫn mạng (`\\máy\chia_sẻ\...`): "Mạng › máy › chia sẻ › ..." như File Explorer.
     let s = duong.to_string_lossy();
@@ -153,6 +162,17 @@ fn manh_dia_chi(duong: &Path, toi_da: usize) -> Vec<ManhDiaChi> {
     }
     tat_ca.reverse();
     rut_manh(tat_ca, toi_da)
+}
+
+/// Address segments of a folder on a device, This PC first.
+/// Các mảnh địa chỉ của một thư mục trên thiết bị, Máy này đứng đầu.
+pub(crate) fn manh_thiet_bi(duong: &Path) -> Vec<ManhDiaChi> {
+    let phan = vi_tri_ao::manh_thiet_bi(duong).unwrap_or_default();
+    let mut tat_ca = vec![ManhDiaChi { ten: ViTriAo::MayNay.ten().into(), duong_dan: chuoi(&ViTriAo::MayNay.duong()) }];
+    for i in 0..phan.len() {
+        tat_ca.push(ManhDiaChi { ten: phan[i].as_str().into(), duong_dan: format!("{}\\{}", vi_tri_ao::THIET_BI, phan[..=i].join("\\")).into() });
+    }
+    tat_ca
 }
 
 /// Keeps the last `toi_da` segments, the first one becoming "…" (goes to the folder above).
@@ -259,7 +279,7 @@ fn so_ao(ao: Option<ViTriAo>) -> i32 {
 fn tieu_de_tab(tab: &loi::tab::Tab) -> String {
     let ngan = &tab.ngan[0];
     if crate::tuy_chon::bat(crate::tuy_chon::TuyChon::DuongDanDayDu) && ngan.vi_tri_ao().is_none() && !loi::vi_tri_ao::la_thu_vien(ngan.duong_dan()) {
-        return ngan.duong_dan().to_string_lossy().into_owned();
+        return vi_tri_ao::chu_thiet_bi(ngan.duong_dan()).unwrap_or_else(|| ngan.duong_dan().to_string_lossy().into_owned());
     }
     tab.tieu_de()
 }
@@ -290,42 +310,59 @@ fn ngan_gd(ngan: &Ngan, so_cot: usize) -> NganGD {
         cau_trong: SharedString::new(),
         tim_tm: ngan.dang_o_tim(),
         ao: so_ao(ngan.vi_tri_ao()),
-        may_chu: loi::vi_tri_ao::la_may_chu(ngan.duong_dan()) || loi::vi_tri_ao::la_thu_vien(ngan.duong_dan()),
+        may_chu: loi::vi_tri_ao::la_may_chu(ngan.duong_dan()) || loi::vi_tri_ao::la_thu_vien(ngan.duong_dan()) || loi::vi_tri_ao::la_goc_thiet_bi(ngan.duong_dan()),
+        thiet_bi: crate::thiet_bi::la(ngan.duong_dan()),
+        noi: ngan.noi().into(),
+        cuon_ve: ngan.cuon_ve().unwrap_or(-1.0),
         so_khoi_dau: (0..ngan.so_hien()).filter(|&i| ngan.muc_hien(i).and_then(|m| m.phu.as_ref()).is_some_and(|p| p.khoi == trang_ao::KHOI_DAU)).count() as i32,
     }
 }
 
 const NHOM_GHIM: i32 = he_thong::NhomLoiTat::Ghim as i32;
 const NHOM_QUEN: i32 = he_thong::NhomLoiTat::QuenThuoc as i32;
+const NHOM_DAM_MAY: i32 = he_thong::NhomLoiTat::DamMay as i32;
 
-/// Navigation pane items, in the order Quick access shows them: Home and OneDrive, This PC and the
-/// other places (Libraries, Network), then the pinned folders, then the personal folders (each
-/// cluster in the order the user set), then the drives (the roots of the Folder tree). `doc_nhan`
-/// is off in self-capture mode (drive labels are not read).
-/// Mục của ngăn điều hướng, theo thứ tự Truy cập nhanh hiện: Trang chủ và OneDrive, Máy này cùng
-/// các nơi khác (Thư viện, Mạng), rồi thư mục ghim, rồi thư mục cá nhân (mỗi cụm theo thứ tự người
-/// dùng đã xếp), rồi các ổ đĩa (gốc của Cây thư mục). `doc_nhan` tắt ở chế độ tự chụp (không đọc
-/// nhãn ổ).
+/// The clusters whose rows the user reorders: pinned, personal, cloud (one after the other).
+/// Các cụm mà người dùng đổi được thứ tự hàng: đã ghim, cá nhân, đám mây (đứng nối nhau).
+fn la_cum(l: &LoiTatGD) -> bool {
+    matches!(l.nhom, NHOM_GHIM | NHOM_QUEN | NHOM_DAM_MAY)
+}
+
+/// Navigation pane items, in the order Quick access shows them: Home and the Desktop, This PC and
+/// the other places (Libraries, Network), then the pinned folders, the personal folders, the cloud
+/// places (each cluster in the order the user set), then the drives (the roots of the Folder tree).
+/// A pinned folder that lives in a cloud service goes with the cloud places. `doc_nhan` is off in
+/// self-capture mode (drive labels are not read).
+/// Mục của ngăn điều hướng, theo thứ tự Truy cập nhanh hiện: Trang chủ và Màn hình nền, Máy này
+/// cùng các nơi khác (Thư viện, Mạng), rồi thư mục ghim, thư mục cá nhân, các nơi đám mây (mỗi cụm
+/// theo thứ tự người dùng đã xếp), rồi các ổ đĩa (gốc của Cây thư mục). Thư mục ghim nằm ở một dịch
+/// vụ đám mây thì đứng cùng cụm đám mây. `doc_nhan` tắt ở chế độ tự chụp (không đọc nhãn ổ).
 fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
-    let (dau, sau): (Vec<LoiTat>, Vec<LoiTat>) = he_thong::loi_tat().into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::Dau);
-    let (quen, may_nay): (Vec<LoiTat>, Vec<LoiTat>) = sau.into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::QuenThuoc);
-    // Pinned and personal folders in the order the user set, each cluster kept together.
-    // Thư mục ghim và thư mục cá nhân theo thứ tự người dùng đã xếp, mỗi cụm đứng liền nhau.
-    let ghim = trang_ao::ghim_dieu_huong(ghim, &quen);
-    let (mut nhanh, quen): (Vec<LoiTat>, Vec<LoiTat>) =
-        he_thong::xep_loi_tat(ghim.into_iter().chain(quen).collect(), &crate::cai_dat::thu_tu_loi_tat()).into_iter().partition(|l| l.nhom == he_thong::NhomLoiTat::Ghim);
-    nhanh.extend(quen);
+    use he_thong::NhomLoiTat;
+    // Pinned folders that already have their own place (personal folders, OneDrive) appear once.
+    // Thư mục ghim đã có chỗ riêng (thư mục cá nhân, OneDrive) chỉ hiện một lần.
+    let co_dinh = he_thong::loi_tat();
+    let dam_may = crate::dam_may::DamMay::doc();
+    let (ghim_may, ghim): (Vec<LoiTat>, Vec<LoiTat>) = trang_ao::ghim_dieu_huong(ghim, &co_dinh).into_iter().partition(|l| dam_may.co(&l.duong_dan));
+    let nhom = |n: NhomLoiTat| co_dinh.iter().filter(move |l| l.nhom == n).cloned();
+    // Each cluster in the order the user set.
+    // Mỗi cụm theo thứ tự người dùng đã xếp.
+    let thu_tu = crate::cai_dat::thu_tu_loi_tat();
+    let mut nhanh = he_thong::xep_loi_tat(ghim, &thu_tu);
+    nhanh.extend(he_thong::xep_loi_tat(nhom(NhomLoiTat::QuenThuoc).collect(), &thu_tu));
+    nhanh.extend(he_thong::xep_loi_tat(nhom(NhomLoiTat::DamMay).chain(ghim_may.into_iter().map(|l| LoiTat { nhom: NhomLoiTat::DamMay, ..l })).collect(), &thu_tu));
     // Folder Options ▸ Navigation pane ▸ Show This PC / Show Network. The drives are always read:
     // they are the Folder tree.
     // Folder Options ▸ Ngăn điều hướng ▸ Hiện Máy này / Hiện Mạng. Ổ đĩa luôn được đọc: chúng là
     // Cây thư mục.
     use crate::tuy_chon::{bat, TuyChon};
     let (hien_may_nay, hien_mang) = (bat(TuyChon::HienMayNay), bat(TuyChon::HienMang));
-    dau.into_iter()
-        .chain(may_nay.into_iter().filter(|_| hien_may_nay))
+    let mut ds: Vec<LoiTatGD> = nhom(NhomLoiTat::Dau)
+        .chain(nhom(NhomLoiTat::MayNay).filter(|_| hien_may_nay))
         .chain(he_thong::loi_tat_cuoi(crate::cai_dat::hien_thu_vien()).into_iter().filter(|l| hien_mang || l.bieu_tuong != he_thong::BieuTuongLoiTat::Mang))
         .chain(nhanh)
         .chain(he_thong::o_dia(doc_nhan))
+        .chain(crate::thiet_bi::loi_tat())
         .map(|l| {
             let (da_dung, mo_ta) = match l.bieu_tuong {
                 he_thong::BieuTuongLoiTat::ODia => dung_luong::cua_o(&l.duong_dan).unwrap_or((-1.0, String::new())),
@@ -339,9 +376,24 @@ fn dung_loi_tat(ghim: &[LoiTat], doc_nhan: bool) -> Vec<LoiTatGD> {
                 nhom: l.nhom as i32,
                 da_dung,
                 mo_ta: mo_ta.into(),
+                cum_dau: -1,
+                cum_cuoi: -1,
             }
         })
-        .collect()
+        .collect();
+    ghi_cum(&mut ds);
+    ds
+}
+
+/// Writes into each row of a cluster the first and last row of that cluster (dragging stays inside).
+/// Ghi vào mỗi hàng của một cụm hàng đầu và hàng cuối của cụm đó (kéo chỉ ở trong đó).
+fn ghi_cum(ds: &mut [LoiTatGD]) {
+    for n in [NHOM_GHIM, NHOM_QUEN, NHOM_DAM_MAY] {
+        let (Some(dau), Some(cuoi)) = (ds.iter().position(|l| l.nhom == n), ds.iter().rposition(|l| l.nhom == n)) else { continue };
+        for l in ds[dau..=cuoi].iter_mut() {
+            (l.cum_dau, l.cum_cuoi) = (dau as i32, cuoi as i32);
+        }
+    }
 }
 
 /// Controller of the UI thread (for modules receiving results from background threads).
@@ -408,8 +460,11 @@ impl BoDieuKhien {
         bo.dat_loi_tat(dung_loi_tat(&[], cho_mo_tep));
         gd.set_loi_tat(ModelRc::from(bo.loi_tat_gd.clone()));
         bo.lam_moi_ghim();
-        if cho_mo_tep {
+        if cho_mo_tep || crate::thiet_bi::che_do_thu() {
             theo_doi_o_dia();
+            // A phone already plugged in shows without waiting for the timer.
+            // Điện thoại cắm sẵn hiện ra ngay, không phải chờ nhịp hẹn giờ.
+            crate::thiet_bi::nhip(&bo);
         }
 
         bo.chay(yeu_cau);
@@ -489,6 +544,25 @@ impl BoDieuKhien {
                     ma_ngan: yeu_cau.ma_ngan,
                     the_he: yeu_cau.the_he,
                     ket_qua: crate::thu_vien::noi_dung(&yeu_cau.duong_dan, rieng_tu),
+                    ms: bat_dau.elapsed().as_secs_f64() * 1000.0,
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(bo) = BO.with(|o| o.borrow().clone()) {
+                        bo.nhan(ket_qua);
+                    }
+                });
+            });
+            return;
+        }
+        // A phone or camera: read through the shell (giao_dien/src/thiet_bi.rs).
+        // Điện thoại hay máy ảnh: đọc qua shell (giao_dien/src/thiet_bi.rs).
+        if crate::thiet_bi::la(&yeu_cau.duong_dan) {
+            std::thread::spawn(move || {
+                let bat_dau = std::time::Instant::now();
+                let ket_qua = KetQuaLietKe {
+                    ma_ngan: yeu_cau.ma_ngan,
+                    the_he: yeu_cau.the_he,
+                    ket_qua: crate::thiet_bi::liet_ke(&yeu_cau.duong_dan, yeu_cau.sap_xep),
                     ms: bat_dau.elapsed().as_secs_f64() * 1000.0,
                 };
                 let _ = slint::invoke_from_event_loop(move || {
@@ -592,27 +666,17 @@ impl BoDieuKhien {
             return;
         }
         crate::cay_thu_muc::dat_goc(&ds);
-        if let Some(ui) = self.ui() {
-            let nhanh = |l: &LoiTatGD| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN;
-            let hang = |i: Option<usize>| i.map_or(-1, |i| i as i32);
-            let gd = ui.global::<GD>();
-            gd.set_loi_tat_dau(hang(ds.iter().position(nhanh)));
-            gd.set_loi_tat_cuoi(hang(ds.iter().rposition(nhanh)));
-            gd.set_loi_tat_ghim_cuoi(hang(ds.iter().rposition(|l| l.nhom == NHOM_GHIM)));
-        }
         self.loi_tat_gd.set_vec(ds);
     }
 
-    /// Place of `duong` in the Quick access group (pinned and known folders) and the size of the
-    /// group; `None` when it is not one of them.
-    /// Vị trí của `duong` trong cụm Truy cập nhanh (thư mục ghim và thư mục quen) và số mục của
-    /// cụm; `None` khi nó không thuộc cụm.
+    /// Place of `duong` in its cluster (pinned, personal or cloud) and the size of the cluster;
+    /// `None` when it is in none of them.
+    /// Vị trí của `duong` trong cụm của nó (đã ghim, cá nhân hoặc đám mây) và số mục của cụm;
+    /// `None` khi nó không thuộc cụm nào.
     pub fn vi_tri_nhanh(&self, duong: &Path) -> Option<(usize, usize)> {
         let khoa = he_thong::khoa_loi_tat(duong);
         let cua = |l: &LoiTatGD| he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str()));
-        let nhom = self.loi_tat_gd.iter().find(|l| (l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN) && cua(l) == khoa)?.nhom;
-        // Its place among the rows of its own cluster (pinned folders, or personal folders).
-        // Chỗ của nó giữa các hàng cùng cụm (thư mục ghim, hoặc thư mục cá nhân).
+        let nhom = self.loi_tat_gd.iter().find(|l| la_cum(l) && cua(l) == khoa)?.nhom;
         let cum: Vec<String> = self.loi_tat_gd.iter().filter(|l| l.nhom == nhom).map(|l| cua(&l)).collect();
         cum.iter().position(|k| *k == khoa).map(|i| (i, cum.len()))
     }
@@ -622,7 +686,7 @@ impl BoDieuKhien {
     pub fn doi_cho_nhanh(&self, duong: &Path, lech: i32) {
         let khoa = he_thong::khoa_loi_tat(duong);
         let ds: Vec<LoiTatGD> = self.loi_tat_gd.iter().collect();
-        let Some(tu) = ds.iter().position(|l| (l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN) && he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str())) == khoa) else { return };
+        let Some(tu) = ds.iter().position(|l| la_cum(l) && he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str())) == khoa) else { return };
         // The nearest row of the same cluster in that direction (the Tree shows each cluster on its own).
         // Hàng gần nhất cùng cụm theo hướng đó (Cây vẽ mỗi cụm riêng).
         let nhom = ds[tu].nhom;
@@ -636,9 +700,9 @@ impl BoDieuKhien {
     /// Dời hàng `tu` của cụm Truy cập nhanh tới hàng `den` và nhớ thứ tự.
     pub fn xep_loi_tat(&self, tu: i32, den: i32) {
         let ds: Vec<LoiTatGD> = self.loi_tat_gd.iter().collect();
-        let Some(dau) = ds.iter().position(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN) else { return };
+        let Some(dau) = ds.iter().position(la_cum) else { return };
         let mut khoa: Vec<String> =
-            ds.iter().filter(|l| l.nhom == NHOM_GHIM || l.nhom == NHOM_QUEN).map(|l| he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str()))).collect();
+            ds.iter().filter(|l| la_cum(l)).map(|l| he_thong::khoa_loi_tat(Path::new(l.duong_dan.as_str()))).collect();
         let (Ok(tu), Ok(den)) = (usize::try_from(tu - dau as i32), usize::try_from(den - dau as i32)) else { return };
         if tu == den || tu >= khoa.len() || den >= khoa.len() {
             return;
@@ -841,11 +905,17 @@ impl BoDieuKhien {
     /// Reloads the panes showing Home (current tab).
     /// Tải lại các ngăn đang ở Trang chủ (tab đang hiện).
     pub fn tai_lai_trang_ao(&self) {
+        self.tai_lai_noi(|d| vi_tri_ao::cua(d) == Some(ViTriAo::TrangChu));
+    }
+
+    /// Reloads the panes whose location matches `dung` (current tab).
+    /// Tải lại các ngăn đang ở nơi mà `dung` nhận (tab đang hiện).
+    pub fn tai_lai_noi(&self, dung: impl Fn(&Path) -> bool) {
         for so in 0..2 {
             let yc = self.sua(|t| {
                 let tab = t.tab_hien_mut();
                 let ngan = &mut tab.ngan[so];
-                (ngan.vi_tri_ao() == Some(ViTriAo::TrangChu)).then(|| ngan.tai_lai())
+                (ngan.da_yeu_cau() && dung(ngan.duong_dan())).then(|| ngan.tai_lai())
             });
             if let Some(yc) = yc {
                 self.chay(yc);
@@ -943,6 +1013,7 @@ impl BoDieuKhien {
 
         dat_neu_khac(&self.tab_gd, trang_thai.cac_tab().iter().map(|t| TabGD { tieu_de: tieu_de_tab(t).into(), ao: so_ao(t.ngan_hd().vi_tri_ao()) }).collect());
         gd.set_tab_hien(trang_thai.vi_tri_tab() as i32);
+        gd.set_so_tab_trung(trang_thai.tab_trung().len() as i32);
 
         let tab = trang_thai.tab_hien();
         gd.set_chia_doi(tab.chia_doi);
@@ -967,7 +1038,7 @@ impl BoDieuKhien {
         // Home: more Recent files available; Explorer's Home switches.
         // Trang chủ: còn tệp gần đây; công tắc Trang chủ của Explorer.
         gd.set_con_gan_day(trang_ao::CON_GAN_DAY.load(std::sync::atomic::Ordering::Relaxed));
-        gd.set_co_lui(ngan.co_the_lui());
+        gd.set_co_lui(ngan.co_the_lui() || o_ket_qua_tim || (tab.hoat_dong == 0 && tim_ca_may::co_the_ve(ngan)));
         gd.set_co_toi(ngan.co_the_toi());
         gd.set_co_len(ngan.co_the_len());
         dat_neu_khac(&self.manh_gd, manh_dia_chi(ngan.duong_dan(), 3));
@@ -1012,7 +1083,7 @@ impl BoDieuKhien {
         // Ô địa chỉ và ô tìm là nơi người dùng gõ: chỉ ghi khi lõi thật sự đổi.
         let dia_chi = match ngan.vi_tri_ao() {
             Some(vt) => vt.ten().to_string(),
-            None => ngan.duong_dan().to_string_lossy().into_owned(),
+            None => vi_tri_ao::chu_thiet_bi(ngan.duong_dan()).unwrap_or_else(|| ngan.duong_dan().to_string_lossy().into_owned()),
         };
         crate::cay_thu_muc::theo_thu_muc(ngan.duong_dan());
         if *self.dia_chi_cu.borrow() != dia_chi {
@@ -1117,6 +1188,22 @@ impl BoDieuKhien {
             Some(d) => self.mo_tab_moi(&d),
             None => self.bao(loi::ngon_ngu::tr("No closed tab to reopen.", "Không còn tab đã đóng nào để mở lại.")),
         }
+    }
+
+    /// Closes the tabs open at the same address as another one; Ctrl+Shift+T brings them back.
+    /// Đóng các tab mở trùng địa chỉ với tab khác; Ctrl+Shift+T mở lại được.
+    pub fn don_tab_trung(&self) {
+        let dong = self.sua(|t| t.don_tab_trung());
+        if dong.is_empty() {
+            return self.bao(loi::ngon_ngu::tr("No tabs share the same address.", "Không có tab nào trùng địa chỉ."));
+        }
+        let so = dong.len();
+        for d in dong {
+            self.nho_tab_da_dong(d);
+        }
+        self.dat_lai_hang();
+        self.dong_bo();
+        self.bao(&loi::trf!("Closed {so} duplicate tab(s). Ctrl+Shift+T reopens them.", "Đã đóng {so} tab trùng. Bấm Ctrl+Shift+T để mở lại."));
     }
 
     fn tab_cai_dat(&self) -> Option<usize> {
@@ -1260,11 +1347,36 @@ impl BoDieuKhien {
         self.dong_bo();
     }
 
+    /// Back (`lui`) or Forward of the active pane, through folders and search results.
+    /// Lùi (`lui`) hoặc Tới của ngăn đang hoạt động, qua các thư mục và các kết quả tìm.
+    pub fn di_lich_su(&self, lui: bool) {
+        if self.trang_thai.borrow().tab_hien().hoat_dong == 0 && tim_ca_may::di_lich_su(self, lui) {
+            return;
+        }
+        let (ma, di_duoc, yeu_cau) = self.sua(|t| {
+            let n = t.ngan_hd_mut();
+            let di_duoc = if lui { n.co_the_lui() } else { n.co_the_toi() };
+            (n.ma(), di_duoc, if lui { n.lui() } else { n.toi() })
+        });
+        if !di_duoc {
+            return;
+        }
+        match yeu_cau {
+            Some(yeu_cau) => self.chay(yeu_cau),
+            // Finished search results put back: nothing to run, but the pane may have left a search running.
+            // Đã đặt lại kết quả tìm xong: không chạy gì, nhưng ngăn có thể vừa bỏ dở một lần tìm.
+            None => tim_thu_muc::huy(ma),
+        }
+        self.dat_lai_hang_hd();
+        self.dong_bo();
+    }
+
     /// Handles the result of opening a row.
     /// Xử lý kết quả của việc mở một hàng.
     pub fn xu_ly_mo(&self, hanh_dong: HanhDongMo) {
         match hanh_dong {
             HanhDongMo::VaoThuMuc(yeu_cau) => self.chay(yeu_cau),
+            HanhDongMo::MoTep(tep) if crate::thiet_bi::la(&tep) => crate::thiet_bi::mo_tep(self, tep),
             HanhDongMo::MoTep(tep) if self.cho_mo_tep => {
                 // Ask Windows to open it on a separate thread so the UI does not stutter.
                 // Nhờ Windows mở ở luồng riêng để giao diện không khựng.

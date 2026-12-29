@@ -4,7 +4,7 @@
 # Thành viên của workspace `ung_dung` (profile release đặt ở Cargo.toml gốc).
 [package]
 name = "tim"
-version = "1.2.2"
+version = "1.6.0"
 edition = "2021"
 publish = false
 description = "Chỉ mục tên tệp theo ổ đĩa: lập bằng duyệt cây, lưu xuống đĩa, giữ khớp bằng nhật ký USN đọc bằng quyền thường."
@@ -12,6 +12,7 @@ description = "Chỉ mục tên tệp theo ổ đĩa: lập bằng duyệt cây,
 [dependencies]
 loi = { path = "../loi" }
 memchr = "2"
+rusqlite = { version = "0.43", features = ["bundled"] }
 # Content search (src/noi_dung.rs): reads the text parts of Office / OpenDocument packages.
 # Same versions and features as `quy_tac` (no new crate in the workspace).
 # Tìm theo nội dung (src/noi_dung.rs): đọc phần chữ của gói Office / OpenDocument.

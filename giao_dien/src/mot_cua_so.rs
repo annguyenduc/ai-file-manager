@@ -13,6 +13,9 @@
 //!   window forward, the new instance (which holds foreground rights since the user just started it)
 //!   calls `AllowSetForegroundWindow` for the primary's process before sending.
 //!
+//! A folder asked for this way goes to the tab already showing it, in any window of the app
+//! (`mo_tu_ngoai`); only a folder open nowhere gets a new tab.
+//!
 //! Self-test modes (`--tu-chup`, `--kich-ban`, `--do-*`, `--ngam`) are always
 //! standalone: no sending, no mutex, no listening on the real-name pipe. Only with
 //! `--ten-phien <name>` (a test-only name) does a self-test instance listen
@@ -32,6 +35,9 @@
 //!   sổ lên trước, bản mới (đang có quyền tiền cảnh vì người dùng vừa mở nó)
 //!   gọi `AllowSetForegroundWindow` cho tiến trình bản chính trước khi gửi.
 //!
+//! Thư mục được nhờ mở theo cách này thì tới tab đang mở sẵn nó, ở bất kỳ cửa sổ nào của ứng dụng
+//! (`mo_tu_ngoai`); chưa mở ở đâu thì mới có tab mới.
+//!
 //! Chế độ tự chạy (`--tu-chup`, `--kich-ban`, `--do-*`, `--ngam`) luôn là bản
 //! độc lập: không gửi, không giữ mutex, không nghe pipe với tên thật. Chỉ khi
 //! có `--ten-phien <tên>` (tên riêng cho thử nghiệm) thì bản tự chạy mới nghe
@@ -39,7 +45,7 @@
 
 use crate::dieu_khien::BoDieuKhien;
 use crate::{che_do, do_luong};
-use slint::{Timer, TimerMode};
+use slint::{ComponentHandle, Timer, TimerMode};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -92,6 +98,12 @@ impl TenPhien {
 
     fn mutex(&self) -> String {
         format!(r"Local\{}-{}", self.goc, Self::nguoi_dung())
+    }
+
+    /// Mutex held by the separate job window (src/viec_ngoai.rs).
+    /// Mutex do cửa sổ việc tách rời giữ (src/viec_ngoai.rs).
+    pub fn mutex_viec(&self) -> String {
+        format!(r"Local\{}-viec-{}", self.goc, Self::nguoi_dung())
     }
 
     fn pipe(&self) -> String {
@@ -309,6 +321,9 @@ fn doc_yeu_cau(h: HANDLE) -> Option<YeuCau> {
 /// Primary: listens for requests on a background thread; each request is handed to the UI thread.
 /// Bản chính: nghe yêu cầu ở luồng nền; mỗi yêu cầu chuyển về luồng giao diện.
 pub fn nghe(ten: &TenPhien) {
+    // The same instance also takes the folders of programs that start File Explorer themselves.
+    // Cũng bản này nhận thư mục của các chương trình tự gọi File Explorer.
+    crate::bat_explorer::khoi_dong(ten.thu);
     let ten_pipe = rong(&ten.pipe());
     std::thread::spawn(move || {
         let mut lan_dau = true;
@@ -345,8 +360,17 @@ pub fn nghe(ten: &TenPhien) {
             // SAFETY: h là pipe vừa tạo.
             let noi = unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) } != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
             if noi {
-                if let Some(yc) = doc_yeu_cau(h) {
-                    let mut da_ghi = 0u32;
+                let yc = doc_yeu_cau(h);
+                let mut da_ghi = 0u32;
+                if yc.is_some() && crate::quy_tac_gd::dang_thoat() {
+                    // Window already closed, only finishing a disk write: the sender opens its own.
+                    // Cửa sổ đã đóng, chỉ còn làm nốt việc ghi đĩa: bên gửi tự mở cửa sổ mới.
+                    // SAFETY: constant buffer; h is still open. / SAFETY: bộ đệm hằng; h còn mở.
+                    unsafe {
+                        WriteFile(h, b"ban".as_ptr(), 3, &mut da_ghi, std::ptr::null_mut());
+                        FlushFileBuffers(h);
+                    }
+                } else if let Some(yc) = yc {
                     // SAFETY: constant buffer; h is still open.
                     // SAFETY: bộ đệm hằng; h còn mở.
                     unsafe {
@@ -382,6 +406,11 @@ thread_local! {
     static HEN_DO: RefCell<Option<Rc<Timer>>> = const { RefCell::new(None) };
 }
 
+/// This run's shared info. / Thông tin chung của lần chạy này.
+pub fn cau_hinh() -> CauHinh {
+    CAU_HINH.with(|c| c.borrow().clone())
+}
+
 pub fn dat_cau_hinh(ch: CauHinh) {
     CAU_HINH.with(|c| *c.borrow_mut() = ch);
 }
@@ -390,16 +419,68 @@ fn ms_tu(luc: u64) -> f64 {
     bay_gio().saturating_sub(luc) as f64 / 10_000.0
 }
 
-/// Primary receives a request (UI thread): opens a new tab, brings the window forward if asked.
-/// Bản chính nhận yêu cầu (luồng giao diện): mở tab mới, đưa cửa sổ lên nếu được xin.
-fn nhan(yc: YeuCau) {
-    let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return };
-    let tu_dong = CAU_HINH.with(|c| c.borrow().tu_dong);
-    let (thu_muc, chon) = match &yc.duong_dan {
-        Some(d) if d.is_file() && !loi::vi_tri_ao::la_thu_vien(d) => (d.parent().map(Path::to_path_buf).unwrap_or_else(|| d.clone()), d.file_name().map(|t| t.to_string_lossy().into_owned())),
-        Some(d) => (d.clone(), None),
-        None => (bo.thu_muc_tab_moi(), None),
-    };
+/// A path from outside: a file means its folder with that file selected.
+/// Đường dẫn từ ngoài đưa vào: tệp thì là thư mục chứa nó, kèm chọn tệp đó.
+pub fn tach_tep(d: &Path) -> (PathBuf, Option<String>) {
+    match d.parent() {
+        Some(cha) if loi::vi_tri_ao::cua(d).is_none() && d.is_file() && !loi::vi_tri_ao::la_thu_vien(d) => {
+            (cha.to_path_buf(), d.file_name().map(|t| t.to_string_lossy().into_owned()))
+        }
+        _ => (d.to_path_buf(), None),
+    }
+}
+
+/// Where a folder asked for from outside ended up.
+/// Thư mục mà bên ngoài nhờ mở đã mở ở đâu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoiMo {
+    TabDangMo,
+    CuaSoKhac,
+    TabMoi,
+    CuaSoMoi,
+}
+
+/// Goes to the tab of this window that already shows the folder. `false` when there is none.
+/// Tới tab của cửa sổ này đang mở sẵn thư mục đó. `false` khi không có.
+fn toi_tab_dang_mo(bo: &BoDieuKhien, thu_muc: &Path, chon: Option<String>) -> bool {
+    let Some(cho) = bo.trang_thai.borrow().tim_tab_dang_mo(thu_muc) else { return false };
+    let yeu_cau = bo.sua(|t| t.toi_tab_dang_mo(cho, chon));
+    if let Some(yc) = yeu_cau {
+        bo.chay(yc);
+    }
+    thoat_tim_ca_may(bo);
+    bo.dat_lai_hang();
+    bo.dong_bo();
+    true
+}
+
+/// Whole-PC results cover the left pane: leave them so the folder can be seen.
+/// Kết quả tìm cả máy che ngăn trái: thoát ra để thấy thư mục vừa mở.
+fn thoat_tim_ca_may(bo: &BoDieuKhien) {
+    if crate::tim_ca_may::dang_hien() {
+        crate::tim_ca_may::dat_truy_van(bo, "");
+    }
+}
+
+/// Opens a folder another program (or Windows) asked for: goes to the tab that already shows it, in
+/// this window or another one of the app, and only otherwise opens a new tab (a new window when
+/// `cua_so_moi`). The same folder in several tabs is only ever the user's own doing inside the app
+/// (Ctrl+T, duplicate tab, middle-click…), which doesn't come through here.
+/// Mở thư mục mà chương trình khác (hoặc Windows) nhờ mở: tới tab đang mở sẵn nó, ở cửa sổ này hay
+/// cửa sổ khác của ứng dụng; không có thì mới mở tab mới (cửa sổ mới khi `cua_so_moi`). Cùng một
+/// thư mục ở nhiều tab chỉ có khi chính người dùng mở trong ứng dụng (Ctrl+T, nhân đôi tab, bấm
+/// chuột giữa…), những đường đó không đi qua đây.
+fn mo_tu_ngoai(bo: &BoDieuKhien, thu_muc: PathBuf, chon: Option<String>, dua_len: bool, cua_so_moi: bool) -> NoiMo {
+    if toi_tab_dang_mo(bo, &thu_muc, chon.clone()) {
+        return NoiMo::TabDangMo;
+    }
+    if crate::keo_tab::nho_cua_so_khac(&thu_muc, chon.as_deref(), dua_len) {
+        return NoiMo::CuaSoKhac;
+    }
+    if cua_so_moi {
+        mo_cua_so_tai(bo, &thu_muc);
+        return NoiMo::CuaSoMoi;
+    }
     let yeu_cau = bo.sua(|t| {
         let yc = t.them_tab(thu_muc);
         if let Some(ten) = chon {
@@ -408,15 +489,85 @@ fn nhan(yc: YeuCau) {
         yc
     });
     bo.chay(yeu_cau);
+    thoat_tim_ca_may(bo);
     bo.dat_lai_hang();
     bo.dong_bo();
+    NoiMo::TabMoi
+}
+
+/// Another window of the app found this one showing the folder (src/keo_tab.rs).
+/// Một cửa sổ khác của ứng dụng thấy cửa sổ này đang mở thư mục đó (src/keo_tab.rs).
+pub fn nhan_tu_cua_so_khac(thu_muc: &Path, chon: Option<String>, dua_len: bool) {
+    let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return };
+    let co = toi_tab_dang_mo(&bo, thu_muc, chon);
+    if crate::che_do::la_tu_dong() {
+        println!("[nho_mo] co_tab={co} hien={}", bo.trang_thai.borrow().vi_tri_tab());
+    } else if dua_len {
+        dua_len_ung_dung(&bo, false);
+    }
+}
+
+/// A folder caught from a File Explorer window (src/bat_explorer.rs). `o_truoc`: that window is in
+/// front, so this one takes its place. `false` when the app can't take the folder.
+/// Thư mục bắt được từ một cửa sổ File Explorer (src/bat_explorer.rs). `o_truoc`: cửa sổ đó đang ở
+/// trước, nên cửa sổ này thay chỗ nó. `false` khi ứng dụng không nhận được.
+pub fn mo_tu_explorer(thu_muc: PathBuf, o_truoc: bool) -> bool {
+    let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return false };
+    let tu_dong = CAU_HINH.with(|c| c.borrow().tu_dong);
+    let cua_so_moi = bo.ui().is_some_and(|ui| ui.global::<crate::GD>().get_mo_cua_so_moi());
+    let noi_mo = mo_tu_ngoai(&bo, thu_muc, None, o_truoc && !tu_dong, cua_so_moi);
+    if tu_dong {
+        let t = bo.trang_thai.borrow();
+        println!("[tu_explorer] noi={noi_mo:?} so_tab={} hien={}", t.so_tab(), t.vi_tri_tab());
+    } else if matches!(noi_mo, NoiMo::TabDangMo | NoiMo::TabMoi) {
+        dua_len_ung_dung(&bo, o_truoc);
+    }
+    true
+}
+
+/// Selects `ten` in the tab showing `thu_muc`, without changing tabs (the user may have moved on).
+/// Chọn `ten` trong tab đang mở `thu_muc`, không đổi tab (người dùng có thể đã sang việc khác).
+pub fn chon_o_tab(thu_muc: &Path, ten: String) {
+    let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return };
+    let cho = bo.trang_thai.borrow().tim_tab_dang_mo(thu_muc);
+    let Some((tab, ngan)) = cho else {
+        crate::keo_tab::nho_cua_so_khac(thu_muc, Some(&ten), false);
+        return;
+    };
+    if tab != bo.trang_thai.borrow().vi_tri_tab() {
+        return;
+    }
+    let yeu_cau = bo.sua(|t| {
+        let n = &mut t.tab_hien_mut().ngan[ngan];
+        n.chon_khi_tai_xong(ten);
+        n.lam_moi_ngam()
+    });
+    if let Some(yc) = yeu_cau {
+        bo.chay(yc);
+    }
+}
+
+fn dua_len_ung_dung(bo: &BoDieuKhien, thay_cho: bool) {
+    if let Some(h) = bo.ui().and_then(|ui| che_do::hwnd(&ui)) {
+        dua_len(h, thay_cho);
+    }
+}
+
+/// Primary receives a request (UI thread): goes to the tab already showing the folder or opens a
+/// new one, brings the window forward if asked.
+/// Bản chính nhận yêu cầu (luồng giao diện): tới tab đang mở sẵn thư mục hoặc mở tab mới, đưa cửa
+/// sổ lên nếu được xin.
+fn nhan(yc: YeuCau) {
+    let Some(bo) = crate::dieu_khien::bo_hien_tai() else { return };
+    let tu_dong = CAU_HINH.with(|c| c.borrow().tu_dong);
+    let (thu_muc, chon) = match &yc.duong_dan {
+        Some(d) => tach_tep(d),
+        None => (bo.thu_muc_tab_moi(), None),
+    };
+    let noi_mo = mo_tu_ngoai(&bo, thu_muc, chon, yc.dua_len && !tu_dong, false);
     let ms_tab = ms_tu(yc.luc_goi);
-    if yc.dua_len && !tu_dong {
-        if let Some(ui) = bo.ui() {
-            if let Some(h) = che_do::hwnd(&ui) {
-                dua_len(h);
-            }
-        }
+    if yc.dua_len && !tu_dong && noi_mo != NoiMo::CuaSoKhac {
+        dua_len_ung_dung(&bo, false);
     }
     if tu_dong {
         // Measure: from when the second instance was launched until the new tab has its list and is painted.
@@ -435,7 +586,7 @@ fn nhan(yc: YeuCau) {
             // Hẹn 0 ms: sau khi khung hình đang chờ được vẽ.
             Timer::single_shot(Duration::ZERO, move || {
                 println!(
-                    "[mo_lan_hai] tab={so_tab} thu_muc=«{ten}» tab_them_ms={ms_tab:.1} tab_hien_ms={:.1} dua_len_xin={} tien_canh=[{}]",
+                    "[mo_lan_hai] noi={noi_mo:?} tab={so_tab} thu_muc=«{ten}» tab_them_ms={ms_tab:.1} tab_hien_ms={:.1} dua_len_xin={} tien_canh=[{}]",
                     ms_tu(luc),
                     yc.dua_len,
                     do_luong::mo_ta_tien_canh()
@@ -450,8 +601,17 @@ fn nhan(yc: YeuCau) {
 /// when the user-launched sender has allowed it (`AllowSetForegroundWindow`).
 /// Đưa cửa sổ của bản chính lên trước (khôi phục nếu đang thu nhỏ). Chỉ gọi
 /// khi bản gửi do người dùng mở đã cho phép (`AllowSetForegroundWindow`).
-fn dua_len(hwnd: isize) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
+///
+/// `thay_cho`: take the place of the File Explorer window in front, opened for the user a moment
+/// ago. Nobody passed on the right to come forward, so this thread joins that window's input for
+/// the length of the call.
+/// `thay_cho`: thay chỗ cửa sổ File Explorer đang ở trước, vừa được mở cho người dùng. Không ai
+/// chuyển quyền lên trước, nên luồng này ghép hàng nhập với cửa sổ đó trong đúng lời gọi.
+fn dua_len(hwnd: isize, thay_cho: bool) {
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
     let h = hwnd as windows_sys::Win32::Foundation::HWND;
     // SAFETY: h is the app's own window, still alive.
     // SAFETY: h là cửa sổ của chính ứng dụng, còn sống.
@@ -459,7 +619,18 @@ fn dua_len(hwnd: isize) {
         if IsIconic(h) != 0 {
             ShowWindow(h, SW_RESTORE);
         }
+        let truoc = GetForegroundWindow();
+        let mut ghep = None;
+        if thay_cho && !truoc.is_null() && truoc != h && IsHungAppWindow(truoc) == 0 {
+            let (toi, kia) = (GetCurrentThreadId(), GetWindowThreadProcessId(truoc, std::ptr::null_mut()));
+            if kia != 0 && kia != toi && AttachThreadInput(toi, kia, 1) != 0 {
+                ghep = Some((toi, kia));
+            }
+        }
         SetForegroundWindow(h);
+        if let Some((toi, kia)) = ghep {
+            AttachThreadInput(toi, kia, 0);
+        }
     }
 }
 

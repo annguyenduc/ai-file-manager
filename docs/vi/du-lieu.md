@@ -20,10 +20,11 @@ Mặc định tắt. Bật ở bộ cài, hoặc trong ứng dụng: Cài đặt
 
 Khi bật:
 
-- Nháy đúp thư mục hay ổ đĩa (trên màn hình nền, trong File Explorer) và lệnh "mở thư mục" của ứng dụng khác sẽ mở bằng AI File Manager, thành tab mới nếu ứng dụng đang mở.
+- Nháy đúp thư mục hay ổ đĩa (trên màn hình nền, trong File Explorer) và lệnh "mở thư mục" của ứng dụng khác sẽ mở bằng AI File Manager. Ứng dụng đang mở thì tới tab đang mở sẵn thư mục đó, chưa có mới thêm tab mới.
 - Win+E có đặt, nhưng Windows 11 từ bản 26200 trở đi bỏ qua cài đặt này cho Win+E, nên Win+E có thể vẫn mở File Explorer.
-- Không đổi được: "Hiện trong thư mục" của trình duyệt và các ứng dụng gọi thẳng `explorer.exe`; thư mục ảo (Thùng rác, Control Panel) vẫn mở bằng File Explorer.
-- Vẫn mở được File Explorer: trong File Explorer chuột phải thư mục › *Mở trong cửa sổ mới*; hoặc Win+R, gõ `explorer C:\` rồi Enter.
+- Ứng dụng gọi thẳng `explorer.exe` ("Hiện trong thư mục", "Open with File Explorer"): khi AI File Manager đang chạy, nó nhận ra cửa sổ File Explorer vừa mở, mở thư mục đó ở đây, chọn đúng tệp rồi đóng cửa sổ kia (cửa sổ File Explorer có thể loé lên một thoáng). Chỉ theo dõi sự kiện cửa sổ của Windows, không cài gì vào chương trình khác. Tắt riêng ở Cài đặt › Chung › *Nhận cả thư mục ứng dụng khác mở bằng File Explorer*.
+- Không đổi: File Explorer do bạn tự mở (Win+E, thanh tác vụ); thư mục ảo (Thùng rác, Control Panel); mọi thứ khi AI File Manager chưa chạy mà ứng dụng gọi thẳng `explorer.exe`.
+- Vẫn mở được File Explorer: trong File Explorer chuột phải thư mục › *Mở trong cửa sổ mới*; hoặc bấm biểu tượng File Explorer trên thanh tác vụ.
 
 Chỉ ghi vào `HKCU\Software\Classes` (Directory, Drive và khoá Win+E). Giá trị cũ được lưu trước khi ghi (`HKCU\Software\QuanLyTep`, giá trị `MoThuMucSaoLuu`); tắt, hoặc gỡ ứng dụng, thì trả lại đúng như cũ. Nếu ứng dụng không mở được khi bạn nháy đúp thư mục, nó tự mở thư mục đó bằng File Explorer.
 

@@ -15,7 +15,7 @@ cargo test  --workspace --release       # chạy bộ kiểm thử
 .\dong_goi\dong_goi.ps1                 # đóng gói setup.exe và win64.zip (sau cargo build --release)
 ```
 
-Lần dựng release đầu khá lâu (`lto = "fat"`, một codegen unit).
+Lần dựng release đầu khá lâu. Dựng bản để phát hành thì dùng `.\dong_goi\dung_phat_hanh.ps1`: dựng, bỏ đường dẫn của máy bạn khỏi tệp chạy, rồi đóng gói.
 
 ## Cấu trúc mã nguồn
 
