@@ -673,22 +673,30 @@ pub fn truy_van_fts5(
         )
         .unwrap_or(0) as usize;
 
-    // BM25 trong FTS5 trả về số âm (càng âm càng liên quan); nhân 1.25 cho tier = 0 (tinh chế)
+    // Tách subquery `top` chỉ sort trên (id, score) rồi mới JOIN lấy raw_body cho đúng top-K
+    // để tránh SQLite copy cột raw_body (tới 128 KB/dòng) vào bảng tạm sort.
     let mut stmt = conn.prepare(
         "
         SELECT
             f.path,
-            bm25(files_fts, 3.0, 1.0) * (CASE WHEN f.tier = 0 THEN 1.25 ELSE 1.0 END) AS score,
+            top.score,
             f.tier,
             f.title,
             f.raw_body
-        FROM files_fts
-        JOIN files f ON f.id = files_fts.rowid
-        WHERE files_fts MATCH ?1
-          AND f.path_norm >= ?2
-          AND f.path_norm < ?3
-        ORDER BY score ASC
-        LIMIT ?4
+        FROM (
+            SELECT
+                f.id AS id,
+                bm25(files_fts, 3.0, 1.0) * (CASE WHEN f.tier = 0 THEN 1.25 ELSE 1.0 END) AS score
+            FROM files_fts
+            JOIN files f ON f.id = files_fts.rowid
+            WHERE files_fts MATCH ?1
+              AND f.path_norm >= ?2
+              AND f.path_norm < ?3
+            ORDER BY score ASC
+            LIMIT ?4
+        ) AS top
+        JOIN files f ON f.id = top.id
+        ORDER BY top.score ASC
         ",
     )?;
 
@@ -725,6 +733,7 @@ pub fn truy_van_fts5(
 /// Quản lý chỉ mục nội dung FTS5 chạy nền, nhận sự kiện tăng dần từ NTFS USN Journal.
 pub struct ChiMucNoiDung {
     db_path: PathBuf,
+    conn_doc: Mutex<Option<Connection>>,
     dung: Arc<AtomicBool>,
     san_sang: Arc<AtomicBool>,
     so_tep_da_lap: Arc<AtomicU64>,
@@ -764,6 +773,7 @@ impl ChiMucNoiDung {
         (
             Self {
                 db_path,
+                conn_doc: Mutex::new(None),
                 dung,
                 san_sang,
                 so_tep_da_lap,
@@ -796,8 +806,15 @@ impl ChiMucNoiDung {
         gioi_han: usize,
     ) -> Result<(Vec<KetQuaFts5>, usize, Duration), String> {
         let t0 = Instant::now();
-        let conn = mo_ket_noi_doc(&self.db_path).map_err(|e| format!("Không mở được FTS5 DB: {e}"))?;
-        let (kq, tong) = truy_van_fts5(&conn, thu_muc, tu_khoa, gioi_han)
+        let mut guard = self.conn_doc.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            let conn =
+                mo_ket_noi_doc(&self.db_path).map_err(|e| format!("Không mở được FTS5 DB: {e}"))?;
+            let _ = conn.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;");
+            *guard = Some(conn);
+        }
+        let conn = guard.as_ref().unwrap();
+        let (kq, tong) = truy_van_fts5(conn, thu_muc, tu_khoa, gioi_han)
             .map_err(|e| format!("Lỗi truy vấn FTS5: {e}"))?;
         Ok((kq, tong, t0.elapsed()))
     }
