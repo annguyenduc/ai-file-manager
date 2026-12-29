@@ -406,9 +406,11 @@ pub fn dong_bo_thu_muc_don(conn: &mut Connection, dir: &Path) -> rusqlite::Resul
             let mut stmt = conn.prepare(
                 "SELECT id FROM files WHERE dir_norm = ?1 OR (path_norm >= ?2 AND path_norm < ?3)",
             )?;
-            stmt.query_map(params![dir_norm, prefix, end], |row| row.get(0))?
+            let ds = stmt
+                .query_map(params![dir_norm, prefix, end], |row| row.get(0))?
                 .filter_map(Result::ok)
-                .collect()
+                .collect();
+            ds
         };
         if !ids.is_empty() {
             let tx = conn.transaction()?;
