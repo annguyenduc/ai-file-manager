@@ -49,10 +49,10 @@ const DUOI_OFFICE_XML: &[&str] = &[
     "docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm", "ppsx", "odt", "ods", "odp",
 ];
 
-/// Giới hạn dung lượng tệp văn bản thuần để tránh phình DB với file log/bundle khổng lồ (2 MB).
-const TOI_DA_VAN_BAN_BYTES: u64 = 2 * 1024 * 1024;
-/// Giới hạn dung lượng gói Office XML (8 MB).
-const TOI_DA_OFFICE_BYTES: u64 = 8 * 1024 * 1024;
+/// Giới hạn dung lượng tệp văn bản thuần để tránh phình DB với file log/bundle khổng lồ (1 MB).
+const TOI_DA_VAN_BAN_BYTES: u64 = 1024 * 1024;
+/// Giới hạn dung lượng gói Office XML để tránh giải nén file nhúng hàng chục MB ảnh/MathType (1 MB).
+const TOI_DA_OFFICE_BYTES: u64 = 1024 * 1024;
 /// Giới hạn số ký tự lưu trong `raw_body` cho mỗi tệp (128 KB).
 const TOI_DA_RAW_BODY_BYTES: usize = 128 * 1024;
 
@@ -361,9 +361,9 @@ fn upsert_tep(
     raw_body: &str,
     existing_id: Option<i64>,
 ) -> rusqlite::Result<()> {
-    let title_fold = gap(title);
-    let body_fold = gap(raw_body);
     let raw_trimmed = cat_utf8(raw_body, TOI_DA_RAW_BODY_BYTES);
+    let title_fold = gap(title);
+    let body_fold = gap(&raw_trimmed);
 
     if let Some(id) = existing_id {
         conn.execute(
