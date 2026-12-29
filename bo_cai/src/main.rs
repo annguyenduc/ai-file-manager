@@ -1,4 +1,4 @@
-//! Bộ cài đặt / gỡ của Quản lý tệp (QuanLyTep-1.2.2-setup.exe).
+//! Bộ cài đặt / gỡ của Quản lý tệp (QuanLyTep-1.3.0-setup.exe).
 //!
 //! Có gói nối sau thì là bộ cài; không có gói (bản chép vào thư mục cài thành
 //! go_cai_dat.exe) thì là bộ gỡ / sửa đổi. Cài cho cả máy: manifest

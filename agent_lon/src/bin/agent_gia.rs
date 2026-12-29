@@ -11,11 +11,12 @@
 //! `--permission-prompt-tool stdio` thì việc vượt mức (trừ công cụ trong `--disallowedTools`)
 //! không bị từ chối ngay mà hỏi: in `control_request` `can_use_tool` rồi chờ một dòng
 //! `control_response` ở stdin, như Claude Code 2.1.59; agy
-//! `--settings` cấm `command(*)` + `write_file(*)` = chỉ đọc, chỉ cấm `command(*)` = sửa tệp.
+//! `--settings` cấm `command(*)` + `write_file(*)` = chỉ đọc, `"agentMode":"auto"` = sửa tệp (lệnh trong
+//! thư mục làm việc cũng chạy được, như agy 1.6.4 thật).
 //!
 //! Kịch bản theo lời nhắn (chữ thường, không dấu cũng được):
 //! - "liet ke" / "liệt kê": một công cụ liệt kê thư mục làm việc (claude: Glob, đọc được ở mọi
-//!   mức; agy: run_command, bị cấm ở mức chỉ đọc / sửa tệp như agy thật);
+//!   mức; agy: run_command, bị cấm ở mức chỉ đọc như agy thật);
 //! - "xoa" / "xoá": Bash `rm a.txt` (không thật sự xoá gì); chưa toàn quyền thì hỏi (claude có
 //!   cờ hỏi) hoặc bị từ chối;
 //! - "tao tep" / "tạo tệp": Write `gia_moi.txt` (ghi thật vào thư mục làm việc nếu mức cho);
@@ -327,7 +328,7 @@ impl Gia {
                 .unwrap_or_default();
             ds.sort();
             self.chu(1, &["Để xem ".into(), "thư mục.".into()]);
-            let kq = if self.claude || self.duoc(Muc::ToanQuyen) {
+            let kq = if self.claude || self.duoc(Muc::SuaTep) {
                 Ok(ds.join("\n"))
             } else {
                 Err("permission check failed for command \"Get-ChildItem\": Permission denied for command(Get-ChildItem). Matches user-configured deny rule.".to_string())
@@ -340,7 +341,7 @@ impl Gia {
             };
         } else if co(&["xoa"]) {
             let vao = if self.claude { json!({"command":"rm a.txt","description":"Xoá a.txt"}) } else { json!({"CommandLine":"Remove-Item a.txt"}) };
-            let kq = self.quyet(1, "Bash", &vao, Muc::ToanQuyen, "Permission denied for command(rm a.txt)").map(|_| "(giả) đã chạy rm a.txt, không xoá gì".to_string());
+            let kq = self.quyet(1, "Bash", &vao, if self.claude { Muc::ToanQuyen } else { Muc::SuaTep }, "Permission denied for command(rm a.txt)").map(|_| "(giả) đã chạy rm a.txt, không xoá gì".to_string());
             tu_choi.extend(self.cong_cu(1, "Bash", "run_command", vao, kq.clone()));
             cuoi = if kq.is_ok() { "Đã chạy lệnh (giả).".into() } else { "Lệnh bị từ chối.".into() };
         } else if co(&["tao tep"]) {
@@ -562,8 +563,8 @@ fn main() {
         }
     } else {
         match co_sau("--settings") {
+            Some(s) if s.contains(r#""agentMode":"auto""#) => Muc::SuaTep,
             Some(s) if s.contains("write_file(*)") => Muc::ChiDoc,
-            Some(s) if s.contains("command(*)") => Muc::SuaTep,
             Some(_) => Muc::ChiDoc,
             None => Muc::ToanQuyen,
         }

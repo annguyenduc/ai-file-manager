@@ -197,11 +197,15 @@ export struct LoiTatGD {
     // Biểu tượng riêng của Windows cho mục (đúng hình File Explorer vẽ); trống tới khi có, trong
     // lúc đó vẽ ký tự của `bieu_tuong`.
     hinh: image,
-    // 0 Home, 1 pinned folder (Quick access), 2 drive (indented under This PC),
-    // 3 common folder, 4 This PC.
-    // 0 Trang chủ, 1 thư mục ghim (Truy cập nhanh), 2 ổ đĩa (thụt dưới Máy này),
-    // 3 thư mục quen, 4 Máy này.
+    // 0 Home and Desktop, 1 pinned folder (Quick access), 2 drive (indented under This PC),
+    // 3 personal folder, 4 This PC, 5 Libraries and Network, 6 cloud (OneDrive, pinned cloud folders).
+    // 0 Trang chủ và Màn hình nền, 1 thư mục ghim (Truy cập nhanh), 2 ổ đĩa (thụt dưới Máy này),
+    // 3 thư mục cá nhân, 4 Máy này, 5 Thư viện và Mạng, 6 đám mây (OneDrive, thư mục đám mây đã ghim).
     nhom: int,
+    // First and last row of its cluster (groups 1, 3, 6: reordered by dragging); -1 elsewhere.
+    // Hàng đầu và hàng cuối của cụm chứa nó (nhóm 1, 3, 6: kéo để đổi thứ tự); nơi khác là -1.
+    cum_dau: int,
+    cum_cuoi: int,
     // Used fraction of the drive (0..1); negative means not read (removable, network drives).
     // Phần đã dùng của ổ (0..1); âm là không đọc (ổ rời, ổ mạng).
     da_dung: float,
@@ -313,6 +317,9 @@ export struct NganGD {
     // Một máy trong mạng (`\\tên`, các thư mục chia sẻ) hay một thư viện (các thư mục của nó gộp
     // lại): không tạo được gì ở đó.
     may_chu: bool,
+    // On a phone or camera: the search box only filters the open folder.
+    // Nằm trên điện thoại, máy ảnh: ô tìm chỉ lọc thư mục đang mở.
+    thiet_bi: bool,
     // Virtual page: item count of the first section (placed before the items of the next section).
     // Trang ảo: số mục của khối đầu (đứng trước các mục của khối sau).
     so_khoi_dau: int,
@@ -331,6 +338,13 @@ export struct NganGD {
     // Every visible item is selected (the checkbox in the header row).
     // Mọi mục đang hiện đều đã chọn (ô đánh dấu ở hàng tiêu đề).
     chon_het: bool,
+    // This visit of this pane (changes with every navigation, tab switch, new search), and where to
+    // scroll to when it changes: the index of the item at the top, -1 for the top of the list or the
+    // selected item.
+    // Lần ghé này của ngăn này (đổi mỗi lần điều hướng, đổi tab, tìm câu mới), và chỗ cần cuộn tới
+    // khi nó đổi: chỉ số của mục ở mép trên, -1 là đầu danh sách hoặc mục đang chọn.
+    noi: string,
+    cuon_ve: float,
 }
 
 // Info for the "Preview" pane (selected item of the active pane).
@@ -401,6 +415,8 @@ export global GD {
     // ----- Dữ liệu do Rust đặt -----
     in property <[TabGD]> tab;
     in property <int> tab_hien;
+    // Tabs that repeat the address of another one. / Số tab trùng địa chỉ với tab khác.
+    in property <int> so_tab_trung;
     in-out property <string> dia_chi;
     // The last path segments, shown in the address bar when not typing.
     // Các mảnh cuối của đường dẫn, hiện ở ô địa chỉ khi không gõ.
@@ -480,6 +496,11 @@ export global GD {
     in property <[HieuNangGD]> hieu_nang;
     in-out property <bool> mo_cong_cu_ngan: true;
     in-out property <bool> mo_hieu_nang_ngan: true;
+    // The clusters of shortcuts ("Pinned", "Personal", "Cloud"), open or closed the same way.
+    // Các cụm lối tắt ("Đã ghim", "Cá nhân", "Đám mây"), cũng mở hay đóng như vậy.
+    in-out property <bool> mo_ghim_ngan: true;
+    in-out property <bool> mo_ca_nhan_ngan: true;
+    in-out property <bool> mo_dam_may_ngan: true;
     callback chay_cong_cu(int);
     callback nhip_hieu_nang();
     callback mo_quan_ly_tac_vu();
@@ -694,6 +715,10 @@ export global GD {
     in property <bool> dang_tam_dung;
     in property <string> chi_tiet_viec;
     in-out property <bool> hien_chi_tiet_viec;
+    // The running job is in the separate job window (src/cua_so_viec.rs).
+    // Việc đang chạy nằm ở cửa sổ việc tách rời (src/cua_so_viec.rs).
+    in property <bool> viec_o_cua_so_rieng;
+    callback xem_viec();
     callback tam_dung_viec();
     // Redo (Ctrl+Y) of the last undo, with a description for the tooltip.
     // Làm lại (Ctrl+Y) lần vừa hoàn tác, kèm câu mô tả cho tooltip.
@@ -843,6 +868,7 @@ export global GD {
     callback them_tab();
     callback dong_tab(int);
     callback dong_tab_hien();
+    callback don_tab_trung();
     callback chon_tab(int);
     callback lui();
     callback toi();
@@ -958,6 +984,9 @@ export global GD {
     // A pane reports its grid column count, rows per column (List layout) and its width.
     // Ngăn báo số cột lưới, số hàng mỗi cột (kiểu Danh sách) và bề rộng của nó.
     callback bao_luoi(int, int, int, length);
+    // A pane reports its scroll position for the visit `NganGD.noi` (see `cuon_ve`).
+    // Ngăn báo vị trí cuộn của lần ghé `NganGD.noi` (xem `cuon_ve`).
+    callback bao_cuon(int, string, float);
     // Details column: resize (id, width), mouse release (save), toggle, move (id, -1 / +1), size to fit.
     // Cột Chi tiết: kéo giãn (mã, bề rộng), thả chuột (lưu), bật / tắt, dời (mã, -1 / +1), vừa nội dung.
     callback doi_rong_cot(int, length);
@@ -1033,15 +1062,8 @@ export global GD {
     // Right-click on a navigation pane shortcut (path), on a tab (position).
     // Chuột phải trên lối tắt của ngăn điều hướng (đường dẫn), trên tab (vị trí).
     callback menu_loi_tat(string);
-    // Quick access group in `loi_tat`: first and last row (-1: none); dragging a row inside it calls
-    // xep_loi_tat(row, new row).
-    // Cụm Truy cập nhanh trong `loi_tat`: hàng đầu và hàng cuối (-1: không có); kéo một hàng trong đó
-    // thì gọi xep_loi_tat(hàng, hàng mới).
-    in property <int> loi_tat_dau: -1;
-    in property <int> loi_tat_cuoi: -1;
-    // Last row of the pinned folders (-1: none pinned); the personal folders follow it.
-    // Hàng cuối của thư mục ghim (-1: chưa ghim gì); thư mục cá nhân đứng ngay sau.
-    in property <int> loi_tat_ghim_cuoi: -1;
+    // Dragging a row of `loi_tat` inside its cluster calls xep_loi_tat(row, new row).
+    // Kéo một hàng của `loi_tat` trong cụm của nó thì gọi xep_loi_tat(hàng, hàng mới).
     callback xep_loi_tat(int, int);
     // Largest preview image box, in physical pixels (width, height, height for documents).
     // Ô hình xem trước lớn nhất, theo điểm thật (rộng, cao, cao cho tài liệu).

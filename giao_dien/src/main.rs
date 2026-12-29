@@ -19,6 +19,7 @@
 
 mod agent_gd;
 mod bang_tam;
+mod bat_explorer;
 mod bieu_tuong_tep;
 mod cai_cli;
 mod cai_dat;
@@ -32,6 +33,8 @@ mod dai_dien;
 mod chup;
 mod che_do;
 mod cua_so_khung;
+mod cua_so_viec;
+mod dam_may;
 mod dia_chi;
 mod dieu_huong;
 mod dieu_khien;
@@ -68,12 +71,14 @@ mod ti_le;
 mod quet;
 mod tieu_diem;
 mod the_bay;
+mod thiet_bi;
 mod tim_ca_may;
 mod tim_thu_muc;
 mod trang_ao;
 mod theo_doi;
 mod tu_do;
 mod tuy_chon;
+mod viec_ngoai;
 mod xem_gd;
 mod xem_nhanh;
 
@@ -98,6 +103,15 @@ fn main() -> ExitCode {
                 println!("{cau}");
                 ExitCode::SUCCESS
             }
+            Err(cau) => {
+                eprintln!("{cau}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if tham_so.cua_so_viec {
+        return match cua_so_viec::chay(tham_so) {
+            Ok(()) => ExitCode::SUCCESS,
             Err(cau) => {
                 eprintln!("{cau}");
                 ExitCode::FAILURE
@@ -147,10 +161,19 @@ fn mot_cua_so(tham_so: &ThamSo, cai_dat: &cai_dat::CaiDat, ten: &mot_cua_so::Ten
     }
     // An instance is already running.
     // Đã có bản đang chạy.
-    if tham_so.cua_so_moi || (cai_dat.cua_so_moi && !tham_so.chi_gui) {
+    if tham_so.cua_so_moi {
         return Some(false);
     }
     let duong = tham_so.thu_muc.as_ref().map(|d| tuyet_doi(d));
+    if cai_dat.cua_so_moi && !tham_so.chi_gui {
+        // New windows for new folders only: a folder already open in some window is shown there.
+        // Cửa sổ mới chỉ cho thư mục chưa mở: thư mục đang mở ở cửa sổ nào thì tới cửa sổ đó.
+        let da_mo = duong.as_ref().is_some_and(|d| {
+            let (thu_muc, chon) = mot_cua_so::tach_tep(d);
+            keo_tab::nho_cua_so_khac(&thu_muc, chon.as_deref(), true)
+        });
+        return if da_mo { None } else { Some(false) };
+    }
     match mot_cua_so::gui(ten, duong.as_deref(), true) {
         Ok(()) => None,
         Err(loi) if tham_so.chi_gui => {
@@ -179,16 +202,16 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     // Ngôn ngữ cho chữ phía Rust từ đây (chữ Slint đổi theo khi đã có cửa sổ).
     loi::ngon_ngu::dat(cai_dat.ngon_ngu.giai());
     let ten_phien = mot_cua_so::TenPhien::tu(tham_so.ten_phien.as_deref());
-    let Some(ban_chinh) = mot_cua_so(&tham_so, &cai_dat, &ten_phien) else {
-        // Forwarded to the running instance.
-        // Đã gửi sang bản đang chạy.
-        return Ok(());
-    };
     mot_cua_so::dat_cau_hinh(mot_cua_so::CauHinh {
         tu_dong,
         ten_phien: tham_so.ten_phien.clone(),
         du_lieu: tham_so.du_lieu.as_ref().map(|d| std::path::absolute(d).unwrap_or_else(|_| d.clone())),
     });
+    let Some(ban_chinh) = mot_cua_so(&tham_so, &cai_dat, &ten_phien) else {
+        // Forwarded to the running instance.
+        // Đã gửi sang bản đang chạy.
+        return Ok(());
+    };
 
     // The background thread fetching Windows file icons starts first, in parallel with building the window.
     // Luồng nền lấy biểu tượng tệp của Windows chạy trước, song song với việc dựng cửa sổ.
@@ -222,7 +245,7 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     // Thư mục mở đầu: theo tham số (tệp thì thư mục chứa nó; Trang chủ, Máy này giữ
     // nguyên), không có thì theo cài đặt "Mở ứng dụng tại".
     let thu_muc = match &tham_so.thu_muc {
-        Some(duong) if loi::vi_tri_ao::cua(duong).is_some() => duong.clone(),
+        Some(duong) if loi::vi_tri_ao::cua(duong).is_some() || thiet_bi::la(duong) => duong.clone(),
         Some(duong) => {
             let duong = tuyet_doi(duong);
             if duong.is_file() && !loi::vi_tri_ao::la_thu_vien(&duong) {
@@ -296,7 +319,7 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     if tham_so.chia_doi {
         gd.invoke_bat_tat_chia_doi();
         if let Some(phai) = &tham_so.thu_muc_phai {
-            let phai = std::path::absolute(phai).unwrap_or_else(|_| phai.clone());
+            let phai = tuyet_doi(phai);
             gd.invoke_kich_hoat_ngan(1);
             gd.invoke_mo_loi_tat(phai.to_string_lossy().as_ref().into());
             gd.invoke_kich_hoat_ngan(0);
@@ -345,13 +368,16 @@ fn chay(tham_so: ThamSo) -> Result<(), String> {
     agent_gd::dong();
     tim_ca_may::dong();
     hinh_xem::dong();
+    // A disk write still running in this process is finished first: ending now would leave it half done.
+    // Việc ghi đĩa còn chạy trong tiến trình này thì làm nốt: kết thúc ngay sẽ để lại việc dở dang.
+    quy_tac_gd::cho_ghi_xong();
     ket_qua
 }
 
 /// Absolute path; virtual locations (`::{CLSID}`: Home, This PC) kept as is.
 /// Đường dẫn tuyệt đối; vị trí ảo (`::{CLSID}`: Trang chủ, Máy này) giữ nguyên.
 fn tuyet_doi(d: &std::path::Path) -> std::path::PathBuf {
-    if loi::vi_tri_ao::cua(d).is_some() {
+    if loi::vi_tri_ao::cua(d).is_some() || thiet_bi::la(d) {
         return d.to_path_buf();
     }
     std::path::absolute(d).unwrap_or_else(|_| d.to_path_buf())

@@ -243,7 +243,7 @@ fn can_doc(t: &mut TrangThai, duong: PathBuf, muc: &MucTep, cot: &[i32]) -> Opti
 /// Giá trị của một hàng cho danh sách: phần bộ đệm đã có; phần còn lại hỏi ở luồng nền (danh sách
 /// vẽ lại khi có). Thư mục thì không có.
 pub fn cua(thu_muc: &Path, muc: &MucTep, cot: &[i32]) -> GiaTri {
-    if muc.la_thu_muc || cot.is_empty() {
+    if muc.la_thu_muc || cot.is_empty() || crate::thiet_bi::la(thu_muc) {
         return Vec::new();
     }
     let duong = thu_muc.join(&muc.ten);
@@ -263,7 +263,8 @@ pub fn cua(thu_muc: &Path, muc: &MucTep, cot: &[i32]) -> GiaTri {
 /// asked again (`xem_gd::nap_thuoc_tinh`) when it is done.
 /// Đọc một lô tệp cho việc sắp xếp hay nhóm (rỗng: không còn ngăn nào chờ); xong thì hỏi lại các
 /// ngăn (`xem_gd::nap_thuoc_tinh`).
-pub fn hoi_lo(cac: Vec<(PathBuf, MucTep)>, cot: &[i32]) {
+pub fn hoi_lo(mut cac: Vec<(PathBuf, MucTep)>, cot: &[i32]) {
+    cac.retain(|(d, _)| !crate::thiet_bi::la(d));
     let lo: Vec<Viec> = TT.with(|t| {
         let mut t = t.borrow_mut();
         cac.into_iter().filter_map(|(d, m)| can_doc(&mut t, d.join(&m.ten), &m, cot)).collect()

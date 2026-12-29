@@ -33,6 +33,11 @@ pub const THU_VIEN: &str = "::{031E4825-7B94-4dc3-B131-E946B44C8DD5}";
 /// Quick access: Windows 11 treats it as Home.
 /// Truy cập nhanh (Quick access): Windows 11 coi như Trang chủ.
 const TRUY_CAP_NHANH: &str = "::{679f85cb-0220-4080-b29b-5540cc05aab6}";
+/// Phones, tablets and cameras (MTP / PTP) have no drive letter: their folders are written
+/// `<THIET_BI>\<device>\<storage>\DCIM\…`, with the names Windows shows (giao_dien/src/thiet_bi.rs).
+/// Điện thoại, máy tính bảng, máy ảnh (MTP / PTP) không có chữ ổ: thư mục của chúng viết là
+/// `<THIET_BI>\<thiết bị>\<bộ nhớ>\DCIM\…`, theo tên Windows hiện (giao_dien/src/thiet_bi.rs).
+pub const THIET_BI: &str = "::{35786D3C-B075-49b9-88DD-029876E11C01}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViTriAo {
@@ -86,7 +91,8 @@ pub fn nhan_dien(van_ban: &str) -> Option<ViTriAo> {
     if la(TRANG_CHU) || la(TRUY_CAP_NHANH) || la(THU_VIEN_ANH) || matches!(thuong, "home" | "trang chu" | "quick access" | "truy cap nhanh") {
         return Some(ViTriAo::TrangChu);
     }
-    if la(MAY_NAY) || matches!(thuong, "mycomputerfolder" | "this pc" | "may nay" | "thispcfolder") {
+    // The list of devices is This PC itself. / Danh sách thiết bị chính là Máy này.
+    if la(MAY_NAY) || la(THIET_BI) || matches!(thuong, "mycomputerfolder" | "this pc" | "may nay" | "thispcfolder") {
         return Some(ViTriAo::MayNay);
     }
     if la(CAI_DAT) || matches!(thuong, "settings" | "cai dat") {
@@ -139,6 +145,77 @@ pub fn cua(duong: &Path) -> Option<ViTriAo> {
     nhan_dien(s)
 }
 
+/// Names below [`THIET_BI`]: device, storage, folders… `None` for any other path.
+/// Các tên dưới [`THIET_BI`]: thiết bị, bộ nhớ, thư mục… `None` với đường dẫn khác.
+pub fn manh_thiet_bi(duong: &Path) -> Option<Vec<String>> {
+    let s = duong.to_str()?;
+    let dau = s.get(..THIET_BI.len())?;
+    if !dau.eq_ignore_ascii_case(THIET_BI) {
+        return None;
+    }
+    let con = s[THIET_BI.len()..].strip_prefix('\\')?;
+    let ds: Vec<String> = con.split('\\').filter(|m| !m.is_empty()).map(str::to_string).collect();
+    (!ds.is_empty()).then_some(ds)
+}
+
+/// A device (phone, camera…) or something on it.
+/// Một thiết bị (điện thoại, máy ảnh…) hoặc thứ nằm trên nó.
+pub fn la_thiet_bi(duong: &Path) -> bool {
+    manh_thiet_bi(duong).is_some()
+}
+
+/// The device itself (its storages are listed there; nothing can be created at this level).
+/// Chính thiết bị (ở đó liệt kê các bộ nhớ; không tạo được gì ở cấp này).
+pub fn la_goc_thiet_bi(duong: &Path) -> bool {
+    manh_thiet_bi(duong).is_some_and(|m| m.len() == 1)
+}
+
+/// Name of an item on a device as one path segment: a phone may use characters Windows paths reserve
+/// ("a:b" would even replace the whole path when joined).
+/// Tên một mục trên thiết bị thành một mảnh đường dẫn: điện thoại có thể dùng ký tự mà đường dẫn
+/// Windows dành riêng ("a:b" khi nối còn thay luôn cả đường dẫn).
+pub fn ten_tren_thiet_bi(ten: &str) -> String {
+    let s: String = ten
+        .chars()
+        .map(|c| match c {
+            ':' => '\u{A789}',
+            '\\' | '/' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    match s.as_str() {
+        "" | "." | ".." => "_".to_string(),
+        _ => s,
+    }
+}
+
+/// A device path as people read it: `This PC\Phone\Internal storage\DCIM`, like File Explorer.
+/// Đường dẫn thiết bị theo cách người đọc: `Máy này\Điện thoại\Bộ nhớ trong\DCIM`, như File Explorer.
+pub fn chu_thiet_bi(duong: &Path) -> Option<String> {
+    let m = manh_thiet_bi(duong)?;
+    Some(format!("{}\\{}", ViTriAo::MayNay.ten(), m.join("\\")))
+}
+
+/// The reverse of [`chu_thiet_bi`] for typed text, in either language. `This PC\C:\…` is not a device.
+/// Ngược với [`chu_thiet_bi`] cho chữ gõ vào, theo cả hai ngôn ngữ. `Máy này\C:\…` không phải thiết bị.
+pub fn doc_chu_thiet_bi(van_ban: &str) -> Option<PathBuf> {
+    let s = van_ban.trim().trim_matches('"').trim();
+    let thang = PathBuf::from(s);
+    if la_thiet_bi(&thang) {
+        return Some(thang);
+    }
+    let (dau, con) = s.split_once(['\\', '/'])?;
+    if !matches!(crate::bo_dau::gap(dau.trim()).as_str(), "may nay" | "this pc") {
+        return None;
+    }
+    let ds: Vec<&str> = con.split(['\\', '/']).filter(|m| !m.is_empty()).collect();
+    if ds.is_empty() || ds[0].contains(':') {
+        return None;
+    }
+    Some(PathBuf::from(format!("{THIET_BI}\\{}", ds.join("\\"))))
+}
+
 /// `\\name` alone (a computer of the network, not yet a shared folder). `\\?\` and `\\.\` are not computers.
 /// Riêng `\\tên` (một máy trong mạng, chưa tới thư mục chia sẻ). `\\?\` và `\\.\` không phải máy.
 pub fn la_may_chu(duong: &Path) -> bool {
@@ -167,6 +244,30 @@ pub fn la_goc_o(duong: &Path) -> bool {
 #[cfg(test)]
 mod kiem_thu {
     use super::*;
+
+    #[test]
+    fn duong_thiet_bi() {
+        let goc = PathBuf::from(format!("{THIET_BI}\\XQ-DQ72"));
+        let sau = goc.join("Bộ nhớ trong").join("DCIM");
+        assert!(la_goc_thiet_bi(&goc) && la_thiet_bi(&sau) && !la_goc_thiet_bi(&sau));
+        assert!(cua(&goc).is_none() && cua(&sau).is_none());
+        assert_eq!(cua(Path::new(THIET_BI)), Some(ViTriAo::MayNay));
+        assert_eq!(manh_thiet_bi(&sau).unwrap(), ["XQ-DQ72", "Bộ nhớ trong", "DCIM"]);
+        assert!(!la_thiet_bi(Path::new(r"C:\Windows")) && !la_thiet_bi(Path::new(MAY_NAY)) && !la_thiet_bi(Path::new(THIET_BI)));
+        // Joining keeps the parent whatever the phone's name is.
+        // Nối tên nào của điện thoại cũng giữ được thư mục cha.
+        for ten in ["F:", "a:b", "x/y", r"\\m\c", "..", ""] {
+            let d = sau.join(ten_tren_thiet_bi(ten));
+            assert_eq!(d.parent(), Some(sau.as_path()), "{ten}");
+        }
+        let chu = chu_thiet_bi(&sau).unwrap();
+        assert!(chu.ends_with(r"\XQ-DQ72\Bộ nhớ trong\DCIM") && !chu.starts_with("::"));
+        assert_eq!(doc_chu_thiet_bi(&chu), Some(sau.clone()));
+        assert_eq!(doc_chu_thiet_bi(r"this pc\XQ-DQ72\Bộ nhớ trong/DCIM\"), Some(sau));
+        assert_eq!(doc_chu_thiet_bi(r"Máy này\C:\Windows"), None);
+        assert_eq!(doc_chu_thiet_bi("Máy này"), None);
+        assert_eq!(doc_chu_thiet_bi(r"C:\Windows"), None);
+    }
 
     #[test]
     fn nhan_ra_cach_viet() {

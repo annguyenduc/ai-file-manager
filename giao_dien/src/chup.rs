@@ -51,10 +51,15 @@ pub(crate) fn ghi_png(tep: &Path, diem: &[u8], rong: u32, cao: u32) -> Result<()
 /// Captures the window and writes a PNG. Returns the image size (px).
 /// Chụp cửa sổ và ghi PNG. Trả về kích thước ảnh (điểm ảnh).
 pub fn chup(ui: &CuaSo, tep: &Path, vung: Option<VungChup>) -> Result<(u32, u32), String> {
-    let anh = ui.window().take_snapshot().map_err(|loi| format!("Slint không chụp được cửa sổ: {loi}"))?;
+    chup_cua_so(ui.window(), tep, vung)
+}
+
+/// Same, for any window. / Như trên, cho cửa sổ bất kỳ.
+pub fn chup_cua_so(cua_so: &slint::Window, tep: &Path, vung: Option<VungChup>) -> Result<(u32, u32), String> {
+    let anh = cua_so.take_snapshot().map_err(|loi| format!("Slint không chụp được cửa sổ: {loi}"))?;
     let (mut diem, mut rong, mut cao) = (anh.as_bytes().to_vec(), anh.width(), anh.height());
     if let Some([x, y, w, h]) = vung {
-        let ty_le = ui.window().scale_factor();
+        let ty_le = cua_so.scale_factor();
         let rong_lg = rong as f32 / ty_le;
         let x = if x < 0.0 { rong_lg + x } else { x };
         let doi = |v: f32| (v * ty_le).round().max(0.0) as u32;

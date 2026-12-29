@@ -22,6 +22,7 @@ pub mod van_ban;
 #[cfg(test)]
 mod thu_tam;
 
+pub use ap_dung::theo_doi::{NguoiNghe, Pha, TraLoi};
 pub use ap_dung::{ap_dung, ap_dung_voi, BanTrongThung, LoiBuoc, NhatKy, TienDo, ViecDaLam};
 pub use hoan_tac::{hoan_tac, ke_hoach_lam_lai, KetQua, KetQuaViec};
 pub use ke_hoach::{Buoc, HanhDong, KeHoach, LoaiViec, XungDot};

@@ -174,8 +174,12 @@ pub(crate) fn loi_tam_thoi_khi_mo(p: &Path) -> bool {
 /// Chỉ ghi khi loại tệp thật sự không có hình: nếu lúc này tệp lại đang bị
 /// khoá (lỗi nhất thời làm các cách tạo hình đều hỏng) thì không ghi gì.
 fn ghi_khong_co(ghi: &Sender<LenhGhi>, v: &Viec, ngay: i64, kich: u64) -> Lam {
-    let dam_may = std::fs::metadata(&v.duong_dan).is_ok_and(|m| tep::chi_o_dam_may(&m));
-    if dam_may || loi_tam_thoi_khi_mo(&v.duong_dan) {
+    let md = std::fs::metadata(&v.duong_dan).ok();
+    let dam_may = md.as_ref().is_some_and(tep::chi_o_dam_may);
+    // The file changed while its image was being made: it was read half written.
+    // Tệp đổi trong lúc đang tạo hình: vừa đọc phải bản ghi dở.
+    let dang_ghi = md.as_ref().is_some_and(|m| tep::thuoc_tinh(m) != (ngay, kich));
+    if dam_may || dang_ghi || loi_tam_thoi_khi_mo(&v.duong_dan) {
         return Lam::Xong(KetQuaHinh::KhongCoHinh, Nguon::TamLoi);
     }
     let _ = ghi.send(LenhGhi::Ghi(DongMoi {

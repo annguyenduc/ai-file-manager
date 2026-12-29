@@ -60,10 +60,11 @@ pub enum LenhApp {
     ThuTuMacDinh,
     DuaLen,
     DuaXuong,
+    DonTabTrung,
 }
 
 impl LenhApp {
-    const TAT_CA: [LenhApp; 17] = [
+    const TAT_CA: [LenhApp; 18] = [
         LenhApp::MoTabMoi,
         LenhApp::MoNganKia,
         LenhApp::MoViTri,
@@ -81,6 +82,7 @@ impl LenhApp {
         LenhApp::ThuTuMacDinh,
         LenhApp::DuaLen,
         LenhApp::DuaXuong,
+        LenhApp::DonTabTrung,
     ];
 
     /// From its number (`LenhApp as u32`), as carried in the Windows 11-style menu's commands.
@@ -109,6 +111,7 @@ impl LenhApp {
             LenhApp::DongTab => loi::ngon_ngu::tr("&Close tab", "Đón&g tab"),
             LenhApp::DongTabKhac => loi::ngon_ngu::tr("Close &other tabs", "Đóng các tab &khác"),
             LenhApp::DongTabPhai => loi::ngon_ngu::tr("Close tabs to the &right", "Đóng các tab bên &phải"),
+            LenhApp::DonTabTrung => loi::ngon_ngu::tr("Close dup&licate tabs", "Dọn tab t&rùng địa chỉ"),
             LenhApp::SaoChepDiaChi => loi::ngon_ngu::tr("&Copy address", "&Sao chép địa chỉ"),
             LenhApp::SaoChepDiaChiChu => loi::ngon_ngu::tr("Copy address as &text", "Sao chép địa chỉ dạng &chữ"),
             LenhApp::SuaDiaChi => loi::ngon_ngu::tr("&Edit address", "Sử&a địa chỉ"),
@@ -132,6 +135,7 @@ impl LenhApp {
             LenhApp::NhanDoiTab => "\u{E8C8}",      // Copy (chep)
             LenhApp::DongTab => "\u{E711}",         // Cancel (huy)
             LenhApp::DongTabKhac | LenhApp::DongTabPhai => "\u{E711}",
+            LenhApp::DonTabTrung => "\u{EA99}",      // Broom (don_tab)
             LenhApp::SaoChepDiaChi => "\u{E8C8}",    // Copy (chep)
             LenhApp::SaoChepDiaChiChu => "\u{E71B}", // Link (lien_ket)
             LenhApp::SuaDiaChi => "\u{E70F}",        // Edit (doi_ten)
@@ -350,7 +354,7 @@ pub fn cac_lenh_app(kieu: &KieuMenu) -> Vec<LenhApp> {
             ds
         }
         KieuMenu::Nen { .. } => vec![LenhApp::LamMoi],
-        KieuMenu::Tab { .. } => vec![LenhApp::TabMoi, LenhApp::NhanDoiTab, LenhApp::DongTab, LenhApp::DongTabPhai, LenhApp::DongTabKhac],
+        KieuMenu::Tab { .. } => vec![LenhApp::TabMoi, LenhApp::NhanDoiTab, LenhApp::DongTab, LenhApp::DongTabPhai, LenhApp::DongTabKhac, LenhApp::DonTabTrung],
         KieuMenu::DiaChi { .. } => vec![LenhApp::SaoChepDiaChi, LenhApp::SaoChepDiaChiChu, LenhApp::SuaDiaChi, LenhApp::XoaLichSuDiaChi],
     }
 }
@@ -371,6 +375,7 @@ fn vi_tri_nhanh(m: &MucMenu) -> Option<(usize, usize)> {
 pub fn lenh_bi_mo(l: LenhApp, kieu: &KieuMenu) -> bool {
     match (l, kieu) {
         (LenhApp::DongTabKhac, KieuMenu::Tab { so_tab, .. }) => *so_tab <= 1,
+        (LenhApp::DonTabTrung, _) => crate::dieu_khien::bo_hien_tai().is_some_and(|bo| bo.trang_thai.borrow().tab_trung().is_empty()),
         (LenhApp::DongTabPhai, KieuMenu::Tab { vi_tri, so_tab }) => vi_tri + 1 >= *so_tab,
         (LenhApp::SaoChepDiaChi, KieuMenu::DiaChi { duong }) => la_ao(duong),
         (LenhApp::SaoChepDiaChiChu, KieuMenu::DiaChi { duong }) => chu_dia_chi(duong).is_none(),
@@ -385,6 +390,9 @@ pub fn lenh_bi_mo(l: LenhApp, kieu: &KieuMenu) -> bool {
 pub fn chu_dia_chi(duong: &Path) -> Option<String> {
     if let Some(v) = loi::vi_tri_ao::cua(duong) {
         return Some(v.ten().to_string());
+    }
+    if let Some(chu) = loi::vi_tri_ao::chu_thiet_bi(duong) {
+        return Some(chu);
     }
     (!la_ao(duong)).then(|| duong.to_string_lossy().into_owned())
 }
@@ -448,7 +456,7 @@ fn duong_muc(thu_muc: &Path, m: &loi::MucTep) -> Option<(PathBuf, bool)> {
     match &m.phu {
         Some(p) if !p.duong.as_os_str().is_empty() => Some((p.duong.clone(), m.la_thu_muc)),
         Some(_) => None,
-        None if la_ao(thu_muc) => None,
+        None if la_ao(thu_muc) && !crate::thiet_bi::la(thu_muc) => None,
         None => Some((thu_muc.join(&m.ten), m.la_thu_muc)),
     }
 }
@@ -826,7 +834,7 @@ pub(crate) fn lam_app(bo: &BoDieuKhien, lenh: LenhApp, kieu: &KieuMenu) {
             _ => {}
         },
         (LenhApp::SaoChepDuongDan, KieuMenu::Muc(m)) => {
-            let chu: Vec<String> = m.cac.iter().map(|(d, _)| d.to_string_lossy().into_owned()).collect();
+            let chu: Vec<String> = m.cac.iter().map(|(d, _)| chu_dia_chi(d).unwrap_or_else(|| d.to_string_lossy().into_owned())).collect();
             match bang_tam::ghi_chu(&chu.join("\r\n"), hwnd_cua(bo)) {
                 Ok(()) => bo.bao(&loi::trf!("Copied the path of {}.", "Đã chép đường dẫn của {}.", m.goi())),
                 Err(e) => bo.bao(&e),
@@ -898,6 +906,7 @@ pub(crate) fn lam_app(bo: &BoDieuKhien, lenh: LenhApp, kieu: &KieuMenu) {
             crate::dia_chi::xoa_da_go();
             bo.bao(loi::ngon_ngu::tr("Cleared the typed address history.", "Đã xoá lịch sử địa chỉ đã gõ."));
         }
+        (LenhApp::DonTabTrung, _) => bo.don_tab_trung(),
         (LenhApp::DongTabKhac, KieuMenu::Tab { vi_tri, .. }) => {
             let Some(ui) = bo.ui() else { return };
             let so_tab = bo.trang_thai.borrow().so_tab();
@@ -1343,7 +1352,10 @@ mod kiem_thu {
         let hai = muc(&[(r"C:\a\x.txt", false), (r"C:\a\y", true)], NoiBam::DanhSach);
         assert_eq!(cac_lenh_app(&KieuMenu::Muc(hai)), [LenhApp::SaoChepDuongDan]);
         assert_eq!(cac_lenh_app(&KieuMenu::Nen { so_ngan: 0, thu_muc: None }), [LenhApp::LamMoi]);
-        assert_eq!(cac_lenh_app(&KieuMenu::Tab { vi_tri: 0, so_tab: 1 }).len(), 5);
+        assert_eq!(
+            cac_lenh_app(&KieuMenu::Tab { vi_tri: 0, so_tab: 1 }),
+            [LenhApp::TabMoi, LenhApp::NhanDoiTab, LenhApp::DongTab, LenhApp::DongTabPhai, LenhApp::DongTabKhac, LenhApp::DonTabTrung]
+        );
     }
 
     #[test]

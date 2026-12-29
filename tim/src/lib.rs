@@ -1,7 +1,7 @@
 //! Find files and folders by name across whole drives, instantly, with normal user rights.
 //! Tìm tệp và thư mục theo tên trên cả ổ đĩa, tức thì, bằng quyền thường.
 //!
-//! Design follows the phase-1 summary (`2_XU_LY/nghien_cuu/phase_1.md`):
+//! Design follows the phase-1 summary (`.research/phase_1.md`):
 //! - Build the first name list by walking the whole drive with many threads (drive C: 12 to 15 seconds).
 //! - Save to disk one file holding names, parent-child links, folder file IDs and the
 //!   USN journal position.
@@ -12,7 +12,7 @@
 //!   (FAT32...): re-walk the whole root in the background, still searching the old list meanwhile.
 //! - Retry queue for folders that cannot be opened.
 //! - Does not read the MFT, does not open the drive for raw data, does not require admin rights.
-//! Thiết kế theo tổng kết pha 1 (`2_XU_LY/nghien_cuu/phase_1.md`):
+//! Thiết kế theo tổng kết pha 1 (`.research/phase_1.md`):
 //! - Lập danh sách tên lần đầu bằng duyệt cả ổ nhiều luồng (ổ C: 12 tới 15 giây).
 //! - Lưu xuống đĩa một tệp gồm tên, quan hệ cha con, mã tệp của thư mục và vị
 //!   trí nhật ký USN.

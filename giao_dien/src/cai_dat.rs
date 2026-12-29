@@ -355,6 +355,11 @@ pub struct BoCuc {
     // Chế độ Truy cập nhanh: khối Công cụ hệ thống và khối Hiệu năng đang mở.
     pub mo_cong_cu: bool,
     pub mo_hieu_nang: bool,
+    // Quick access mode: the Pinned, Personal and Cloud clusters are closed.
+    // Chế độ Truy cập nhanh: các cụm Đã ghim, Cá nhân, Đám mây đang thu gọn.
+    pub thu_ghim: bool,
+    pub thu_ca_nhan: bool,
+    pub thu_dam_may: bool,
 }
 
 /// Widths outside this range are ignored (a damaged file must not make a pane vanish or eat the window).
@@ -380,6 +385,9 @@ impl BoCuc {
             che_do_ngan: i32::from(doc("che_do_ngan").as_deref() == Some("cay_thu_muc")),
             mo_cong_cu: vi_tri(&CO_KHONG, doc("ngan_cong_cu")) != Some(0),
             mo_hieu_nang: vi_tri(&CO_KHONG, doc("ngan_hieu_nang")) != Some(0),
+            thu_ghim: vi_tri(&CO_KHONG, doc("ngan_da_ghim")) == Some(0),
+            thu_ca_nhan: vi_tri(&CO_KHONG, doc("ngan_ca_nhan")) == Some(0),
+            thu_dam_may: vi_tri(&CO_KHONG, doc("ngan_dam_may")) == Some(0),
         }
     }
 }
@@ -408,6 +416,9 @@ pub fn ap_bo_cuc(ui: &CuaSo) {
     gd.set_che_do_ngan(bc.che_do_ngan);
     gd.set_mo_cong_cu_ngan(bc.mo_cong_cu);
     gd.set_mo_hieu_nang_ngan(bc.mo_hieu_nang);
+    gd.set_mo_ghim_ngan(!bc.thu_ghim);
+    gd.set_mo_ca_nhan_ngan(!bc.thu_ca_nhan);
+    gd.set_mo_dam_may_ngan(!bc.thu_dam_may);
     if bc.che_do_ngan == 1 {
         crate::cay_thu_muc::khi_bat();
     }
@@ -428,6 +439,9 @@ fn luu_bo_cuc(ui: &CuaSo) {
     ghi("che_do_ngan", if gd.get_che_do_ngan() == 1 { "cay_thu_muc" } else { "nhanh" });
     ghi("ngan_cong_cu", CO_KHONG[gd.get_mo_cong_cu_ngan() as usize]);
     ghi("ngan_hieu_nang", CO_KHONG[gd.get_mo_hieu_nang_ngan() as usize]);
+    ghi("ngan_da_ghim", CO_KHONG[gd.get_mo_ghim_ngan() as usize]);
+    ghi("ngan_ca_nhan", CO_KHONG[gd.get_mo_ca_nhan_ngan() as usize]);
+    ghi("ngan_dam_may", CO_KHONG[gd.get_mo_dam_may_ngan() as usize]);
 }
 
 /// Sets the language for Rust texts and for the Slint @tr texts (call after the window exists).
@@ -784,10 +798,11 @@ mod kiem_thu {
             "rong_khung_agent" => Some("99999".into()),
             "hien_ngan_trai" => Some("khong".into()),
             "ngan_trai_gon" => Some("co".into()),
-            "ngan_cong_cu" => Some("khong".into()),
+            "ngan_cong_cu" | "ngan_ca_nhan" => Some("khong".into()),
             _ => None,
         });
         assert!(!bc.mo_cong_cu && bc.mo_hieu_nang);
+        assert!(bc.thu_ca_nhan && !bc.thu_dam_may && !bc.thu_ghim);
         assert_eq!(bc.rong_ngan_trai, Some(300.0));
         assert_eq!(bc.rong_khung_phai, None);
         assert_eq!(bc.rong_khung_agent, None);

@@ -93,6 +93,9 @@ pub enum BieuTuongLoiTat {
     /// The OneDrive folder.
     /// Thư mục OneDrive.
     OneDrive = 12,
+    /// Phone, tablet or camera plugged in (no drive letter).
+    /// Điện thoại, máy tính bảng, máy ảnh đang cắm (không có chữ ổ).
+    ThietBi = 13,
     /// Network.
     /// Mạng.
     Mang = 14,
@@ -123,6 +126,9 @@ pub enum NhomLoiTat {
     /// Last group, after the drives (Libraries, Network), with a separator before it.
     /// Nhóm cuối, sau các ổ đĩa (Thư viện, Mạng), có vạch ngăn phía trước.
     Cuoi = 5,
+    /// OneDrive, and the pinned folders that live in a cloud service (Google Drive…).
+    /// OneDrive, và các thư mục đã ghim nằm ở một dịch vụ đám mây (Google Drive…).
+    DamMay = 6,
 }
 
 #[derive(Debug, Clone)]
@@ -231,10 +237,10 @@ pub fn xep_loi_tat(ds: Vec<LoiTat>, thu_tu: &[String]) -> Vec<LoiTat> {
     ds.into_iter().map(|(_, l)| l).collect()
 }
 
-/// The fixed shortcuts of the navigation pane: Home, the six known folders, the Recycle Bin, This
-/// PC. Pinned folders (Quick access) and drives are inserted by the UI.
-/// Các lối tắt cố định của ngăn điều hướng: Trang chủ, sáu thư mục quen, Thùng rác, Máy
-/// này. Thư mục ghim (Truy cập nhanh) và ổ đĩa do giao diện chèn thêm.
+/// The fixed shortcuts of the navigation pane: Home and the Desktop, the other known folders, the
+/// Recycle Bin, OneDrive, This PC. Pinned folders (Quick access) and drives are inserted by the UI.
+/// Các lối tắt cố định của ngăn điều hướng: Trang chủ và Màn hình nền, các thư mục quen còn lại,
+/// Thùng rác, OneDrive, Máy này. Thư mục ghim (Truy cập nhanh) và ổ đĩa do giao diện chèn thêm.
 pub fn loi_tat() -> Vec<LoiTat> {
     let mut ds = vec![LoiTat {
         ten: ViTriAo::TrangChu.ten().to_string(),
@@ -242,13 +248,17 @@ pub fn loi_tat() -> Vec<LoiTat> {
         bieu_tuong: BieuTuongLoiTat::Nha,
         nhom: NhomLoiTat::Dau,
     }];
-    // OneDrive right under Home, like File Explorer 11 (only when signed in: the folder exists).
-    // OneDrive ngay dưới Trang chủ, như File Explorer 11 (chỉ khi đã đăng nhập: thư mục có thật).
-    if let Some(od) = thu_muc_onedrive() {
-        ds.push(LoiTat { ten: "OneDrive".to_string(), duong_dan: od, bieu_tuong: BieuTuongLoiTat::OneDrive, nhom: NhomLoiTat::Dau });
-    }
-    ds.extend(thu_muc_quen_thuoc());
+    // The Desktop right under Home.
+    // Màn hình nền ngay dưới Trang chủ.
+    let (man_hinh, quen): (Vec<LoiTat>, Vec<LoiTat>) = thu_muc_quen_thuoc().into_iter().partition(|l| l.bieu_tuong == BieuTuongLoiTat::ManHinhNen);
+    ds.extend(man_hinh.into_iter().map(|l| LoiTat { nhom: NhomLoiTat::Dau, ..l }));
+    ds.extend(quen);
     ds.push(LoiTat { ten: ViTriAo::ThungRac.ten().to_string(), duong_dan: ViTriAo::ThungRac.duong(), bieu_tuong: BieuTuongLoiTat::ThungRac, nhom: NhomLoiTat::QuenThuoc });
+    // Only when signed in: the folder exists.
+    // Chỉ khi đã đăng nhập: thư mục có thật.
+    if let Some(od) = thu_muc_onedrive() {
+        ds.push(LoiTat { ten: "OneDrive".to_string(), duong_dan: od, bieu_tuong: BieuTuongLoiTat::OneDrive, nhom: NhomLoiTat::DamMay });
+    }
     ds.push(LoiTat {
         ten: ViTriAo::MayNay.ten().to_string(),
         duong_dan: ViTriAo::MayNay.duong(),
@@ -312,6 +322,24 @@ fn gon_nhan(nhan: &str) -> &str {
         Some((dau, duoi)) if !dau.trim().is_empty() && "Google Drive".starts_with(duoi.trim()) => dau.trim(),
         _ => nhan,
     }
+}
+
+/// Whether a drive label is one Google Drive gives ("address - Google Drive", possibly cut off).
+/// Nhãn ổ có phải do Google Drive đặt không ("địa chỉ - Google Drive", có thể bị cắt).
+fn la_nhan_google(nhan: &str) -> bool {
+    nhan.ends_with("Google Drive") || gon_nhan(nhan) != nhan
+}
+
+/// Whether the drive of `duong` is one Google Drive mounts. Only fixed drives are asked (Google
+/// Drive's are): a network or removable drive could keep the caller waiting.
+/// Ổ chứa `duong` có phải ổ do Google Drive gắn vào không. Chỉ hỏi ổ cố định (ổ Google Drive là
+/// loại này): ổ mạng hay ổ rời có thể bắt bên gọi chờ.
+pub fn tren_o_google(duong: &Path) -> bool {
+    let Some(goc) = duong.ancestors().last().filter(|g| g.to_string_lossy().ends_with(":\\")) else { return false };
+    let goc_rong = chuoi_rong(goc);
+    // SAFETY: `goc_rong` is a null-terminated UTF-16 string.
+    // SAFETY: `goc_rong` là chuỗi UTF-16 kết thúc bằng 0.
+    unsafe { GetDriveTypeW(goc_rong.as_ptr()) == O_CO_DINH && la_nhan_google(&nhan_o(goc)) }
 }
 
 /// The drives currently present. Only reads labels of fixed drives to avoid waiting on network drives
@@ -451,6 +479,9 @@ mod kiem_thu {
         assert_eq!(gon_nhan("me@example.com - Goo..."), "me@example.com");
         assert_eq!(gon_nhan("Dữ liệu - cũ..."), "Dữ liệu - cũ...");
         assert_eq!(gon_nhan("Data - Google Drive"), "Data - Google Drive");
+        assert!(la_nhan_google("me@example.com - Goo...") && la_nhan_google("Data - Google Drive"));
+        assert!(!la_nhan_google("New Volume") && !la_nhan_google("") && !la_nhan_google("Dữ liệu - cũ..."));
+        assert!(!tren_o_google(Path::new(r"\\may\chia")) && !tren_o_google(Path::new("::{x}")));
         let o = o_dia(true);
         assert_eq!(o.len(), o_dia(false).len());
         assert!(!o.is_empty());
@@ -461,11 +492,15 @@ mod kiem_thu {
         assert_eq!(crate::vi_tri_ao::cua(&lt[0].duong_dan), Some(ViTriAo::TrangChu));
         let cuoi = lt.last().unwrap();
         assert_eq!(crate::vi_tri_ao::cua(&cuoi.duong_dan), Some(ViTriAo::MayNay));
-        // OneDrive when signed in (first group), then the known folders and the Recycle Bin.
-        // OneDrive khi đã đăng nhập (nhóm đầu), rồi các thư mục quen thuộc và Thùng rác.
+        // Home and the Desktop, then the other known folders and the Recycle Bin, then OneDrive
+        // when signed in.
+        // Trang chủ và Màn hình nền, rồi các thư mục quen còn lại và Thùng rác, rồi OneDrive khi đã
+        // đăng nhập.
         let dau = lt.iter().take_while(|l| l.nhom == NhomLoiTat::Dau).count();
-        assert!(dau == 1 || (dau == 2 && thu_muc_onedrive().is_some()));
-        let quen = &lt[dau..lt.len() - 1];
+        assert!(dau == 1 || (dau == 2 && lt[1].bieu_tuong == BieuTuongLoiTat::ManHinhNen));
+        let may = lt.iter().filter(|l| l.nhom == NhomLoiTat::DamMay).count();
+        assert_eq!(may, usize::from(thu_muc_onedrive().is_some()));
+        let quen = &lt[dau..lt.len() - 1 - may];
         assert!(quen.iter().all(|l| l.nhom == NhomLoiTat::QuenThuoc));
         let (rac, thu_muc) = quen.split_last().unwrap();
         assert!(thu_muc.iter().all(|l| l.duong_dan.is_dir()));

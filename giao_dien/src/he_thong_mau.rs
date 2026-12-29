@@ -138,7 +138,12 @@ pub struct BoNhan {
 /// EHD khi `ehd` (hoặc khi không đọc được màu của Windows). Cả hai đều qua bước
 /// chỉnh tương phản 4.5:1 trên nền mặt. Trả về màu đã dùng.
 pub fn ap_dung(ui: &CuaSo, ehd: bool) -> BoNhan {
-    let token = ui.global::<Token>();
+    ap_dung_token(&ui.global::<Token>(), ehd)
+}
+
+/// Same, for any window of the app (each window has its own `Token`).
+/// Như trên, cho mọi cửa sổ của ứng dụng (mỗi cửa sổ có `Token` riêng).
+pub fn ap_dung_token(token: &Token, ehd: bool) -> BoNhan {
     token.set_he_thong_toi(he_thong_toi());
     let (nguon, goc_sang, goc_toi) = match (ehd, mau_nhan_windows()) {
         (false, Some(goc)) => ("windows", goc, goc),
@@ -162,8 +167,11 @@ pub fn ap_dung(ui: &CuaSo, ehd: bool) -> BoNhan {
 /// Đổi phông sang bản dự phòng nếu máy không có Segoe UI Variable hay
 /// Segoe Fluent Icons (Windows 10). Chỉ xem tệp phông có trong thư mục Fonts.
 pub fn chon_phong(ui: &CuaSo) {
+    chon_phong_token(&ui.global::<Token>());
+}
+
+pub fn chon_phong_token(token: &Token) {
     let thu_muc = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\Windows".into()).join("Fonts");
-    let token = ui.global::<Token>();
     if !thu_muc.join("SegUIVar.ttf").exists() {
         token.set_phong_chu("Segoe UI".into());
         token.set_phong_tieu_de("Segoe UI".into());
@@ -220,8 +228,11 @@ fn mau_he_thong(chi_so: i32) -> [f64; 3] {
 /// sáng / tối, chủ đề tương phản cao với các màu hệ thống của nó, Giảm hiệu ứng. Ở chủ đề tương
 /// phản cao ứng dụng chỉ vẽ bằng màu của chủ đề đó, như File Explorer.
 pub fn ap_dung_tiep_can(ui: &CuaSo) {
+    ap_dung_tiep_can_token(&ui.global::<Token>());
+}
+
+pub fn ap_dung_tiep_can_token(token: &Token) {
     use windows_sys::Win32::Graphics::Gdi::{COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT};
-    let token = ui.global::<Token>();
     token.set_he_thong_toi(he_thong_toi());
     token.set_giam_hieu_ung(giam_hieu_ung());
     token.set_ti_le_chu(ti_le_chu());

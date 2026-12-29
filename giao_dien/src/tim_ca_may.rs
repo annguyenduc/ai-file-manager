@@ -220,6 +220,35 @@ struct TrangThaiTim {
     /// The results shown include a part from the fast index.
     /// Kết quả đang hiện có phần lấy từ chỉ mục nhanh.
     tu_nhanh: bool,
+    /// Scroll position the list reported (`loi::Ngan::cuon_ve`).
+    /// Vị trí cuộn danh sách đã báo (`loi::Ngan::cuon_ve`).
+    cuon: Option<f32>,
+    /// Results left by opening one of them, oldest first: Back returns to them.
+    /// Các kết quả đã rời đi vì mở một mục trong đó, cũ nhất trước: Lùi thì quay lại.
+    da_roi: Vec<DaRoi>,
+}
+
+/// Results remembered for Back.
+/// Số lần kết quả được nhớ cho nút Lùi.
+const GIU_DA_ROI: usize = 6;
+
+/// Results left behind, and the place opened from them: pane, history position, path.
+/// Kết quả đã rời đi, và nơi được mở từ đó: ngăn, vị trí trong lịch sử, đường dẫn.
+#[derive(Default)]
+struct DaRoi {
+    ma: u64,
+    vi_tri: usize,
+    duong: PathBuf,
+    /// Opening it added a step to the pane's history (not when that folder was already open).
+    /// Việc mở có thêm một bước vào lịch sử của ngăn (không thêm khi thư mục đó đang mở sẵn).
+    them_buoc: bool,
+    truy_van: String,
+    ket_qua: Vec<KetQuaMuc>,
+    tong_so: usize,
+    chon: Option<usize>,
+    cuon: Option<f32>,
+    dang_tim: bool,
+    tu_nhanh: bool,
 }
 
 thread_local! {
@@ -715,6 +744,7 @@ pub fn dat_truy_van(bo: &BoDieuKhien, van_ban: &str) {
         t.truy_van = van_ban.to_string();
         t.the_he += 1;
         t.chon = None;
+        t.cuon = None;
         if van_ban.trim().is_empty() {
             t.ket_qua.clear();
             t.dang_tim = false;
@@ -934,25 +964,140 @@ pub fn mo(bo: &BoDieuKhien, hang: Option<usize>) {
         Some((kq.duong_dan.clone(), kq.muc.la_thu_muc))
     });
     let Some((duong, la_thu_muc)) = dich else { return };
-    TT.with(|t| {
+    chon(hang.or_else(|| TT.with(|t| t.borrow().chon)));
+    bo.sua(|t| t.kich_hoat_ngan(0));
+    roi_ket_qua(bo, |ngan| {
+        Some(match (la_thu_muc, duong.parent(), duong.file_name()) {
+            (false, Some(cha), Some(ten)) => ngan.di_toi_chon(cha.to_path_buf(), ten.to_string_lossy().into_owned()),
+            _ => ngan.di_toi(duong.clone()),
+        })
+    });
+}
+
+/// Leaves the results for the place `di` navigates the left pane to, keeping them for Back.
+/// Rời kết quả tới nơi mà `di` điều hướng ngăn trái đến, và giữ chúng cho nút Lùi.
+fn roi_ket_qua(bo: &BoDieuKhien, di: impl FnOnce(&mut loi::Ngan) -> Option<loi::YeuCauLietKe>) {
+    let mut roi = TT.with(|t| {
         let mut t = t.borrow_mut();
-        t.truy_van.clear();
-        t.ket_qua.clear();
-        t.chon = None;
         t.the_he += 1;
+        DaRoi {
+            truy_van: std::mem::take(&mut t.truy_van),
+            ket_qua: std::mem::take(&mut t.ket_qua),
+            tong_so: t.tong_so,
+            chon: t.chon.take(),
+            cuon: t.cuon.take(),
+            dang_tim: std::mem::take(&mut t.dang_tim),
+            tu_nhanh: t.tu_nhanh,
+            ..Default::default()
+        }
     });
     dat_lai_mo_hinh();
     let yeu_cau = bo.sua(|t| {
-        t.kich_hoat_ngan(0);
-        let ngan = t.ngan_hd_mut();
-        match (la_thu_muc, duong.parent(), duong.file_name()) {
-            (false, Some(cha), Some(ten)) => ngan.di_toi_chon(cha.to_path_buf(), ten.to_string_lossy().into_owned()),
-            _ => ngan.di_toi(duong.clone()),
+        let ngan = &mut t.tab_hien_mut().ngan[0];
+        let truoc = ngan.lich_su().vi_tri();
+        let yeu_cau = di(ngan);
+        roi.ma = ngan.ma();
+        roi.vi_tri = ngan.lich_su().vi_tri();
+        roi.duong = ngan.duong_dan().to_path_buf();
+        roi.them_buoc = roi.vi_tri != truoc;
+        yeu_cau
+    });
+    TT.with(|t| {
+        let ds = &mut t.borrow_mut().da_roi;
+        // Later steps of this pane's history were dropped (or are replaced by this one).
+        // Các bước sau trong lịch sử của ngăn này đã bị bỏ (hoặc được thay bằng bước này).
+        ds.retain(|r| r.ma != roi.ma || r.vi_tri < roi.vi_tri);
+        ds.push(roi);
+        if ds.len() > GIU_DA_ROI {
+            ds.remove(0);
         }
     });
-    bo.chay(yeu_cau);
+    if let Some(yeu_cau) = yeu_cau {
+        bo.chay(yeu_cau);
+    }
     bo.dat_lai_hang();
     bo.dong_bo();
+}
+
+/// Index in `da_roi` of the results the place shown in `ngan` was opened from.
+/// Chỉ số trong `da_roi` của kết quả mà nơi đang hiện ở `ngan` được mở ra từ đó.
+fn da_roi_cua(ds: &[DaRoi], ngan: &loi::Ngan) -> Option<usize> {
+    ds.iter().rposition(|r| r.ma == ngan.ma() && r.vi_tri == ngan.lich_su().vi_tri() && r.duong == ngan.duong_dan())
+}
+
+/// Back would return to Whole PC results from the place shown in `ngan`.
+/// Từ nơi đang hiện ở `ngan`, Lùi sẽ về kết quả tìm cả máy.
+pub fn co_the_ve(ngan: &loi::Ngan) -> bool {
+    TT.with(|t| da_roi_cua(&t.borrow().da_roi, ngan).is_some())
+}
+
+/// Back / Forward of the left pane when Whole PC results are involved: Back from a place opened from
+/// results returns to them, Back on the results closes them (the folder underneath shows), Forward
+/// on them leaves again. Returns `false` when the pane's own history should be used.
+/// Lùi / Tới của ngăn trái khi có kết quả tìm cả máy: Lùi từ nơi mở ra từ kết quả thì về kết quả, Lùi
+/// khi đang ở kết quả thì đóng lại (hiện thư mục bên dưới), Tới thì rời đi lần nữa. Trả `false` khi
+/// cần dùng lịch sử của chính ngăn.
+pub fn di_lich_su(bo: &BoDieuKhien, lui: bool) -> bool {
+    if dang_hien() {
+        if lui {
+            dat_truy_van(bo, "");
+        } else if bo.trang_thai.borrow().tab_hien().ngan[0].co_the_toi() {
+            roi_ket_qua(bo, |ngan| ngan.toi());
+        }
+        return true;
+    }
+    if !lui {
+        return false;
+    }
+    let roi = {
+        let tt = bo.trang_thai.borrow();
+        let ngan = &tt.tab_hien().ngan[0];
+        TT.with(|t| {
+            let ds = &mut t.borrow_mut().da_roi;
+            da_roi_cua(ds, ngan).map(|i| ds.remove(i))
+        })
+    };
+    let Some(roi) = roi else { return false };
+    if !bat() {
+        doi_che_do(bo);
+    }
+    if roi.them_buoc {
+        if let Some(yeu_cau) = bo.sua(|t| t.tab_hien_mut().ngan[0].lui()) {
+            bo.chay(yeu_cau);
+        }
+    }
+    let tim_tiep = roi.dang_tim;
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        t.the_he += 1;
+        t.truy_van = roi.truy_van;
+        t.ket_qua = roi.ket_qua;
+        t.tong_so = roi.tong_so;
+        t.chon = roi.chon;
+        t.cuon = roi.cuon;
+        t.tu_nhanh = roi.tu_nhanh;
+        t.dang_tim = false;
+    });
+    dat_lai_mo_hinh();
+    bo.dat_lai_hang();
+    bo.dong_bo();
+    if tim_tiep {
+        chay_tim();
+    }
+    true
+}
+
+/// The list reports its scroll position; `false` when `noi` is not a Whole PC result list.
+/// Danh sách báo vị trí cuộn; `false` khi `noi` không phải danh sách kết quả tìm cả máy.
+pub fn dat_cuon(noi: &str, cuon: f32) -> bool {
+    let Some(the_he) = noi.strip_prefix("tim:") else { return false };
+    TT.with(|t| {
+        let mut t = t.borrow_mut();
+        if the_he.parse() == Ok(t.the_he) {
+            t.cuon = Some(cuon.max(0.0));
+        }
+    });
+    true
 }
 
 // ----- Sync to the UI -----
@@ -975,6 +1120,8 @@ pub fn ngan_gd() -> NganGD {
         NganGD {
             tieu_de: tr("Search results", "Kết quả tìm").into(),
             duong_dan: format!("tim:{}", t.the_he).into(),
+            noi: format!("tim:{}", t.the_he).into(),
+            cuon_ve: t.cuon.unwrap_or(-1.0),
             chon: t.chon.map(|c| c as i32).unwrap_or(-1),
             so_hang: t.ket_qua.len() as i32,
             cot: -1,

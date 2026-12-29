@@ -34,7 +34,7 @@ use tich_hop::dang_ky::{DangKy, GiaTri};
 use tich_hop::noi_cai::{self, KHOA_GO, PHIEN_BAN, TEN_UNG_DUNG, TEP_GO, TEP_UNG_DUNG};
 use tich_hop::{mo_thu_muc, DangKyThat};
 
-pub const DANG_MO: &str = "Quản lý tệp đang mở. Đóng mọi cửa sổ của ứng dụng rồi thử lại.";
+pub const DANG_MO: &str = "Quản lý tệp đang mở. Đóng mọi cửa sổ của ứng dụng (cả cửa sổ chép, chuyển, xoá nếu đang có) rồi thử lại.";
 pub const CAN_QUAN_TRI: &str = "Cần quyền quản trị. Mở lại tệp cài bằng cách nháy đúp (Windows sẽ hỏi một lần).";
 pub const DA_HUY: &str = "Đã huỷ theo yêu cầu.";
 /// Tên nhà phát hành hiện trong Cài đặt Windows › Ứng dụng.
@@ -44,7 +44,7 @@ pub const TRANG_NHA_PHAT_HANH: &str = "https://duytung.vn";
 pub const MO_TA_NGAN: &str = "Duyệt, tìm và sắp xếp tệp; tìm tên tệp cả ổ C: tức thì nhờ chỉ mục nhanh.";
 // English texts of the constants above (the Vietnamese ones stay: the registry entry keeps them).
 // Bản tiếng Anh của các hằng trên (bản tiếng Việt giữ nguyên: mục registry vẫn dùng).
-pub const DANG_MO_EN: &str = "AI File Manager is open. Close all of its windows and try again.";
+pub const DANG_MO_EN: &str = "AI File Manager is open. Close all of its windows (including the copy, move or delete window, if any) and try again.";
 pub const CAN_QUAN_TRI_EN: &str = "Administrator rights are required. Open the setup file again by double-clicking it (Windows will ask once).";
 pub const DA_HUY_EN: &str = "Canceled at your request.";
 pub const MO_TA_NGAN_EN: &str = "Browse, search and organize files; find file names across drive C: instantly with the fast index.";
@@ -189,7 +189,7 @@ pub fn cai(goi: Option<&Goi>, thu_muc: Option<&Path>, tc: &TuyChonCai, huy: Opti
     let bc = BoiCanh::cua_may(thu_muc)?;
     kiem_doi_cho(&bc, thu_muc)?;
     if !tc.chep_tep && bc.da_cai.is_none() {
-        return Err(tr("There's no installation to modify. Run the setup file QuanLyTep-1.2.2-setup.exe.", "Chưa có bản cài nào để sửa đổi. Chạy tệp cài QuanLyTep-1.2.2-setup.exe.").into());
+        return Err(tr("There's no installation to modify. Run the setup file QuanLyTep-1.3.0-setup.exe.", "Chưa có bản cài nào để sửa đổi. Chạy tệp cài QuanLyTep-1.3.0-setup.exe.").into());
     }
     if ung_dung_dang_mo(&bc) {
         return Err(tr(DANG_MO_EN, DANG_MO).into());
@@ -409,7 +409,7 @@ mod kiem_thu {
         ghi_muc_go(&dk, thu_muc, 20_000, &ThanhPhan::MAC_DINH).unwrap();
         let doc = |t: &str| dk.doc_chuoi(KHOA_GO, t).unwrap();
         assert_eq!(doc("DisplayName"), "Quản lý tệp");
-        assert_eq!(doc("DisplayVersion"), "1.2.2");
+        assert_eq!(doc("DisplayVersion"), env!("CARGO_PKG_VERSION"));
         assert_eq!(doc("UninstallString"), r#""C:\Program Files\QuanLyTep\go_cai_dat.exe" --go"#);
         assert_eq!(doc("QuietUninstallString"), r#""C:\Program Files\QuanLyTep\go_cai_dat.exe" --go --im-lang"#);
         assert_eq!(doc("DisplayIcon"), r"C:\Program Files\QuanLyTep\quanlytep.exe,0");

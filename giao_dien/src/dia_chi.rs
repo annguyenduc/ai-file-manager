@@ -246,6 +246,10 @@ pub fn giai_duong(van_ban: &str, thu_muc: Option<&Path>) -> Option<Result<PathBu
     if let Some(ao) = vi_tri_ao::nhan_dien(gon) {
         return Some(Ok(ao.duong()));
     }
+    // "This PC\Phone\…", as the box shows it. / "Máy này\Điện thoại\…", đúng như ô đang hiện.
+    if let Some(d) = vi_tri_ao::doc_chu_thiet_bi(gon) {
+        return Some(Ok(d));
+    }
     let mo_rong = mo_rong_bien(gon, bien_moi_truong);
     let mo_rong = match tach_shell(&mo_rong) {
         Some((ten, con)) => match duong_shell(ten) {
@@ -268,7 +272,7 @@ pub fn giai_duong(van_ban: &str, thu_muc: Option<&Path>) -> Option<Result<PathBu
 pub fn giai(van_ban: &str, thu_muc: Option<&Path>) -> Option<Dich> {
     match giai_duong(van_ban, thu_muc) {
         Some(Err(ten)) => return Some(Dich::MoNgoai(ten)),
-        Some(Ok(d)) if vi_tri_ao::cua(&d).is_some() || d.is_dir() => return Some(Dich::ThuMuc(d)),
+        Some(Ok(d)) if vi_tri_ao::cua(&d).is_some() || vi_tri_ao::la_thiet_bi(&d) || d.is_dir() => return Some(Dich::ThuMuc(d)),
         Some(Ok(d)) if d.is_file() && !vi_tri_ao::la_thu_vien(&d) => return Some(Dich::Tep(d)),
         Some(Ok(d)) => {
             if let Some((exe, tham_so)) = tim_lenh(van_ban) {
@@ -346,6 +350,11 @@ pub fn nho_da_go(ds: &mut Vec<String>, duong: &str, toi_da: usize) {
 pub fn thu_muc_con(thu_muc: &Path, toi_da: usize) -> Vec<(String, PathBuf)> {
     use std::os::windows::fs::MetadataExt;
     const AN: u32 = 0x2;
+    if vi_tri_ao::la_thiet_bi(thu_muc) {
+        let mut ds = crate::thiet_bi::thu_muc_con(thu_muc, false);
+        ds.truncate(toi_da);
+        return ds;
+    }
     let Ok(doc) = std::fs::read_dir(thu_muc) else { return Vec::new() };
     let mut ra: Vec<(String, PathBuf)> = doc
         .filter_map(Result::ok)
@@ -564,7 +573,7 @@ pub fn mo_goi_y(bo: &Rc<BoDieuKhien>) {
         let ds = da_go();
         return dat_goi_y(bo, ds.into_iter().take(TOI_DA_GOI_Y).collect());
     }
-    let mut go = hien.to_string_lossy().into_owned();
+    let mut go = vi_tri_ao::chu_thiet_bi(&hien).unwrap_or_else(|| hien.to_string_lossy().into_owned());
     if !go.ends_with('\\') {
         go.push('\\');
     }
@@ -651,6 +660,10 @@ pub fn mo_ds(bo: &Rc<BoDieuKhien>, duong: &str, kieu: i32) {
             let ds = ui.global::<GD>().get_loi_tat().iter().map(|l| muc_ds(&l.ten, Path::new(l.duong_dan.as_str()), l.bieu_tuong, false)).collect();
             dat_ds(bo, ds, false);
         }
+        DS_AN if vi_tri_ao::la_thiet_bi(&duong) => {
+            let ds = crate::dieu_khien::manh_thiet_bi(&duong).iter().enumerate().rev().map(|(i, m)| muc_ds(&m.ten, Path::new(m.duong_dan.as_str()), [9, 13].get(i).copied().unwrap_or(8), false)).collect();
+            dat_ds(bo, ds, false);
+        }
         DS_AN => {
             let mut ds: Vec<MucDs> = duong
                 .ancestors()
@@ -666,7 +679,11 @@ pub fn mo_ds(bo: &Rc<BoDieuKhien>, duong: &str, kieu: i32) {
         }
         _ => match vi_tri_ao::cua(&duong) {
             Some(ViTriAo::MayNay) => {
-                let ds = he_thong::o_dia(!bang_tam::la_noi_bo()).iter().map(|o| muc_ds(&o.ten, &o.duong_dan, 5, nam_trong(&hien, &o.duong_dan))).collect();
+                let ds = he_thong::o_dia(!bang_tam::la_noi_bo())
+                    .iter()
+                    .chain(&crate::thiet_bi::loi_tat())
+                    .map(|o| muc_ds(&o.ten, &o.duong_dan, o.bieu_tuong as i32, nam_trong(&hien, &o.duong_dan)))
+                    .collect();
                 dat_ds(bo, ds, false);
             }
             Some(_) => {

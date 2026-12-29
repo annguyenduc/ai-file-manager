@@ -227,7 +227,7 @@ pub fn dong_bo(ui: &CuaSo, trang_thai: &TrangThai) {
             let d = t.ngan_hd().duong_dan();
             match vi_tri_ao::cua(d) {
                 Some(vt) => vt.ten().into(),
-                None => d.to_string_lossy().as_ref().into(),
+                None => vi_tri_ao::chu_thiet_bi(d).unwrap_or_else(|| d.to_string_lossy().into_owned()).as_str().into(),
             }
         })
         .collect();

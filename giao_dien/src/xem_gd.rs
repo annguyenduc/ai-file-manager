@@ -719,7 +719,7 @@ pub fn dong_bo(gd: &GD, t: &TrangThai, hien_tim: bool) {
             let ngan = &tab.ngan[so];
             let thay = so == 0 || tab.chia_doi;
             let tim = so == 0 && hien_tim;
-            if thay && !tim && ngan.vi_tri_ao().is_none() && !ngan.dang_o_tim() && !crate::hinh_xem::chi_bieu_tuong() && loi::xem::co_hinh(ngan.kieu_xem()) {
+            if thay && !tim && ngan.vi_tri_ao().is_none() && !crate::hinh_xem::chi_bieu_tuong() && loi::xem::co_hinh(ngan.kieu_xem()) {
                 can_hinh = true;
                 rat_lon |= ngan.kieu_xem() == kieu::RAT_LON;
             }
@@ -1034,6 +1034,13 @@ pub fn noi(ui: &CuaSo, bo: &Rc<BoDieuKhien>) {
             n.go_nhanh_toi(&go);
         });
         true
+    });
+
+    let b = bo.clone();
+    gd.on_bao_cuon(move |so, noi, cuon| {
+        if !tim_ca_may::dat_cuon(noi.as_str(), cuon) {
+            b.sua(|t| t.tab_hien_mut().ngan[so.clamp(0, 1) as usize].dat_cuon(noi.as_str(), cuon));
+        }
     });
 
     let b = bo.clone();

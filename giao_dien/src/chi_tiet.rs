@@ -88,7 +88,7 @@ pub fn cua(thu_muc: &Path, muc: &MucTep, doc_windows: bool) -> Vec<Dong> {
     if muc.phu.is_some() {
         ra.push((loi::ngon_ngu::tr("Location", "Vị trí").to_string(), thu_muc.display().to_string()));
     }
-    if !doc_windows {
+    if !doc_windows || crate::thiet_bi::la(thu_muc) {
         return ra;
     }
     let duong = thu_muc.join(&muc.ten);

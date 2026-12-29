@@ -70,7 +70,7 @@ pub fn dat(bat: bool) -> Result<String, String> {
     if bat {
         let exe = exe().ok_or(loi::ngon_ngu::tr("Couldn't find the running program file.", "Không biết tệp chương trình đang chạy."))?;
         if !la_ban_da_cai(&exe) {
-            return Err(loi::ngon_ngu::tr("This can only be turned on in a copy installed with QuanLyTep-1.2.2-setup.exe.", "Chỉ bật được ở bản đã cài bằng bộ cài QuanLyTep-1.2.2-setup.exe.").into());
+            return Err(loi::ngon_ngu::tr("This can only be turned on in a copy installed with QuanLyTep-1.3.0-setup.exe.", "Chỉ bật được ở bản đã cài bằng bộ cài QuanLyTep-1.3.0-setup.exe.").into());
         }
         mo_thu_muc::bat(&dk, &exe)?;
         mo_thu_muc::bao_windows();

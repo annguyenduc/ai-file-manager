@@ -13,7 +13,7 @@ include!("../giao_dien/res/tai_nguyen.rs");
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="QuanLyTep.BoCai" version="1.2.2.0" processorArchitecture="amd64"/>
+  <assemblyIdentity type="win32" name="QuanLyTep.BoCai" version="1.3.0.0" processorArchitecture="amd64"/>
   <description>Cài đặt Quản lý tệp</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

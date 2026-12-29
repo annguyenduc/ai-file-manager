@@ -108,6 +108,9 @@ fn duoi_cua(ten: &str) -> String {
 fn loai_cua(duong: Option<&Path>, ten: &str, la_thu_muc: bool, thuoc_tinh: u32, ngay_sua: i64) -> Loai {
     let rieng = match duong {
         None => false,
+        // On a phone: its storages have their own icon, everything else the icon of its type.
+        // Trên điện thoại: các bộ nhớ có biểu tượng riêng, còn lại dùng biểu tượng theo loại.
+        Some(d) if crate::thiet_bi::la(d) => loi::vi_tri_ao::manh_thiet_bi(d).is_some_and(|m| m.len() <= 2),
         Some(d) => {
             // Drive roots ("C:\") always: each drive has its own icon.
             // Gốc ổ đĩa ("C:\") luôn: mỗi ổ có biểu tượng riêng.

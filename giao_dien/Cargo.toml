@@ -35,6 +35,9 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # Bảng chọn chuột phải của Windows (IContextMenu, src/menu_phai.rs). Cùng bản và
 # tính năng đã có trong workspace qua `quy_tac`, `xem_truoc` (không thêm crate mới).
 windows = { version = "0.61", features = [
+    # Phones and cameras (src/thiet_bi.rs): delete, rename, new folder.
+    # Điện thoại, máy ảnh (src/thiet_bi.rs): xoá, đổi tên, thư mục mới.
+    "Win32_Devices_PortableDevices",
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_UI_Shell",
@@ -75,6 +78,9 @@ features = [
 [dependencies.windows-sys]
 workspace = true
 features = [
+    # CM_Get_Device_Interface_List: phones and cameras plugged in (src/thiet_bi.rs).
+    # CM_Get_Device_Interface_List: điện thoại, máy ảnh đang cắm (src/thiet_bi.rs).
+    "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
@@ -92,6 +98,8 @@ features = [
     # Bộ đếm hiệu năng (PDH) cho khối Hiệu năng của ngăn điều hướng (src/hieu_nang.rs).
     "Win32_System_Performance",
     "Win32_System_Pipes",
+    # Keeps the PC awake while copying (src/cua_so_viec.rs). / Không cho máy ngủ khi đang chép.
+    "Win32_System_Power",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",

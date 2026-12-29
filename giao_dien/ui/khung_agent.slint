@@ -1001,7 +1001,7 @@ component NoiDungAgent inherits VerticalLayout {
 
                     MucChon {
                         chu: @tr("Edit files");
-                        mo_ta: AG.chon == 1 ? @tr("Edit files without asking, outside the working folder too; no commands.") : @tr("Edit files; asks before risky actions.");
+                        mo_ta: AG.chon == 1 ? @tr("Edit files anywhere without asking; delete, rename and run commands only inside the working folder.") : @tr("Edit files; asks before risky actions.");
                         chon: AG.quyen == 1;
                         mau: Token.luu_y;
                         bam => {

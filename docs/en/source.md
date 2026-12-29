@@ -15,7 +15,7 @@ cargo test  --workspace --release       # run the test suite
 .\dong_goi\dong_goi.ps1                 # make setup.exe and win64.zip (after cargo build --release)
 ```
 
-The first release build takes a while (`lto = "fat"`, one codegen unit).
+The first release build takes a while. To build files for publishing, use `.\dong_goi\dung_phat_hanh.ps1`: it builds, keeps the folder paths of your PC out of the binaries, then packs them.
 
 ## Source layout
 

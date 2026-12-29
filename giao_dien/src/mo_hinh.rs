@@ -63,11 +63,7 @@ impl Model for MoHinhNgan {
         // sách, Biểu tượng nhỏ: không đụng tới kho.
         let kieu = ngan.kieu_xem();
         let kieu_lon = loi::xem::co_hinh(kieu);
-        // Search results in a folder keep the view's large icon, without asking for thumbnails
-        // (thousands of results would flood the preview store).
-        // Kết quả tìm trong thư mục giữ biểu tượng lớn của kiểu xem, không xin hình thu nhỏ
-        // (hàng nghìn kết quả sẽ làm ngập kho hình).
-        let co_lon = !ngan.dang_o_tim() && kieu_lon;
+        let co_lon = kieu_lon;
         // The "Large icons" and "Extra large icons" grids draw icons as big as their thumbnails.
         // Lưới "Biểu tượng lớn" và "Biểu tượng rất lớn" vẽ biểu tượng to bằng hình thu nhỏ.
         let co_bt = match kieu {
@@ -75,6 +71,11 @@ impl Model for MoHinhNgan {
             loi::xem::kieu::RAT_LON => bieu_tuong_tep::Co::LuoiRatLon,
             _ => bieu_tuong_tep::Co::Lon,
         };
+        // Search results can be thousands: images are asked for only for the rows drawn (here).
+        // Kết quả tìm có thể hàng nghìn: chỉ xin hình cho các hàng đang được vẽ (chính là ở đây).
+        if co_lon && ngan.dang_o_tim() && hinh_xem::luoi() && !hinh_xem::chi_bieu_tuong() {
+            hinh_xem::can_hinh(&ngan.thu_muc_cua(muc), muc);
+        }
         let (hinh, co_hinh) = if co_lon && hinh_xem::luoi() && !hinh_xem::chi_bieu_tuong() {
             match hinh_xem::hinh_nho(&ngan.thu_muc_cua(muc), muc) {
                 Some(hinh) => (hinh, true),
