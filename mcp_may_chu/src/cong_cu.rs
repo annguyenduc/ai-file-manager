@@ -41,6 +41,7 @@ const TEP_TOM_TAT_DU_AN: [&str; 6] = [
 pub struct McpFileServer {
     policy: Arc<PolicyEngine>,
     chi_muc: Arc<tim::ChiMuc>,
+    chi_muc_noi_dung: Arc<tim::fts5::ChiMucNoiDung>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -448,10 +449,15 @@ async fn chay_git_chi_doc(
 
 #[tool_router]
 impl McpFileServer {
-    pub fn new(policy: Arc<PolicyEngine>, chi_muc: Arc<tim::ChiMuc>) -> Self {
+    pub fn new(
+        policy: Arc<PolicyEngine>,
+        chi_muc: Arc<tim::ChiMuc>,
+        chi_muc_noi_dung: Arc<tim::fts5::ChiMucNoiDung>,
+    ) -> Self {
         Self {
             policy,
             chi_muc,
+            chi_muc_noi_dung,
             tool_router: Self::tool_router(),
         }
     }
@@ -472,6 +478,8 @@ impl McpFileServer {
         tra_loi_ok(
             serde_json::json!({
                 "trang_thai_chi_muc": trang_thai,
+                "fts5_san_sang": self.chi_muc_noi_dung.da_san_sang(),
+                "fts5_so_tep": self.chi_muc_noi_dung.so_tep(),
                 "allow_dirs": allow_dirs,
                 "enabled_tools": self.policy.cau_hinh.enabled_tools,
             })
@@ -759,7 +767,7 @@ impl McpFileServer {
         )
     }
 
-    #[tool(description = "Tìm tệp chứa từ khóa trong nội dung (hỗ trợ cả Office/PDF/code) bên trong một thư mục được phép.")]
+    #[tool(description = "Tìm tệp chứa từ khóa trong nội dung (dùng chỉ mục SQLite FTS5 + BM25 có snippet, hỗ trợ tiếng Việt có/không dấu và Office/code) bên trong một thư mục được phép.")]
     async fn tim_noi_dung(&self, Parameters(p): Parameters<ThamSoTimNoiDung>) -> CallToolResult {
         if let Err(e) = self.policy.kiem_tra_tool("tim_noi_dung") {
             return tra_loi_loi(e);
@@ -773,6 +781,8 @@ impl McpFileServer {
         };
 
         let policy = self.policy.clone();
+        let fts5 = self.chi_muc_noi_dung.clone();
+        let tu_khoa_goc = p.tu_khoa.clone();
         let tu_khoa_gap: Vec<String> = p
             .tu_khoa
             .split_whitespace()
@@ -787,25 +797,70 @@ impl McpFileServer {
         let dir_clone = thu_muc.clone();
 
         let res = tokio::task::spawn_blocking(move || {
+            // Ưu tiên truy vấn SQLite FTS5 + BM25 nếu chỉ mục đã sẵn sàng hoặc đã có dữ liệu cho thư mục
+            if let Ok((ds, tong_tep, elapsed)) = fts5.tim(&dir_clone, &tu_khoa_goc, gioi_han.saturating_mul(2)) {
+                if fts5.da_san_sang() || tong_tep > 0 {
+                    let mut khop: Vec<String> = Vec::new();
+                    let mut chi_tiet: Vec<serde_json::Value> = Vec::new();
+                    for item in ds {
+                        if policy.la_duong_dan_bi_chan(Path::new(&item.duong_dan)) {
+                            continue;
+                        }
+                        khop.push(item.duong_dan.clone());
+                        chi_tiet.push(serde_json::json!({
+                            "duong_dan": item.duong_dan,
+                            "diem_bm25": item.diem_bm25,
+                            "tang": item.tang,
+                            "tieu_de": item.tieu_de,
+                            "dong_dau": item.dong_dau,
+                            "snippet": item.snippet,
+                        }));
+                        if khop.len() >= gioi_han {
+                            break;
+                        }
+                    }
+                    return (
+                        khop,
+                        chi_tiet,
+                        tong_tep,
+                        "fts5",
+                        elapsed.as_secs_f64() * 1000.0,
+                    );
+                }
+            }
+
+            // Fallback quét trực tiếp khi chỉ mục FTS5 đang dựng lần đầu (chặn thư mục rác, không cắt cứng 2.000 tệp)
+            let t0 = std::time::Instant::now();
             let mut ngan_xep: Vec<PathBuf> = vec![dir_clone];
             let mut khop: Vec<String> = Vec::new();
             let mut da_quet: usize = 0;
 
             while let Some(dir) = ngan_xep.pop() {
-                if khop.len() >= gioi_han || da_quet >= 2000 {
+                if khop.len() >= gioi_han {
                     break;
                 }
                 let Ok(entries) = std::fs::read_dir(&dir) else {
                     continue;
                 };
                 for entry in entries.flatten() {
+                    let Ok(ft) = entry.file_type() else { continue };
+                    if ft.is_symlink() {
+                        continue;
+                    }
                     let path = entry.path();
                     if policy.la_duong_dan_bi_chan(&path) {
                         continue;
                     }
-                    if path.is_dir() {
+                    if ft.is_dir() {
+                        if entry
+                            .file_name()
+                            .to_str()
+                            .is_some_and(tim::fts5::ten_la_thu_muc_rac)
+                        {
+                            continue;
+                        }
                         ngan_xep.push(path);
-                    } else {
+                    } else if ft.is_file() {
                         da_quet += 1;
                         if tim::noi_dung::tep_chua(&path, &tu_khoa_gap) {
                             khop.push(path.display().to_string());
@@ -816,12 +871,18 @@ impl McpFileServer {
                     }
                 }
             }
-            (khop, da_quet)
+            (
+                khop,
+                Vec::new(),
+                da_quet,
+                "fallback_quet",
+                t0.elapsed().as_secs_f64() * 1000.0,
+            )
         })
         .await;
 
         match res {
-            Ok((khop, da_quet)) => {
+            Ok((khop, chi_tiet, da_quet, nguon, thoi_gian_ms)) => {
                 self.policy.ghi_nhat_ky(
                     "tim_noi_dung",
                     &format!("{} :: {}", thu_muc.display(), p.tu_khoa),
@@ -831,8 +892,11 @@ impl McpFileServer {
                     serde_json::json!({
                         "thu_muc": thu_muc.display().to_string(),
                         "tu_khoa": p.tu_khoa,
+                        "nguon": nguon,
+                        "thoi_gian_ms": (thoi_gian_ms * 100.0).round() / 100.0,
                         "so_tep_da_quet": da_quet,
                         "ket_qua": khop,
+                        "chi_tiet": chi_tiet,
                     })
                     .to_string(),
                 )

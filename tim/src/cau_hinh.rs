@@ -2,7 +2,17 @@
 //! Cấu hình và các kiểu công khai của chỉ mục.
 
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime};
+
+/// Sự kiện thay đổi trên đĩa từ luồng nền `tim` gửi sang chỉ mục nội dung FTS5.
+#[derive(Clone, Debug)]
+pub enum SuKienNoiDung {
+    /// Một số thư mục cha có tệp thay đổi (tạo/sửa/xóa/đổi tên) từ NTFS USN Journal.
+    ThuMucDoi(Vec<PathBuf>),
+    /// Toàn bộ một gốc vừa được duyệt lại (lần đầu, mất dấu USN, hoặc gốc không có USN).
+    DuyetLaiGoc(PathBuf),
+}
 
 /// Configuration for opening the index.
 /// Cấu hình mở chỉ mục.
@@ -43,6 +53,8 @@ pub struct CauHinh {
     /// FindFirstFileExW và duyệt lại định kỳ. Dùng để kiểm thử nhánh ổ không
     /// NTFS trên máy chỉ có NTFS; mặc định false.
     pub ep_khong_nhat_ky: bool,
+    /// Kênh nhận sự kiện thay đổi thư mục từ USN Journal (tùy chọn, dùng đồng bộ FTS5).
+    pub kenh_noi_dung: Option<Sender<SuKienNoiDung>>,
 }
 
 impl Default for CauHinh {
@@ -63,6 +75,7 @@ impl Default for CauHinh {
             so_lan_thu_lai: 3,
             so_luong,
             ep_khong_nhat_ky: false,
+            kenh_noi_dung: None,
         }
     }
 }

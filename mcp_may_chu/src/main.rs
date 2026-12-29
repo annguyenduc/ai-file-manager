@@ -36,12 +36,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         e
     })?);
 
-    // Khởi chạy chỉ mục `tim::ChiMuc` CHỈ trên các thư mục được phép trong allow_dirs
+    // Khởi chạy chỉ mục nội dung SQLite FTS5 cạnh TIMCAY01 và nối kênh sự kiện NTFS USN Journal
     let mut cau_hinh_tim = tim::CauHinh::default();
-    cau_hinh_tim.cac_goc = policy.cac_goc_cho_phep();
+    let cac_goc = policy.cac_goc_cho_phep();
+    let db_fts5 = cau_hinh_tim.thu_muc_luu.join("noi_dung_fts5.db");
+    let (chi_muc_noi_dung, kenh_noi_dung) = tim::fts5::ChiMucNoiDung::mo(db_fts5.clone(), cac_goc.clone());
+    let chi_muc_noi_dung = Arc::new(chi_muc_noi_dung);
+
+    // Khởi chạy chỉ mục `tim::ChiMuc` CHỈ trên các thư mục được phép trong allow_dirs
+    cau_hinh_tim.cac_goc = cac_goc;
+    cau_hinh_tim.kenh_noi_dung = Some(kenh_noi_dung);
     let chi_muc = Arc::new(tim::ChiMuc::mo(cau_hinh_tim));
 
-    let mcp_server = McpFileServer::new(policy.clone(), chi_muc.clone());
+    let mcp_server = McpFileServer::new(policy.clone(), chi_muc.clone(), chi_muc_noi_dung.clone());
 
     // Stateless Streamable HTTP giúp tương thích mượt với Gemini Web / ChatGPT / nhiều client
     let http_config = StreamableHttpServerConfig::default()
@@ -84,10 +91,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Đang lắng nghe MCP Streamable HTTP tại http://{bind_addr}/mcp");
     tracing::info!("Public Base URL (OAuth): {public_base_url}");
     tracing::info!("Thư mục cho phép: {:?}", policy.cac_goc_cho_phep());
+    tracing::info!("Chỉ mục nội dung FTS5: {}", db_fts5.display());
 
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     axum::serve(listener, app).await?;
 
     chi_muc.dong();
+    chi_muc_noi_dung.dong();
     Ok(())
 }

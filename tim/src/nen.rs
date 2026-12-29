@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::cap_nhat::{cap_nhat, doc_khoa, ghi_khoa, LoiCapNhat};
+use crate::cau_hinh::SuKienNoiDung;
 use crate::chi_muc::{Chung, Pha};
 use crate::duyet::duyet;
 use crate::nhat_ky::{self, NhatKy};
@@ -179,6 +180,9 @@ fn lap(chung: &Chung, i: usize, td: &mut TheoDoi) {
     // Report ready first, then save (the freshly walked tree is compact, written directly without rebuild).
     // Báo sẵn sàng trước, rồi mới lưu (cây vừa duyệt đã gọn, ghi thẳng không dựng lại).
     chung.dat_pha(i, Pha::SanSang);
+    if let Some(ref kenh) = chung.cau_hinh.kenh_noi_dung {
+        let _ = kenh.send(SuKienNoiDung::DuyetLaiGoc(PathBuf::from(&goc.ten)));
+    }
     luu_goc(chung, i, td);
 }
 
@@ -207,6 +211,11 @@ fn vong(chung: &Chung, i: usize, td: &mut TheoDoi, dem: &mut [u8]) {
                 }
             }
             chung.danh_dau_cap_nhat(i);
+            if !kq.thu_muc_doi_noi_dung.is_empty() {
+                if let Some(ref kenh) = chung.cau_hinh.kenh_noi_dung {
+                    let _ = kenh.send(SuKienNoiDung::ThuMucDoi(kq.thu_muc_doi_noi_dung));
+                }
+            }
         }
         Err(LoiCapNhat::MatDau(l)) => td.can_duyet_lai = Some(l),
         Err(LoiCapNhat::QuaTran(n)) => td.can_duyet_lai = Some(format!("{n} thư mục đổi, vượt mức trần")),

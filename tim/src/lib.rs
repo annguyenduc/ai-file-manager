@@ -47,6 +47,7 @@ mod luu;
 mod nen;
 mod nhat_ky;
 mod o_dia;
+pub mod fts5;
 pub mod noi_dung;
 pub mod ong_chi_muc;
 pub mod tim_thu_muc;
@@ -56,6 +57,6 @@ mod win;
 #[cfg(test)]
 mod kiem_thu;
 
-pub use cau_hinh::{CauHinh, KetQuaTim, MucTimThay, TrangThai};
+pub use cau_hinh::{CauHinh, KetQuaTim, MucTimThay, SuKienNoiDung, TrangThai};
 pub use chi_muc::ChiMuc;
 pub use o_dia::cac_o_co_dinh;

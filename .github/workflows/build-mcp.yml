@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "mcp_may_chu/**"
+      - "tim/**"
       - "Cargo.toml"
       - ".github/workflows/build-mcp.yml"
 
@@ -25,8 +26,8 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Run unit tests for mcp_may_chu
-        run: cargo test -p mcp_may_chu
+      - name: Run unit tests (workspace)
+        run: cargo test --workspace
 
       - name: Build release binary for mcp_may_chu
         run: cargo build --release -p mcp_may_chu
